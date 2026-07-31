@@ -9,12 +9,13 @@ if (!getApps().length) {
 import { updateDriverLocation } from "./modules/drivers/driver.controller";
 import { cleanupInactiveBuses } from "./modules/drivers/cleanup";
 import { calculateETA, getRouteDirections } from "./modules/eta/eta.controller";
-import { placeDetails, placesAutocomplete } from "./modules/places/places.controller";
+import { placeDetails, placesAutocomplete, reversePlaceLookup } from "./modules/places/places.controller";
 import { createRoute, deleteRoute, getAdminRoutes, getRoutes, getRouteDetail, updateRoute } from "./modules/routes/routes.controller";
 import {
   addTicketResponse,
   assignCityToUser,
   assignTicket,
+  batchImportAdmin,
   auditChange,
   calculateBusTiming,
   createUserAdmin,
@@ -24,6 +25,7 @@ import {
   createTicket,
   deleteBusAdmin,
   deleteCityAdmin,
+  deleteTicketAdmin,
   deleteUserAdmin,
   detectStopPassage,
   getBusesByCity,
@@ -43,6 +45,7 @@ export {
   getRouteDirections,
   placesAutocomplete,
   placeDetails,
+  reversePlaceLookup,
   updateDriverLocation,
   getRoutes,
   getAdminRoutes,
@@ -61,6 +64,8 @@ export {
   createTicket,
   addTicketResponse,
   assignTicket,
+  deleteTicketAdmin,
+  batchImportAdmin,
   createCityAdmin,
   updateCityAdmin,
   deleteCityAdmin,

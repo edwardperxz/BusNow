@@ -8,3 +8,8 @@ export interface PlacesAutocompleteRequest {
 export interface PlaceDetailsRequest {
   placeId: string;
 }
+
+export interface ReversePlaceLookupRequest {
+  latitude: number;
+  longitude: number;
+}

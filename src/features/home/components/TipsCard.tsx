@@ -13,19 +13,25 @@ export default function TipsCard({ colors, title, description }: TipsCardProps) 
     <View
       style={{
         backgroundColor: colors.white,
-        borderRadius: CommonStyles.borderRadius.large,
+        borderRadius: 20,
         padding: CommonStyles.spacing.lg,
         alignItems: 'center',
         marginBottom: CommonStyles.spacing.xxl,
-        ...CommonStyles.softShadow,
+        borderWidth: 1,
+        borderColor: `${colors.accent}18`,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 8,
+        elevation: 2,
       }}
     >
       <View
         style={{
           backgroundColor: `${colors.accent}20`,
-          width: 48,
-          height: 48,
-          borderRadius: 24,
+          width: 56,
+          height: 56,
+          borderRadius: 28,
           alignItems: 'center',
           justifyContent: 'center',
           marginBottom: CommonStyles.spacing.md,

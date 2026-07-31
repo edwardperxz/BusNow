@@ -197,7 +197,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
             left: 0,
             right: 0,
             bottom: 0,
-            backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            backgroundColor: 'rgba(15, 23, 42, 0.3)',
             opacity: overlayOpacity,
             zIndex: 998,
           }}
@@ -216,17 +216,17 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
           zIndex: 999,
           shadowColor: colors.gray800,
           shadowOffset: { width: 2, height: 0 },
-          shadowOpacity: 0.25,
-          shadowRadius: 15,
-          elevation: 15,
+          shadowOpacity: 0.16,
+          shadowRadius: 12,
+          elevation: 12,
         }}
       >
         {/* Header del menú - Responsivo */}
         <View style={{
           backgroundColor: colors.primary,
-          paddingTop: Platform.OS === 'ios' ? 50 : (StatusBar.currentHeight || 0) + 20,
-          paddingBottom: 24,
-          paddingHorizontal: 20,
+          paddingTop: Platform.OS === 'ios' ? 44 : (StatusBar.currentHeight || 0) + 16,
+          paddingBottom: 20,
+          paddingHorizontal: 18,
         }}>
           {/* Fila superior con X */}
           <View style={{

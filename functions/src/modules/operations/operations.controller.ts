@@ -6,6 +6,14 @@ import { logger } from "firebase-functions";
 
 type TicketStatus = "open" | "in_progress" | "resolved" | "closed";
 type TicketPriority = "low" | "medium" | "high" | "urgent";
+type ImportSection = "routes" | "stops" | "users" | "buses" | "cities";
+
+type ImportResult = {
+  rowNumber: number;
+  status: "created" | "updated" | "error";
+  id?: string;
+  message?: string;
+};
 
 function asString(value: unknown, fieldName: string): string {
   const parsed = String(value ?? "").trim();
@@ -45,6 +53,70 @@ function asTicketStatus(value: unknown, fallback: TicketStatus = "open"): Ticket
     throw new HttpsError("invalid-argument", "status inválido");
   }
   return status;
+}
+
+function asBoolean(value: unknown, fallback = false): boolean {
+  if (typeof value === "boolean") return value;
+  if (value === null || value === undefined || String(value).trim() === "") return fallback;
+  const raw = String(value).trim().toLowerCase();
+  if (["true", "1", "yes", "si", "activo", "active"].includes(raw)) return true;
+  if (["false", "0", "no", "inactivo", "inactive"].includes(raw)) return false;
+  return fallback;
+}
+
+function normalizeSlug(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function parseSection(value: unknown): ImportSection {
+  const section = String(value ?? "").trim() as ImportSection;
+  if (!["routes", "stops", "users", "buses", "cities"].includes(section)) {
+    throw new HttpsError("invalid-argument", "section invalida para importacion");
+  }
+  return section;
+}
+
+function parseRows(value: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(value)) {
+    throw new HttpsError("invalid-argument", "rows debe ser un arreglo");
+  }
+
+  if (value.length === 0) {
+    throw new HttpsError("invalid-argument", "El archivo no contiene filas para importar");
+  }
+
+  if (value.length > 2000) {
+    throw new HttpsError("invalid-argument", "El maximo permitido por archivo es 2000 filas");
+  }
+
+  return value.map((row) => (typeof row === "object" && row !== null ? row as Record<string, unknown> : {}));
+}
+
+function normalizeRouteStatus(value: unknown): "active" | "limited" | "maintenance" {
+  const parsed = String(value ?? "active").trim().toLowerCase();
+  if (parsed === "limited" || parsed === "maintenance") return parsed;
+  return "active";
+}
+
+function normalizeBusStatus(value: unknown): "active" | "inactive" | "paused" {
+  const parsed = String(value ?? "inactive").trim().toLowerCase();
+  if (parsed === "active" || parsed === "paused") return parsed;
+  return "inactive";
+}
+
+async function resolveRouteIdByCode(routeCodeRaw: unknown): Promise<string> {
+  const routeCode = asString(routeCodeRaw, "routeCode").toUpperCase();
+  const snap = await getFirestore().collection("routes").where("code", "==", routeCode).limit(1).get();
+  if (snap.empty) {
+    throw new HttpsError("not-found", `Ruta no encontrada para codigo ${routeCode}`);
+  }
+  return snap.docs[0].id;
 }
 
 async function assertSignedIn(uid?: string): Promise<string> {
@@ -612,6 +684,19 @@ export const assignTicket = onCall(async (request) => {
   }
 });
 
+export const deleteTicketAdmin = onCall(async (request) => {
+  try {
+    await assertAdmin(request.auth?.uid);
+    const ticketId = asString(request.data?.ticketId, "ticketId");
+    await getFirestore().collection("support_tickets").doc(ticketId).delete();
+    return { ok: true, ticketId };
+  } catch (error) {
+    logger.error("deleteTicketAdmin error", error);
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", "Error eliminando ticket");
+  }
+});
+
 export const auditChange = onCall(async (request) => {
   try {
     const actorUid = await assertAdmin(request.auth?.uid);
@@ -689,4 +774,304 @@ export const cleanupOldTimings = onSchedule("every 1 hours", async () => {
 export const cleanupOldLogs = onSchedule("0 2 * * *", async () => {
   const deleted = await deleteOlderThanDays("audit_logs", 90, "createdAtTimestamp");
   logger.info(`[CleanupLogs] Eliminados ${deleted} logs antiguos`);
+});
+
+export const batchImportAdmin = onCall(async (request) => {
+  try {
+    const actorUid = await assertAdmin(request.auth?.uid);
+    const section = parseSection(request.data?.section);
+    const rows = parseRows(request.data?.rows);
+
+    const db = getFirestore();
+    const nowIso = new Date().toISOString();
+    const nowTs = Timestamp.now();
+    const results: ImportResult[] = [];
+
+    for (let index = 0; index < rows.length; index += 1) {
+      const row = rows[index];
+      const rowNumber = index + 2;
+
+      try {
+        if (section === "cities") {
+          const name = asString(row.name, "name");
+          const cityId = String(row.cityId ?? "").trim() || normalizeSlug(name);
+          const centerLat = Number(row.centerLat);
+          const centerLng = Number(row.centerLng);
+          if (!Number.isFinite(centerLat) || !Number.isFinite(centerLng) || centerLat < -90 || centerLat > 90 || centerLng < -180 || centerLng > 180) {
+            throw new HttpsError("invalid-argument", "centerLat/centerLng invalidos");
+          }
+
+          const cityRef = db.collection("cities").doc(cityId);
+          const existing = await cityRef.get();
+          const exists = existing.exists;
+
+          await cityRef.set(
+            {
+              name,
+              state: asOptionalString(row.state),
+              country: asOptionalString(row.country) || "Panama",
+              isActive: asBoolean(row.isActive, true),
+              center: { latitude: centerLat, longitude: centerLng },
+              updatedAt: nowIso,
+              updatedAtTimestamp: nowTs,
+            },
+            { merge: true }
+          );
+
+          results.push({ rowNumber, status: exists ? "updated" : "created", id: cityId });
+          continue;
+        }
+
+        if (section === "users") {
+          const email = asString(row.email, "email").toLowerCase();
+          const role = asString(row.role, "role");
+          const name = asString(row.name, "name");
+          const cityId = asString(row.cityId, "cityId");
+
+          if (!["passenger", "driver", "admin"].includes(role)) {
+            throw new HttpsError("invalid-argument", "role invalido");
+          }
+          await assertDocumentExists("cities", cityId, `Ciudad no encontrada para email ${email}`);
+
+          const auth = getAuth();
+          const existingAuth = await auth.getUserByEmail(email).catch(() => null);
+          const isExisting = Boolean(existingAuth);
+          let uid = existingAuth?.uid || "";
+
+          if (!existingAuth) {
+            const password = (asOptionalString(row.password) || "BusNowTemp2026!").trim();
+            const created = await auth.createUser({
+              email,
+              password,
+              displayName: name,
+              disabled: !asBoolean(row.isActive, true),
+            });
+            uid = created.uid;
+          } else {
+            await auth.updateUser(existingAuth.uid, {
+              displayName: name,
+              disabled: !asBoolean(row.isActive, true),
+            });
+          }
+
+          await db.collection("users").doc(uid).set(
+            {
+              uid,
+              email,
+              name,
+              role,
+              cityId,
+              isActive: asBoolean(row.isActive, true),
+              isAnonymous: false,
+              updatedAt: nowIso,
+              updatedAtTimestamp: nowTs,
+              updatedByUid: actorUid,
+            },
+            { merge: true }
+          );
+
+          results.push({ rowNumber, status: isExisting ? "updated" : "created", id: uid });
+          continue;
+        }
+
+        if (section === "buses") {
+          const busId = asString(row.busId, "busId");
+          const routeId = await resolveRouteIdByCode(row.routeCode);
+          const cityId = asString(row.cityId, "cityId");
+          await assertDocumentExists("cities", cityId, `Ciudad no encontrada para bus ${busId}`);
+
+          const latitude = Number(row.latitude);
+          const longitude = Number(row.longitude);
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+            throw new HttpsError("invalid-argument", "latitude/longitude invalidos");
+          }
+
+          const busRef = db.collection("buses").doc(busId);
+          const existing = await busRef.get();
+          const exists = existing.exists;
+
+          await busRef.set(
+            {
+              busId,
+              busLabel: asString(row.busLabel, "busLabel"),
+              routeId,
+              cityId,
+              status: normalizeBusStatus(row.status),
+              isActive: asBoolean(row.isActive, true),
+              latitude,
+              longitude,
+              updatedAt: nowIso,
+              updatedAtTimestamp: nowTs,
+              updatedByUid: actorUid,
+            },
+            { merge: true }
+          );
+
+          results.push({ rowNumber, status: exists ? "updated" : "created", id: busId });
+          continue;
+        }
+
+        if (section === "routes") {
+          const code = asString(row.code, "code").toUpperCase();
+          const name = asString(row.name, "name");
+          const origin = asString(row.origin, "origin");
+          const midpoint = asString(row.midpoint, "midpoint");
+          const destination = asString(row.destination, "destination");
+          const frequency = asString(row.frequency, "frequency");
+          const fare = asString(row.fare, "fare");
+          const status = normalizeRouteStatus(row.status);
+          const isActive = status === "active";
+
+          const startLat = Number(row.startLat);
+          const startLng = Number(row.startLng);
+          const midLat = Number(row.midLat);
+          const midLng = Number(row.midLng);
+          const endLat = Number(row.endLat);
+          const endLng = Number(row.endLng);
+          const coords = [
+            { lat: startLat, lng: startLng },
+            { lat: midLat, lng: midLng },
+            { lat: endLat, lng: endLng },
+          ];
+
+          const invalidCoord = coords.some((c) => !Number.isFinite(c.lat) || !Number.isFinite(c.lng) || c.lat < -90 || c.lat > 90 || c.lng < -180 || c.lng > 180);
+          if (invalidCoord) {
+            throw new HttpsError("invalid-argument", "Coordenadas invalidas para ruta");
+          }
+
+          const routeByCode = await db.collection("routes").where("code", "==", code).limit(1).get();
+          const routeRef = routeByCode.empty
+            ? db.collection("routes").doc(`route-${normalizeSlug(code)}`)
+            : routeByCode.docs[0].ref;
+
+          const routeExists = !routeByCode.empty;
+
+          await routeRef.set(
+            {
+              name,
+              code,
+              origin,
+              midpoint,
+              destination,
+              startPoint: origin,
+              endPoint: destination,
+              frequency,
+              fare,
+              color: asOptionalString(row.color) || "#1976D2",
+              status,
+              isActive,
+              activeBuses: 0,
+              anchorPoints: [
+                { label: origin, kind: "start", coordinates: { latitude: startLat, longitude: startLng }, order: 1 },
+                { label: midpoint, kind: "mid", coordinates: { latitude: midLat, longitude: midLng }, order: 2 },
+                { label: destination, kind: "end", coordinates: { latitude: endLat, longitude: endLng }, order: 3 },
+              ],
+              updatedAt: nowIso,
+              updatedAtTimestamp: nowTs,
+              updatedByUid: actorUid,
+            },
+            { merge: true }
+          );
+
+          results.push({ rowNumber, status: routeExists ? "updated" : "created", id: routeRef.id });
+          continue;
+        }
+
+        if (section === "stops") {
+          const routeId = await resolveRouteIdByCode(row.routeCode);
+          const name = asString(row.name, "name");
+          const time = asString(row.time, "time");
+          const latitude = Number(row.latitude);
+          const longitude = Number(row.longitude);
+          const order = Number(row.order);
+
+          if (!/^([01]\d|2[0-3]):([0-5]\d)$/.test(time)) {
+            throw new HttpsError("invalid-argument", "time invalido. Usa HH:MM");
+          }
+          if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+            throw new HttpsError("invalid-argument", "latitude/longitude invalidos para parada");
+          }
+          if (!Number.isFinite(order) || order <= 0) {
+            throw new HttpsError("invalid-argument", "order invalido para parada");
+          }
+
+          const stopId = `${normalizeSlug(String(row.routeCode))}-stop-${order}`;
+          const stopRef = db.collection("routes").doc(routeId).collection("stops").doc(stopId);
+          const existing = await stopRef.get();
+          const exists = existing.exists;
+
+          await stopRef.set(
+            {
+              id: stopId,
+              name,
+              time,
+              coordinates: { latitude, longitude },
+              order,
+              isActive: asBoolean(row.isActive, true),
+              updatedAt: nowIso,
+              updatedAtTimestamp: nowTs,
+            },
+            { merge: true }
+          );
+
+          await db.collection("routes").doc(routeId).set(
+            {
+              updatedAt: nowIso,
+              updatedAtTimestamp: nowTs,
+              updatedByUid: actorUid,
+            },
+            { merge: true }
+          );
+
+          results.push({ rowNumber, status: exists ? "updated" : "created", id: stopId });
+          continue;
+        }
+      } catch (rowError) {
+        const message = rowError instanceof HttpsError ? rowError.message : String((rowError as Error)?.message || rowError);
+        results.push({ rowNumber, status: "error", message });
+      }
+    }
+
+    const success = results.filter((result) => result.status !== "error");
+    const created = results.filter((result) => result.status === "created");
+    const updated = results.filter((result) => result.status === "updated");
+    const errors = results.filter((result) => result.status === "error");
+
+    const importSessionRef = await db.collection("audit_logs").add({
+      actorUid,
+      action: "batch_import",
+      entity: section,
+      entityId: `import-${section}-${nowTs.toMillis()}`,
+      metadata: {
+        section,
+        mode: "upsert",
+        totalRows: rows.length,
+        successCount: success.length,
+        createdCount: created.length,
+        updatedCount: updated.length,
+        errorCount: errors.length,
+        sampleErrors: errors.slice(0, 20),
+      },
+      createdAt: nowIso,
+      createdAtTimestamp: nowTs,
+    });
+
+    return {
+      ok: true,
+      section,
+      importSessionId: importSessionRef.id,
+      summary: {
+        totalRows: rows.length,
+        successCount: success.length,
+        createdCount: created.length,
+        updatedCount: updated.length,
+        errorCount: errors.length,
+      },
+      results,
+    };
+  } catch (error) {
+    logger.error("batchImportAdmin error", error);
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError("internal", "Error en la importacion masiva");
+  }
 });

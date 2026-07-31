@@ -200,6 +200,43 @@ describe("getRouteDetailService", () => {
     expect(detail.midpoint).toBe("Mercado");
     expect(detail.anchorPoints).toHaveLength(3);
   });
+
+  it("regenera la geometría de ruta cuando la polyline almacenada está vacía", async () => {
+    mockGenerateRouteGeometry.mockResolvedValueOnce({
+      geometryPolyline: "osrm-polyline",
+      bounds: { north: 9.0, south: 8.97, east: -79.49, west: -79.51 },
+    });
+
+    mockDocGet.mockResolvedValueOnce({
+      exists: true,
+      id: "route-1",
+      data: () => ({
+        name: "Ruta Centro",
+        code: "RC-01",
+        origin: "Plaza Mayor",
+        midpoint: "Mercado",
+        destination: "Universidad",
+        frequency: "5-8 min",
+        fare: "Q2.50",
+        status: "active",
+        activeBuses: 2,
+        geometryPolyline: "",
+        anchorPoints: routePayload.anchorPoints,
+      }),
+    });
+
+    mockStopsOrderedGet.mockResolvedValueOnce({ docs: [] });
+
+    const detail = await getRouteDetailService("route-1");
+
+    expect(mockGenerateRouteGeometry).toHaveBeenCalledWith([
+      expect.objectContaining({ latitude: expect.any(Number), longitude: expect.any(Number) }),
+      expect.objectContaining({ latitude: expect.any(Number), longitude: expect.any(Number) }),
+      expect.objectContaining({ latitude: expect.any(Number), longitude: expect.any(Number) }),
+    ]);
+    expect(detail.geometryPolyline).toBe("osrm-polyline");
+    expect(detail.bounds).toEqual({ north: 9.0, south: 8.97, east: -79.49, west: -79.51 });
+  });
 });
 
 describe("route admin services", () => {

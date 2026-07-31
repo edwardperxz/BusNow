@@ -74,6 +74,7 @@ export default function CoordinatePickerMap({
               selectedPlace={null}
               routeOrigin={selectedAsPoint}
               routeDestination={null}
+              passengerPoint={null}
               onSelectBus={() => undefined}
               onMapClick={setSelected}
             />

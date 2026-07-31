@@ -8,6 +8,7 @@ jest.mock("axios", () => ({ get: (...args: unknown[]) => mockGet(...args) }));
 import {
   placesAutocompleteService,
   placeDetailsService,
+  reversePlaceLookupService,
 } from "../modules/places/places.service";
 
 const nominatimItem = {
@@ -135,6 +136,50 @@ describe("placeDetailsService", () => {
   it("lanza HttpsError para placeId en formato no soportado", async () => {
     await expect(
       placeDetailsService({ placeId: "google:ChIJXYZ" })
+    ).rejects.toBeInstanceOf(HttpsError);
+  });
+});
+
+describe("reversePlaceLookupService", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("resuelve una ubicación general y devuelve su descripción", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: {
+        display_name: "Calle Falsa 123, David, Chiriquí",
+        name: "Calle Falsa 123",
+        lat: "8.4333",
+        lon: "-82.4333",
+        osm_type: "way",
+        osm_id: 9876,
+        class: "highway",
+        type: "residential",
+      },
+    });
+
+    const result = await reversePlaceLookupService({ latitude: 8.4333, longitude: -82.4333 });
+
+    expect(result.description).toBe("Calle Falsa 123, David, Chiriquí");
+    expect(result.place_id).toBe("coord:8.4333,-82.4333");
+    expect(mockGet.mock.calls[0][0]).toContain("/reverse");
+  });
+
+  it("rechaza puntos de interés como locales o restaurantes", async () => {
+    mockGet.mockResolvedValueOnce({
+      data: {
+        display_name: "Restaurante Ejemplo, David, Chiriquí",
+        name: "Restaurante Ejemplo",
+        lat: "8.4333",
+        lon: "-82.4333",
+        class: "amenity",
+        type: "restaurant",
+      },
+    });
+
+    await expect(
+      reversePlaceLookupService({ latitude: 8.4333, longitude: -82.4333 })
     ).rejects.toBeInstanceOf(HttpsError);
   });
 });

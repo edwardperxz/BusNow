@@ -1,6 +1,6 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
-import { placeDetailsService, placesAutocompleteService } from "./places.service";
+import { placeDetailsService, placesAutocompleteService, reversePlaceLookupService } from "./places.service";
 import { checkRateLimit } from "../../utils/rateLimit";
 
 const PLACES_RATE = { maxRequests: 10, windowSeconds: 60 };
@@ -52,5 +52,28 @@ export const placeDetails = onCall({ invoker: "public" }, async (request) => {
       throw error;
     }
     throw new HttpsError("internal", "Error obteniendo detalle del lugar");
+  }
+});
+
+export const reversePlaceLookup = onCall({ invoker: "public" }, async (request) => {
+  try {
+    if (request.auth?.uid) {
+      await checkRateLimit(request.auth.uid, "reversePlaceLookup", PLACES_RATE);
+    }
+
+    const latitude = Number(request.data?.latitude);
+    const longitude = Number(request.data?.longitude);
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      throw new HttpsError("invalid-argument", "latitude y longitude son requeridos");
+    }
+
+    const result = await reversePlaceLookupService({ latitude, longitude });
+    return { ok: true, result };
+  } catch (error) {
+    logger.error("reversePlaceLookup error", error);
+    if (error instanceof HttpsError) {
+      throw error;
+    }
+    throw new HttpsError("internal", "Error resolviendo ubicación del mapa");
   }
 });

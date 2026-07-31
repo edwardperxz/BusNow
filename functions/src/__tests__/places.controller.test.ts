@@ -2,11 +2,13 @@
 
 const mockPlacesAutocompleteService = jest.fn();
 const mockPlaceDetailsService = jest.fn();
+const mockReversePlaceLookupService = jest.fn();
 const mockCheckRateLimit = jest.fn().mockResolvedValue(undefined);
 
 jest.mock("../modules/places/places.service", () => ({
   placesAutocompleteService: (...args: unknown[]) => mockPlacesAutocompleteService(...args),
   placeDetailsService: (...args: unknown[]) => mockPlaceDetailsService(...args),
+  reversePlaceLookupService: (...args: unknown[]) => mockReversePlaceLookupService(...args),
 }));
 
 jest.mock("../utils/rateLimit", () => ({
@@ -32,7 +34,7 @@ jest.mock("firebase-functions", () => ({
 }));
 
 // Importar después de los mocks para que el módulo use los stubs
-import { placesAutocomplete, placeDetails } from "../modules/places/places.controller";
+import { placesAutocomplete, placeDetails, reversePlaceLookup } from "../modules/places/places.controller";
 import { HttpsError } from "firebase-functions/v2/https";
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -170,5 +172,57 @@ describe("placeDetails", () => {
     await expect(
       (placeDetails as Function)(makeRequest({ placeId: "osm:node:1" }))
     ).rejects.toMatchObject({ code: "internal" });
+  });
+});
+
+// ── reversePlaceLookup ────────────────────────────────────────────────────────
+
+describe("reversePlaceLookup", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockCheckRateLimit.mockResolvedValue(undefined);
+  });
+
+  it("lanza HttpsError invalid-argument cuando faltan coordenadas", async () => {
+    await expect(
+      (reversePlaceLookup as Function)(makeRequest({ latitude: "x", longitude: "y" }))
+    ).rejects.toMatchObject({ code: "invalid-argument" });
+  });
+
+  it("retorna { ok: true, result } en happy path", async () => {
+    const fakeResult = {
+      place_id: "coord:8.4333,-82.4333",
+      description: "Calle Falsa 123, David, Chiriquí",
+      structured_formatting: {
+        main_text: "Calle Falsa 123",
+        secondary_text: "David, Chiriquí",
+      },
+      latitude: 8.4333,
+      longitude: -82.4333,
+    };
+    mockReversePlaceLookupService.mockResolvedValueOnce(fakeResult);
+
+    const result = await (reversePlaceLookup as Function)(
+      makeRequest({ latitude: 8.4333, longitude: -82.4333 })
+    );
+
+    expect(result).toEqual({ ok: true, result: fakeResult });
+    expect(mockReversePlaceLookupService).toHaveBeenCalledWith({ latitude: 8.4333, longitude: -82.4333 });
+  });
+
+  it("aplica rate limit cuando hay uid", async () => {
+    mockReversePlaceLookupService.mockResolvedValueOnce({});
+    await (reversePlaceLookup as Function)(makeRequest({ latitude: 8.4, longitude: -82.4 }, "user-789"));
+
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("user-789", "reversePlaceLookup", expect.any(Object));
+  });
+
+  it("relanza HttpsError del service sin envolver", async () => {
+    const originalError = new HttpsError("failed-precondition", "POI no permitido");
+    mockReversePlaceLookupService.mockRejectedValueOnce(originalError);
+
+    await expect(
+      (reversePlaceLookup as Function)(makeRequest({ latitude: 8.4, longitude: -82.4 }))
+    ).rejects.toBeInstanceOf(HttpsError);
   });
 });

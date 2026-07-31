@@ -11,6 +11,12 @@ interface OsrmRoute {
   distance: number;
   duration: number;
   geometry: string;
+  steps?: Array<{
+    distance: number;
+    duration: number;
+    name?: string;
+    geometry: string;
+  }>;
 }
 
 interface GeocodedPoint {
@@ -48,7 +54,7 @@ async function requestOsrmRoute(
     params: {
       alternatives: false,
       overview: "full",
-      steps: false,
+      steps: true,
       geometries: "polyline",
     },
     timeout: 10000,
@@ -63,6 +69,14 @@ async function requestOsrmRoute(
     distance: Number(route.distance || 0),
     duration: Number(route.duration || 0),
     geometry: String(route.geometry || ""),
+    steps: Array.isArray(route.legs?.[0]?.steps)
+      ? route.legs[0].steps.map((step: any) => ({
+          distance: Number(step.distance || 0),
+          duration: Number(step.duration || 0),
+          name: String(step.name || ""),
+          geometry: String(step.geometry || ""),
+        }))
+      : [],
   };
 }
 
@@ -99,6 +113,14 @@ async function geocodeAddress(query: string): Promise<GeocodedPoint> {
   };
 }
 
+function getTrafficFactor(date: Date): number {
+  const hour = date.getHours();
+
+  if (hour >= 7 && hour <= 9) return 1.3;
+  if (hour >= 12 && hour <= 14) return 1.1;
+  return 1.0;
+}
+
 export async function calculateETAService(payload: CalculateETARequest): Promise<ETAResult> {
   const { busLocation, stopLocation } = payload;
 
@@ -111,10 +133,12 @@ export async function calculateETAService(payload: CalculateETARequest): Promise
   );
   if (cached) return cached;
   const route = await requestOsrmRoute(busLocation, stopLocation);
+  const trafficFactor = getTrafficFactor(new Date());
+  const adjustedDuration = Math.max(60, Math.round(route.duration * trafficFactor));
 
   const result: ETAResult = {
-    durationSeconds: Math.round(route.duration),
-    durationText: formatDurationText(route.duration),
+    durationSeconds: adjustedDuration,
+    durationText: formatDurationText(adjustedDuration),
     distanceMeters: Math.round(route.distance),
     distanceText: formatDistanceText(route.distance),
     polyline: route.geometry || "",

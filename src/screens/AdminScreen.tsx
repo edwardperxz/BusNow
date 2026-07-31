@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  RefreshControl,
   ScrollView,
   Text,
   TextInput,
@@ -12,10 +13,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import CoordinatePickerMap from '../features/admin/components/CoordinatePickerMap';
+import AdminExcelImportPanel from '../features/admin/components/AdminExcelImportPanel';
+import { AdminImportSection, ParsedExcelRow } from '../features/admin/import/excelSchemas';
 import { RouteData, RouteItem, RouteStop } from '../features/routes/types';
 import { useSettings } from '../context/SettingsContext';
 import {
   AdminBusRecord,
+  AdminBatchImportResponse,
   AdminCityRecord,
   AdminRole,
   AdminTicketRecord,
@@ -37,6 +41,7 @@ import {
   updateBusAdmin,
   updateCityAdmin,
   updateUserAdmin,
+  batchImportAdmin,
 } from '../services/adminApi';
 import { createRoute, deleteRoute, getAdminRoutes, getRouteDetail, RouteUpsertInput, updateRoute } from '../services/routesApi';
 import { CommonStyles, getTheme } from '../styles/colors';
@@ -221,6 +226,7 @@ export default function AdminScreen({ navigation }: AdminScreenProps) {
   const [activeSection, setActiveSection] = useState<AdminSection>('routes');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const [routes, setRoutes] = useState<RouteItem[]>([]);
   const [users, setUsers] = useState<AdminUserRecord[]>([]);
@@ -276,6 +282,13 @@ export default function AdminScreen({ navigation }: AdminScreenProps) {
       return acc;
     }, {});
   }, [routes]);
+
+  const routeCodes = useMemo(
+    () => routes.map((route) => String(route.code ?? '').trim().toUpperCase()).filter((code) => Boolean(code)),
+    [routes]
+  );
+
+  const cityIds = useMemo(() => cities.map((city) => city.id), [cities]);
 
   const userNameById = useMemo(() => {
     return users.reduce<Record<string, string>>((acc, user) => {
@@ -345,11 +358,12 @@ export default function AdminScreen({ navigation }: AdminScreenProps) {
 
   const refreshAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     const results = await Promise.allSettled([refreshRoutes(), refreshUsers(), refreshBuses(), refreshTickets(), refreshCities()]);
     setLoading(false);
     const firstError = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
     if (firstError) {
-      Alert.alert(t('common.error'), (firstError.reason as any)?.message ?? 'No se pudieron cargar algunos datos del panel admin');
+      setLoadError((firstError.reason as any)?.message ?? 'No se pudieron cargar algunos datos del panel admin');
     }
   }, [refreshBuses, refreshCities, refreshRoutes, refreshTickets, refreshUsers, t]);
 
@@ -1539,6 +1553,52 @@ export default function AdminScreen({ navigation }: AdminScreenProps) {
     return renderCitiesSection();
   };
 
+  const getImportSection = (section: AdminSection): AdminImportSection | null => {
+    if (section === 'routes' || section === 'stops' || section === 'users' || section === 'buses' || section === 'cities') {
+      return section;
+    }
+    return null;
+  };
+
+  const handleImportRows = async (section: AdminImportSection, rows: ParsedExcelRow[]): Promise<AdminBatchImportResponse> => {
+    const response = await batchImportAdmin({
+      section,
+      mode: 'upsert',
+      rows,
+    });
+
+    const summary = response?.summary;
+    const summaryMessage = summary
+      ? `Procesadas: ${summary.totalRows}\nCreadas: ${summary.createdCount}\nActualizadas: ${summary.updatedCount}\nErrores: ${summary.errorCount}`
+      : 'Importacion finalizada.';
+
+    Alert.alert('Resultado de importacion', summaryMessage);
+
+    if (section === 'routes') {
+      await refreshRoutes();
+      await refreshStops();
+      return response;
+    }
+
+    if (section === 'stops') {
+      await refreshStops();
+      return response;
+    }
+
+    if (section === 'users') {
+      await refreshUsers();
+      return response;
+    }
+
+    if (section === 'buses') {
+      await refreshBuses();
+      return response;
+    }
+
+    await refreshCities();
+    return response;
+  };
+
   const isCompact = width < 900;
 
   return (
@@ -1559,6 +1619,37 @@ export default function AdminScreen({ navigation }: AdminScreenProps) {
           </TouchableOpacity>
         </View>
       </View>
+
+      {loadError ? (
+        <View
+          style={{
+            marginHorizontal: CommonStyles.spacing.md,
+            marginTop: CommonStyles.spacing.sm,
+            borderRadius: 12,
+            borderWidth: 1,
+            borderColor: '#F3C6C2',
+            backgroundColor: '#FDECEC',
+            padding: CommonStyles.spacing.sm,
+          }}
+        >
+          <Text style={{ color: '#B3261E', fontWeight: '700', marginBottom: 4 }}>
+            {t('common.error')}
+          </Text>
+          <Text style={{ color: '#7A1F19', marginBottom: 8 }}>{loadError}</Text>
+          <TouchableOpacity
+            onPress={() => void refreshAll()}
+            style={{
+              alignSelf: 'flex-start',
+              paddingHorizontal: 12,
+              paddingVertical: 8,
+              borderRadius: 999,
+              backgroundColor: colors.primary,
+            }}
+          >
+            <Text style={{ color: colors.white, fontWeight: '700' }}>{t('common.retry')}</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {loading ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
@@ -1612,12 +1703,22 @@ export default function AdminScreen({ navigation }: AdminScreenProps) {
 
           <ScrollView
             style={{ flex: 1 }}
+            refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refreshAll()} tintColor={colors.primary} />}
             contentContainerStyle={{
               padding: CommonStyles.spacing.md,
               gap: 12,
               paddingBottom: CommonStyles.spacing.xl,
             }}
           >
+            {getImportSection(activeSection) ? (
+              <AdminExcelImportPanel
+                colors={colors}
+                section={getImportSection(activeSection)!}
+                disabled={activeSection === 'tickets'}
+                referenceData={{ routeCodes, cityIds }}
+                onImportRows={handleImportRows}
+              />
+            ) : null}
             {renderSectionContent()}
           </ScrollView>
         </View>

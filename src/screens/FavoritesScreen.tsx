@@ -5,6 +5,8 @@ import {
   FlatList,
   TouchableOpacity,
   ActivityIndicator,
+  Pressable,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CommonStyles, getTheme } from '../styles/colors';
@@ -22,7 +24,7 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
   const colors = getTheme(theme === 'dark');
   const { profile, isAnonymous } = useAuth();
   const uid = !isAnonymous && profile ? profile.uid : null;
-  const { favorites, loading, removeFavorite } = useFavorites(uid);
+  const { favorites, loading, error, refetch, removeFavorite } = useFavorites(uid);
 
   const handleBack = () => navigation.navigate('home');
 
@@ -100,10 +102,35 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
+      ) : error ? (
+        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: CommonStyles.spacing.lg }}>
+          <Text
+            style={{
+              ...CommonStyles.typography.bodyMedium,
+              color: colors.gray700,
+              textAlign: 'center',
+            }}
+          >
+            {t('common.error')}: {error.message}
+          </Text>
+          <Pressable
+            onPress={refetch}
+            style={{
+              marginTop: CommonStyles.spacing.md,
+              backgroundColor: colors.primary,
+              paddingHorizontal: CommonStyles.spacing.lg,
+              paddingVertical: CommonStyles.spacing.sm,
+              borderRadius: 999,
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontWeight: '700' }}>{t('common.retry')}</Text>
+          </Pressable>
+        </View>
       ) : (
         <FlatList
           data={favorites}
           keyExtractor={(item) => item.id}
+          refreshControl={<RefreshControl refreshing={loading} onRefresh={refetch} tintColor={colors.primary} />}
           contentContainerStyle={{
             padding: CommonStyles.spacing.md,
             flexGrow: 1,

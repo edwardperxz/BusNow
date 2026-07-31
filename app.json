@@ -15,9 +15,11 @@
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.busnow.app",
+      "backgroundModes": ["location", "fetch", "remote-notification"],
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "BusNow necesita acceso a tu ubicación para mostrarte paradas cercanas.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "BusNow necesita acceso a tu ubicación para rastrear buses en tiempo real.",
+        "NSUserNotificationAlertStyle": "banner",
         "ITSAppUsesNonExemptEncryption": false
       }
     },

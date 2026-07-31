@@ -19,34 +19,53 @@ export interface FavoriteRoute {
 export function useFavorites(uid: string | null) {
   const [favorites, setFavorites] = useState<FavoriteRoute[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<Error | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     if (!uid) {
       setFavorites([]);
+      setError(null);
+      setLoading(false);
       return;
     }
+
     setLoading(true);
     const q = query(collection(db, 'users', uid, 'favorites'));
-    const unsub = onSnapshot(q, (snap) => {
-      const items: FavoriteRoute[] = snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<FavoriteRoute, 'id'>),
-      }));
-      items.sort((a, b) => b.addedAt - a.addedAt);
-      setFavorites(items);
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const items: FavoriteRoute[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<FavoriteRoute, 'id'>),
+        }));
+        items.sort((a, b) => b.addedAt - a.addedAt);
+        setFavorites(items);
+        setError(null);
+        setLoading(false);
+      },
+      (snapshotError) => {
+        setError(snapshotError instanceof Error ? snapshotError : new Error('No se pudieron cargar favoritos'));
+        setLoading(false);
+      }
+    );
+
     return () => unsub();
-  }, [uid]);
+  }, [uid, reloadKey]);
 
   const addFavorite = useCallback(
     async (routeId: string, routeName: string) => {
       if (!uid) return;
-      await addDoc(collection(db, 'users', uid, 'favorites'), {
-        routeId,
-        routeName,
-        addedAt: Date.now(),
-      });
+      try {
+        await addDoc(collection(db, 'users', uid, 'favorites'), {
+          routeId,
+          routeName,
+          addedAt: Date.now(),
+        });
+      } catch (mutationError) {
+        setError(mutationError instanceof Error ? mutationError : new Error('No se pudo agregar favorito'));
+        throw mutationError;
+      }
     },
     [uid]
   );
@@ -54,7 +73,12 @@ export function useFavorites(uid: string | null) {
   const removeFavorite = useCallback(
     async (favoriteId: string) => {
       if (!uid) return;
-      await deleteDoc(doc(db, 'users', uid, 'favorites', favoriteId));
+      try {
+        await deleteDoc(doc(db, 'users', uid, 'favorites', favoriteId));
+      } catch (mutationError) {
+        setError(mutationError instanceof Error ? mutationError : new Error('No se pudo eliminar favorito'));
+        throw mutationError;
+      }
     },
     [uid]
   );
@@ -76,5 +100,9 @@ export function useFavorites(uid: string | null) {
     [favorites, addFavorite, removeFavorite]
   );
 
-  return { favorites, loading, addFavorite, removeFavorite, isFavorite, toggleFavorite };
+  const refetch = useCallback(() => {
+    setReloadKey((current) => current + 1);
+  }, []);
+
+  return { favorites, loading, error, refetch, addFavorite, removeFavorite, isFavorite, toggleFavorite };
 }

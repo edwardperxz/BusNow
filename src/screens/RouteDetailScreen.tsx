@@ -3,17 +3,20 @@ import {
   View,
   StyleSheet,
   ActivityIndicator,
+  Text,
+  Pressable,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { CommonStyles } from '../styles/colors';
 import RouteStopsMapView from '../features/map/components/RouteStopsMapView';
 import { useRouteDetailData } from '../features/routes/hooks/useRouteDetailData';
 import RouteDetailHeader from '../features/routes/components/RouteDetailHeader';
 import RouteStopsList from '../features/routes/components/RouteStopsList';
 import RouteDetailBottomBar from '../features/routes/components/RouteDetailBottomBar';
+import RouteDetailSkeleton from '../features/routes/components/RouteDetailSkeleton';
 import { RouteData } from '../features/routes/types';
 import { useAppTheme } from '../hooks/useAppTheme';
-import { decodePolyline } from '../utils/polyline';
+import ScreenShell from '../components/layout/ScreenShell';
+import { buildRouteMapShape } from '../features/map/utils/routeShape';
 
 interface RouteDetailScreenProps {
   route?: RouteData;
@@ -27,37 +30,45 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
   routeId,
   onBack,
 }) => {
-  const { route, loadingRoute, selectedStop, setSelectedStop, currentTime } = useRouteDetailData(
+  const { route, loadingRoute, selectedStop, setSelectedStop, currentTime, error, refetch } = useRouteDetailData(
     routeId,
     routeProp
   );
   const { colors } = useAppTheme();
-  const routeCoordinates = React.useMemo(() => {
-    if (route.geometryPolyline) {
-      return decodePolyline(route.geometryPolyline);
-    }
-
-    if (route.anchorPoints && route.anchorPoints.length > 0) {
-      return route.anchorPoints.map((point) => point.coordinates);
-    }
-
-    return route.stops.map((stop) => stop.coordinates);
-  }, [route.anchorPoints, route.geometryPolyline, route.stops]);
-  const originLabel = route.anchorPoints?.find((point) => point.kind === 'start')?.label ?? route.startPoint;
-  const destinationLabel = route.anchorPoints?.find((point) => point.kind === 'end')?.label ?? route.endPoint;
+  const routeMapShape = React.useMemo(() => buildRouteMapShape(route), [route]);
+  const originLabel = routeMapShape.origin?.address ?? route.startPoint;
+  const destinationLabel = routeMapShape.destination?.address ?? route.endPoint;
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.gray100 }]}>
+    <ScreenShell backgroundColor={colors.gray100} contentStyle={{ flex: 1 }}>
       <RouteDetailHeader colors={colors} title={route.name} onBack={onBack} />
 
       {loadingRoute ? (
-        <ActivityIndicator size="large" color={colors.primary} style={{ flex: 1, alignSelf: 'center' }} />
+        <RouteDetailSkeleton colors={colors} />
+      ) : error ? (
+        <View style={styles.errorState}>
+          <Text style={{ color: '#B3261E', textAlign: 'center' }}>
+            Error: {error instanceof Error ? error.message : String(error)}
+          </Text>
+          <Pressable
+            onPress={() => void refetch()}
+            style={{
+              backgroundColor: colors.primary,
+              paddingHorizontal: 18,
+              paddingVertical: 10,
+              borderRadius: 999,
+              marginTop: 16,
+            }}
+          >
+            <Text style={{ color: colors.white, fontWeight: '700' }}>Reintentar</Text>
+          </Pressable>
+        </View>
       ) : (
         <>
           <View style={[styles.mapContainer, { backgroundColor: colors.white }]}>
             <RouteStopsMapView
               stops={route.stops}
-              routeCoordinates={routeCoordinates}
+              routeCoordinates={routeMapShape.coordinates}
               originLabel={originLabel}
               destinationLabel={destinationLabel}
             />
@@ -74,7 +85,7 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
           <RouteDetailBottomBar colors={colors} />
         </>
       )}
-    </SafeAreaView>
+    </ScreenShell>
   );
 };
 
@@ -85,6 +96,12 @@ const styles = StyleSheet.create({
   mapContainer: {
     height: 250,
     marginBottom: CommonStyles.spacing.sm,
+  },
+  errorState: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: CommonStyles.spacing.lg,
   },
 });
 

@@ -1,5 +1,5 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, Switch, ScrollView } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, TouchableOpacity, Switch, ScrollView, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CommonStyles } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
@@ -9,6 +9,10 @@ import SettingsHeader from '../features/settings/components/SettingsHeader';
 import SettingsSectionCard from '../features/settings/components/SettingsSectionCard';
 import SettingsOptionRow from '../features/settings/components/SettingsOptionRow';
 import SettingsAppInfoCard from '../features/settings/components/SettingsAppInfoCard';
+import {
+  getNotificationPermissionState,
+  requestNotificationPermission,
+} from '../services/notificationService';
 
 interface SettingsScreenProps {
   navigation: AppNavigation;
@@ -18,6 +22,35 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
   const { language, theme, setLanguage, setTheme, t } = useSettings();
   const { colors } = useAppTheme();
   const isDark = theme === 'dark';
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(true);
+
+  useEffect(() => {
+    let mounted = true;
+
+    const loadNotificationState = async () => {
+      try {
+        const permissionState = await getNotificationPermissionState();
+        if (!mounted) {
+          return;
+        }
+
+        setNotificationsEnabled(permissionState === 'granted');
+      } catch (error) {
+        console.warn('No se pudo leer el estado de notificaciones', error);
+      } finally {
+        if (mounted) {
+          setNotificationsLoading(false);
+        }
+      }
+    };
+
+    void loadNotificationState();
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const handleBackPress = () => {
     navigation.navigate('map');
@@ -29,6 +62,35 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
 
   const toggleTheme = () => {
     setTheme(theme === 'light' ? 'dark' : 'light');
+  };
+
+  const toggleNotifications = async () => {
+    if (notificationsLoading) {
+      return;
+    }
+
+    if (notificationsEnabled) {
+      Alert.alert(
+        t('settings.notifications'),
+        'Para desactivar notificaciones del sistema debes hacerlo desde Ajustes de iOS/Android. BusNow solo puede pedir permiso, no revocarlo.',
+      );
+      return;
+    }
+
+    setNotificationsLoading(true);
+    try {
+      const permissionState = await requestNotificationPermission();
+      setNotificationsEnabled(permissionState === 'granted');
+
+      if (permissionState !== 'granted') {
+        Alert.alert(
+          t('settings.notifications'),
+          'No se pudieron activar las notificaciones. Puedes intentarlo de nuevo desde este ajuste.',
+        );
+      }
+    } finally {
+      setNotificationsLoading(false);
+    }
   };
 
   return (
@@ -86,8 +148,9 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               subtitle={t('settings.busArrivalSubtitle')}
               rightAccessory={
                 <Switch
-                  value={true}
-                  onValueChange={() => {}}
+                  value={notificationsEnabled}
+                  onValueChange={() => void toggleNotifications()}
+                  disabled={notificationsLoading}
                   trackColor={{ false: colors.gray300, true: colors.accent }}
                   thumbColor={colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white}
                 />

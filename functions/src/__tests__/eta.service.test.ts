@@ -38,6 +38,10 @@ describe("calculateETAService", () => {
     mockGetETAFromCache.mockResolvedValue(null);
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it("retorna resultado del cache cuando está disponible", async () => {
     const cached = {
       durationSeconds: 90,
@@ -115,6 +119,16 @@ describe("calculateETAService", () => {
 
     const result = await calculateETAService({ busLocation, stopLocation });
     expect(result.polyline).toBe("encodedPolylineXYZ");
+  });
+
+  it("aplica un factor de tráfico mayor en horario pico para que el ETA sea más realista", async () => {
+    jest.useFakeTimers().setSystemTime(new Date("2026-07-30T08:30:00"));
+    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(1000, 120));
+
+    const result = await calculateETAService({ busLocation, stopLocation });
+
+    expect(result.durationSeconds).toBe(156);
+    expect(result.durationText).toBe("3 min");
   });
 
   it("guarda el resultado en cache después de calcularlo", async () => {

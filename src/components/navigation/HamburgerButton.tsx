@@ -13,46 +13,47 @@ const HamburgerButton: React.FC<HamburgerButtonProps> = ({ onPress, isOpen }) =>
       onPress={onPress}
       style={{
         position: 'absolute',
-        top: Platform.OS === 'ios' ? 60 : 50,
-        left: 20,
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: BusNowColors.white,
+        top: Platform.OS === 'ios' ? 54 : 44,
+        left: 16,
+        width: 46,
+        height: 46,
+        borderRadius: 23,
+        backgroundColor: '#FFFFFF',
+        borderWidth: 1,
+        borderColor: 'rgba(15, 83, 164, 0.16)',
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 1000,
         shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 12,
-        elevation: 12,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+        elevation: 6,
       }}
     >
       <View style={{
-        width: 22,
-        height: 16,
+        width: 18,
+        height: 14,
         alignItems: 'center',
         justifyContent: 'space-between',
       }}>
-        {/* Líneas del hamburger */}
         <View style={{
-          width: 22,
-          height: 3,
+          width: 18,
+          height: 2.2,
           backgroundColor: BusNowColors.primary,
-          borderRadius: 1.5,
+          borderRadius: 1.1,
         }} />
         <View style={{
-          width: 22,
-          height: 3,
+          width: 18,
+          height: 2.2,
           backgroundColor: BusNowColors.primary,
-          borderRadius: 1.5,
+          borderRadius: 1.1,
         }} />
         <View style={{
-          width: 22,
-          height: 3,
+          width: 18,
+          height: 2.2,
           backgroundColor: BusNowColors.primary,
-          borderRadius: 1.5,
+          borderRadius: 1.1,
         }} />
       </View>
     </TouchableOpacity>

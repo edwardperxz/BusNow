@@ -12,14 +12,19 @@ interface RouteStopsMapViewProps {
 }
 
 export default function RouteStopsMapView({ stops, routeCoordinates: routeCoordinatesProp, originLabel, destinationLabel }: RouteStopsMapViewProps) {
+  const orderedStops = useMemo(
+    () => [...stops].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+    [stops]
+  );
+
   const validStops = useMemo(
     () =>
-      stops.filter(
+      orderedStops.filter(
         (s) =>
           Number.isFinite(s.coordinates?.latitude) &&
           Number.isFinite(s.coordinates?.longitude)
       ),
-    [stops]
+    [orderedStops]
   );
 
   const initialCenter = useMemo<MapCoordinate>(() => {
@@ -78,6 +83,7 @@ export default function RouteStopsMapView({ stops, routeCoordinates: routeCoordi
       selectedPlace={null}
       routeOrigin={routeOrigin}
       routeDestination={routeDestination}
+      passengerPoint={null}
       onSelectBus={() => {}}
     />
   );

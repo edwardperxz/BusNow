@@ -11,14 +11,16 @@ interface RouteDetailHeaderProps {
 export default function RouteDetailHeader({ colors, title, onBack }: RouteDetailHeaderProps) {
   return (
     <View style={[styles.header, { backgroundColor: colors.white, borderBottomColor: colors.gray200 }]}> 
-      <TouchableOpacity onPress={onBack} style={styles.backButton}>
-        <Text style={[styles.backButtonText, { color: colors.gray800 }]}>←</Text>
-      </TouchableOpacity>
-      <View style={styles.routeHeader}>
-        <Text style={[styles.routeTitle, { color: colors.gray800 }]}>{title}</Text>
+      <View style={styles.headerTopRow}>
+        <TouchableOpacity onPress={onBack} style={styles.backButton}>
+          <Text style={[styles.backButtonText, { color: colors.gray800 }]}>←</Text>
+        </TouchableOpacity>
         <TouchableOpacity style={styles.moreButton}>
           <Text style={[styles.moreButtonText, { color: colors.gray600 }]}>⋮</Text>
         </TouchableOpacity>
+      </View>
+      <View style={styles.routeHeader}>
+        <Text style={[styles.routeTitle, { color: colors.gray800 }]}>{title}</Text>
       </View>
     </View>
   );
@@ -27,8 +29,15 @@ export default function RouteDetailHeader({ colors, title, onBack }: RouteDetail
 const styles = StyleSheet.create({
   header: {
     paddingHorizontal: CommonStyles.spacing.md,
-    paddingVertical: CommonStyles.spacing.md,
+    paddingTop: CommonStyles.spacing.md,
+    paddingBottom: CommonStyles.spacing.sm,
     borderBottomWidth: 1,
+  },
+  headerTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: CommonStyles.spacing.sm,
   },
   backButton: {
     width: 40,
@@ -45,7 +54,6 @@ const styles = StyleSheet.create({
   },
   routeHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
   },
   routeTitle: {

@@ -117,17 +117,31 @@ export async function getRouteDetailService(routeId: string): Promise<RouteDetai
   }
 
   const d = routeSnap.data() as RouteDocument;
-
   const stops = normalizeStops(stopsSnap.docs);
   const listItem = mapRouteListItem(routeSnap.id, d);
 
+  const sortedAnchors = [...(d.anchorPoints ?? [])]
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
+    .map((point) => point.coordinates)
+    .filter((point) => Boolean(point?.latitude || point?.longitude));
+
+  let geometryPolyline = listItem.geometryPolyline ?? "";
+  let bounds = d.bounds;
+
+  if (!geometryPolyline && sortedAnchors.length >= 2) {
+    const generated = await generateRouteGeometry(sortedAnchors);
+    geometryPolyline = generated.geometryPolyline;
+    bounds = generated.bounds;
+  }
+
   return {
     ...listItem,
+    geometryPolyline,
     startPoint: d.origin ?? "",
     endPoint: d.destination ?? "",
     midpoint: d.midpoint ?? "",
     anchorPoints: d.anchorPoints ?? [],
-    bounds: d.bounds,
+    bounds,
     stops,
   };
 }

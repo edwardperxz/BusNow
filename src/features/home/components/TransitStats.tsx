@@ -23,13 +23,18 @@ export default function TransitStats({ stats, colors }: TransitStatsProps) {
           style={{
             flex: 1,
             backgroundColor: colors.white,
-            borderRadius: CommonStyles.borderRadius.medium,
-            padding: CommonStyles.spacing.md,
+            borderRadius: 16,
+            paddingVertical: CommonStyles.spacing.md,
+            paddingHorizontal: CommonStyles.spacing.sm,
             marginHorizontal: CommonStyles.spacing.xs,
             alignItems: 'center',
             borderWidth: 1,
-            borderColor: `${stat.color}25`,
-            ...CommonStyles.softShadow,
+            borderColor: `${stat.color}22`,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.05,
+            shadowRadius: 6,
+            elevation: 1,
           }}
         >
           <Text

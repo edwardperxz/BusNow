@@ -34,7 +34,7 @@ export default function RouteOverlayLayer({
     <>
       <Polyline
         coordinates={routeCoordinates}
-        strokeColor="#FF0000"
+        strokeColor="#5BC0EB"
         strokeWidth={4}
         lineCap="round"
         lineJoin="round"
@@ -43,9 +43,9 @@ export default function RouteOverlayLayer({
       {etaPolyline && (
         <Polyline
           coordinates={decodePolyline(etaPolyline)}
-          strokeColor="#2F80ED"
+          strokeColor="#5BC0EB"
           strokeWidth={4}
-          lineDashPattern={[6, 6]}
+          lineDashPattern={[2, 4]}
         />
       )}
 
@@ -56,9 +56,9 @@ export default function RouteOverlayLayer({
         return (
           <Polyline
             coordinates={[{ latitude: bus.latitude, longitude: bus.longitude }, stopLocation]}
-            strokeColor="#2F80ED"
+            strokeColor="#5BC0EB"
             strokeWidth={3}
-            lineDashPattern={[4, 8]}
+            lineDashPattern={[2, 4]}
           />
         );
       })()}

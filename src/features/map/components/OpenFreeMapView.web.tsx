@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import maplibregl from 'maplibre-gl';
 
 import { OpenFreeMapHandle, OpenFreeMapViewProps } from './OpenFreeMapView.types';
@@ -68,6 +68,9 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     },
     ref
   ) => {
+    const { width, height } = useWindowDimensions();
+    const isLandscape = width > height;
+    const webMinHeight = isLandscape ? 260 : 320;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<maplibregl.Map | null>(null);
     const markersRef = useRef<Record<string, maplibregl.Marker | null>>({
@@ -159,7 +162,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             type: 'line',
             source: 'route-source',
             paint: {
-              'line-color': '#E53935',
+              'line-color': '#5BC0EB',
               'line-width': 4,
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -172,9 +175,9 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             type: 'line',
             source: 'eta-source',
             paint: {
-              'line-color': '#2F80ED',
+              'line-color': '#5BC0EB',
               'line-width': 3,
-              'line-dasharray': [2, 2],
+              'line-dasharray': [1, 2],
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
           });
@@ -296,9 +299,17 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       }
     }, [location, mapData, onSelectBus, routeDestination, routeOrigin, selectedBusId, selectedPlace]);
 
+    useEffect(() => {
+      if (!mapRef.current) {
+        return;
+      }
+
+      mapRef.current.resize();
+    }, [width, height]);
+
     return (
       <View style={styles.container}>
-        <div ref={containerRef} style={styles.webMap} />
+        <div ref={containerRef} style={{ ...styles.webMap, minHeight: webMinHeight }} />
       </View>
     );
   }

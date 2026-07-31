@@ -55,9 +55,13 @@ const createRouteFn = httpsCallable<RouteUpsertInput, { ok?: boolean; routeId?: 
 const updateRouteFn = httpsCallable<{ routeId: string; route: RouteUpsertInput }, { ok?: boolean; routeId?: string }>(fn, 'updateRoute');
 const deleteRouteFn = httpsCallable<{ routeId: string }, { ok?: boolean; routeId?: string }>(fn, 'deleteRoute');
 
-function isCallablePermissionError(error: unknown) {
+export function shouldUseFirestoreFallback(error: unknown): boolean {
+  if (typeof error === 'string') {
+    return error.trim().length > 0;
+  }
+
   const code = String((error as { code?: string } | null)?.code || '');
-  return code === 'functions/permission-denied' || code === 'functions/unauthenticated';
+  return code === 'functions/permission-denied' || code === 'functions/unauthenticated' || code === 'functions/unavailable';
 }
 
 function mapRouteItem(id: string, data: Record<string, unknown>): RouteItem {
@@ -134,7 +138,7 @@ export async function getRoutes() {
     const response = await getRoutesFn();
     return response.data?.routes ?? [];
   } catch (error) {
-    if (!isCallablePermissionError(error)) {
+    if (!shouldUseFirestoreFallback(error)) {
       throw error;
     }
 
@@ -156,7 +160,7 @@ export async function getRouteDetail(routeId: string) {
     const response = await getRouteDetailFn({ routeId });
     return response.data?.route ?? null;
   } catch (error) {
-    if (!isCallablePermissionError(error)) {
+    if (!shouldUseFirestoreFallback(error)) {
       throw error;
     }
 

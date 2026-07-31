@@ -11,6 +11,9 @@ export interface OpenFreeMapViewProps {
   selectedPlace: SelectedPlace | null;
   routeOrigin: RoutePoint | null;
   routeDestination: RoutePoint | null;
+  manualOrigin?: { latitude: number; longitude: number } | null;
+  manualDestination?: { latitude: number; longitude: number } | null;
+  passengerPoint?: MapCoordinate | null;
   onSelectBus: (busId: string) => void;
   onRegionChange?: (region: {
     latitude: number;

@@ -16,11 +16,17 @@ export default function RoutesSummaryCard({ colors, routes }: RoutesSummaryCardP
     <View
       style={{
         backgroundColor: colors.white,
-        padding: CommonStyles.spacing.md,
-        borderRadius: 8,
-        marginTop: 100,
+        padding: 18,
+        borderRadius: 20,
+        marginTop: 92,
         marginBottom: CommonStyles.spacing.lg,
-        ...CommonStyles.cardShadow,
+        borderWidth: 1,
+        borderColor: `${colors.primary}18`,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.06,
+        shadowRadius: 10,
+        elevation: 2,
       }}
     >
       <Text

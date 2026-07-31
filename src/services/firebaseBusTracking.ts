@@ -1,4 +1,4 @@
-import { doc, setDoc, onSnapshot, serverTimestamp, collection, query } from 'firebase/firestore';
+import { onSnapshot, collection, query } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { db, fn } from './firebaseApp';
 import { DEMO_MODE, DEMO_BUS_ID, DEMO_PATH, DEMO_UPDATE_INTERVAL_MS, DEMO_SPEED_KMH, DEMO_ROUTE_ID } from '../demo/demoConfig';
@@ -15,6 +15,11 @@ export interface BusLocation {
   isActive?: boolean;
   busLabel?: string;
   updatedAt: number;
+}
+
+interface ActiveBusesOptions {
+  routeId?: string;
+  onlyActive?: boolean;
 }
 
 class FirebaseBusTrackingService {
@@ -62,22 +67,8 @@ class FirebaseBusTrackingService {
     status: 'active' | 'inactive' | 'paused' = 'active'
   ) {
     if (DEMO_MODE) {
-      // En modo demo no hay sesión de conductor autenticada; escribir directamente en Firestore.
-      const ref = doc(db, 'buses', busId);
-      await setDoc(ref, {
-        busId,
-        routeId,
-        driverUid: 'demo-driver',
-        latitude,
-        longitude,
-        heading: heading ?? null,
-        speed: speed ?? null,
-        status,
-        isActive: status === 'active',
-        busLabel: busId,
-        updatedAt: Date.now(),
-        updatedAtTimestamp: serverTimestamp()
-      }, { merge: true });
+      // Demo usa simulación local en memoria vía onActiveBuses/startLocalSimulation.
+      // Evitamos writes directos para no chocar con firestore.rules en entornos reales.
       return;
     }
 
@@ -86,7 +77,11 @@ class FirebaseBusTrackingService {
     await this.updateDriverLocationFn({ busId, routeId, latitude, longitude, heading, speed, status, busLabel: busId });
   }
 
-  onActiveBuses(callback: (buses: BusLocation[]) => void, onError?: (error: unknown) => void) {
+  onActiveBuses(
+    callback: (buses: BusLocation[]) => void,
+    onError?: (error: unknown) => void,
+    options?: ActiveBusesOptions
+  ) {
     if (DEMO_MODE) {
       return this.startLocalSimulation(callback);
     } else {
@@ -95,20 +90,38 @@ class FirebaseBusTrackingService {
         q,
         (snapshot) => {
           const list: BusLocation[] = [];
-          snapshot.forEach(docSnap => {
+          snapshot.forEach((docSnap) => {
             const data = docSnap.data();
+            const latitude = Number(data.latitude);
+            const longitude = Number(data.longitude);
+
+            if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+              return;
+            }
+
+            const status = data.status as BusLocation['status'];
+            const isActive = data.isActive !== false && status !== 'inactive';
+
+            if (options?.routeId && data.routeId !== options.routeId) {
+              return;
+            }
+
+            if (options?.onlyActive !== false && !isActive) {
+              return;
+            }
+
             list.push({
               busId: data.busId || docSnap.id,
               routeId: data.routeId,
               driverUid: data.driverUid,
-              latitude: data.latitude,
-              longitude: data.longitude,
+              latitude,
+              longitude,
               heading: data.heading,
               speed: data.speed,
-              status: data.status,
-              isActive: data.isActive,
+              status,
+              isActive,
               busLabel: data.busLabel,
-              updatedAt: data.updatedAt
+              updatedAt: Number.isFinite(Number(data.updatedAt)) ? Number(data.updatedAt) : Date.now(),
             });
           });
           callback(list);

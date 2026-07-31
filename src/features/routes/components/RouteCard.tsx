@@ -29,12 +29,18 @@ export default function RouteCard({ route, index, colors, onPress }: RouteCardPr
       onPress={() => onPress(route.id)}
       style={{
         backgroundColor: colors.white,
-        padding: CommonStyles.spacing.md,
-        borderRadius: 8,
+        padding: 16,
+        borderRadius: 16,
         marginBottom: CommonStyles.spacing.sm,
         borderLeftWidth: 4,
         borderLeftColor: getRouteColor(index + 1),
-        ...CommonStyles.cardShadow,
+        borderWidth: 1,
+        borderColor: `${getRouteColor(index + 1)}18`,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.05,
+        shadowRadius: 8,
+        elevation: 2,
       }}
     >
       <View

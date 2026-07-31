@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { getTheme } from '../../../styles/colors';
+import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
 
 interface AuthScreenLayoutProps {
   colors: ReturnType<typeof getTheme>;
@@ -24,10 +25,25 @@ export default function AuthScreenLayout({
   scrollable = false,
   children,
 }: AuthScreenLayoutProps) {
+  const { horizontalPadding, contentMaxWidth, titleSize, subtitleSize, isSmallPhone } = useResponsiveLayout();
+
   const content = (
-    <View style={styles.content}>
-      <Text style={[styles.title, { color: colors.gray900 }]}>{title}</Text>
-      <Text style={[styles.subtitle, { color: colors.gray600 }]}>{subtitle}</Text>
+    <View
+      style={[
+        styles.content,
+        {
+          paddingHorizontal: horizontalPadding,
+          width: '100%',
+          maxWidth: contentMaxWidth ?? 520,
+          alignSelf: 'center',
+        },
+      ]}
+    >
+      <View style={[styles.brandBadge, { backgroundColor: `${colors.primary}12` }]}> 
+        <Text style={styles.brandIcon}>🚌</Text>
+      </View>
+      <Text style={[styles.title, { color: colors.gray900, fontSize: titleSize }]}>{title}</Text>
+      <Text style={[styles.subtitle, { color: colors.gray600, fontSize: subtitleSize, marginBottom: isSmallPhone ? 20 : 24 }]}>{subtitle}</Text>
       {children}
     </View>
   );
@@ -53,22 +69,32 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     justifyContent: 'center',
-    paddingHorizontal: 24,
   },
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
     paddingVertical: 32,
   },
+  brandBadge: {
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: 'rgba(15, 83, 164, 0.14)',
+  },
+  brandIcon: {
+    fontSize: 28,
+  },
   title: {
-    fontSize: 32,
     fontWeight: '700',
     marginBottom: 8,
     textAlign: 'center',
   },
   subtitle: {
-    fontSize: 16,
-    marginBottom: 24,
     textAlign: 'center',
   },
 });

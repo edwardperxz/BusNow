@@ -1,17 +1,28 @@
 import React from 'react';
 import { StyleSheet, TextInput, TextInputProps } from 'react-native';
 import { getTheme } from '../../../styles/colors';
+import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
 
 interface AuthTextInputProps extends TextInputProps {
   colors: ReturnType<typeof getTheme>;
 }
 
 export default function AuthTextInput({ colors, style, ...props }: AuthTextInputProps) {
+  const { isSmallPhone, isTablet, isDesktop } = useResponsiveLayout();
+  const inputHeight = isSmallPhone ? 52 : isTablet || isDesktop ? 60 : 56;
+  const inputFontSize = isSmallPhone ? 15 : 16;
+  const inputPaddingHorizontal = isSmallPhone ? 14 : 16;
+
   return (
     <TextInput
       {...props}
       style={[
         styles.input,
+        {
+          height: inputHeight,
+          fontSize: inputFontSize,
+          paddingHorizontal: inputPaddingHorizontal,
+        },
         {
           backgroundColor: colors.gray100,
           borderColor: colors.gray300,
@@ -26,11 +37,13 @@ export default function AuthTextInput({ colors, style, ...props }: AuthTextInput
 
 const styles = StyleSheet.create({
   input: {
-    height: 56,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 16,
+    borderRadius: 14,
     marginBottom: 12,
-    fontSize: 16,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
 });

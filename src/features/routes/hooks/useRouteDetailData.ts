@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { RouteData } from '../types';
 import { getRouteDetail } from '../../../services/routesApi';
 
@@ -54,32 +55,34 @@ const DEFAULT_ROUTE: RouteData = {
 };
 
 export function useRouteDetailData(routeId?: string, routeProp?: RouteData) {
-  const [route, setRoute] = useState<RouteData>(routeProp ?? DEFAULT_ROUTE);
-  const [loadingRoute, setLoadingRoute] = useState(!!routeId);
-  const [selectedStop, setSelectedStop] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(new Date());
+  const [selectedStop, setSelectedStop] = useState<string | null>(null);
+  const fallbackRoute = useMemo(() => routeProp ?? DEFAULT_ROUTE, [routeProp]);
+
+  const query = useQuery<RouteData | null>({
+    queryKey: ['route-detail', routeId],
+    queryFn: () => (routeId ? getRouteDetail(routeId) : Promise.resolve(routeProp ?? DEFAULT_ROUTE)),
+    enabled: Boolean(routeId),
+    initialData: routeProp,
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  });
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 60000);
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    if (!routeId) return;
-    setLoadingRoute(true);
-    getRouteDetail(routeId)
-      .then((data) => {
-        if (data) setRoute(data);
-      })
-      .catch((err) => console.error('[RouteDetail] Error al cargar ruta:', err))
-      .finally(() => setLoadingRoute(false));
-  }, [routeId]);
+  const route = query.data ?? fallbackRoute;
 
   return {
     route,
-    loadingRoute,
+    loadingRoute: query.isLoading || query.isFetching,
     selectedStop,
     setSelectedStop,
     currentTime,
+    error: query.error,
+    refetch: query.refetch,
   };
 }

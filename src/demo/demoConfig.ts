@@ -1,5 +1,9 @@
-// Configuración de modo demo (simulación local) controlado por variables de entorno
-export const DEMO_MODE: boolean = (process.env.EXPO_PUBLIC_DEMO_MODE || 'false') === 'true';
+// Configuración de modo demo y usos de prueba.
+// Por defecto quedan desactivados en desarrollo; solo pueden activarse explícitamente en producción.
+const productionTestFlag = process.env.EXPO_PUBLIC_ENABLE_TEST_FEATURES === 'true';
+export const ENABLE_TEST_FEATURES: boolean = !__DEV__ && productionTestFlag;
+
+export const DEMO_MODE: boolean = ENABLE_TEST_FEATURES && (process.env.EXPO_PUBLIC_DEMO_MODE || 'false') === 'true';
 
 // Velocidad de simulación del bus en km/h (default 35)
 export const DEMO_SPEED_KMH: number = Number(process.env.EXPO_PUBLIC_DEMO_SPEED_KMH || 35);

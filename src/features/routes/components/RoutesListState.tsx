@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Text } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import { getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
 
@@ -7,13 +7,38 @@ interface RoutesListStateProps {
   colors: ReturnType<typeof getTheme>;
   loading: boolean;
   isEmpty: boolean;
+  error?: string | null;
+  onRetry?: () => void;
 }
 
-export default function RoutesListState({ colors, loading, isEmpty }: RoutesListStateProps) {
+export default function RoutesListState({ colors, loading, isEmpty, error, onRetry }: RoutesListStateProps) {
   const { t } = useSettings();
 
   if (loading) {
     return <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 32 }} />;
+  }
+
+  if (error) {
+    return (
+      <View style={{ marginTop: 32, alignItems: 'center', gap: 12 }}>
+        <Text style={{ color: '#B3261E', textAlign: 'center' }}>
+          {t('common.error')}: {error}
+        </Text>
+        {onRetry ? (
+          <Pressable
+            onPress={onRetry}
+            style={{
+              backgroundColor: colors.primary,
+              paddingHorizontal: 16,
+              paddingVertical: 10,
+              borderRadius: 999,
+            }}
+          >
+            <Text style={{ color: colors.white, fontWeight: '700' }}>{t('common.retry')}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    );
   }
 
   if (isEmpty) {

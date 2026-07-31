@@ -1,6 +1,7 @@
 import { httpsCallable } from 'firebase/functions';
-import { collection, deleteDoc, doc, getDocs, orderBy, query, setDoc } from 'firebase/firestore';
+import { collection, doc, getDocs, orderBy, query } from 'firebase/firestore';
 import { db, fn } from './firebaseApp';
+import { AdminImportSection, ParsedExcelRow } from '../features/admin/import/excelSchemas';
 
 export type AdminRole = 'passenger' | 'driver' | 'admin';
 export type BusStatus = 'active' | 'inactive' | 'paused';
@@ -50,6 +51,29 @@ export interface AdminTicketRecord {
   updatedAt: string;
 }
 
+export interface AdminImportResultRow {
+  rowNumber: number;
+  status: 'created' | 'updated' | 'error';
+  id?: string;
+  message?: string;
+}
+
+export interface AdminBatchImportSummary {
+  totalRows: number;
+  successCount: number;
+  createdCount: number;
+  updatedCount: number;
+  errorCount: number;
+}
+
+export interface AdminBatchImportResponse {
+  ok?: boolean;
+  section?: AdminImportSection;
+  importSessionId?: string;
+  summary?: AdminBatchImportSummary;
+  results?: AdminImportResultRow[];
+}
+
 const updateUserAdminFn = httpsCallable<
   { uid: string; role?: AdminRole; cityId?: string; name?: string; isActive?: boolean },
   { ok?: boolean; uid?: string }
@@ -66,6 +90,8 @@ const assignTicketFn = httpsCallable<
   { ticketId: string; assignedTo: string; status: TicketStatus },
   { ok?: boolean; ticketId?: string }
 >(fn, 'assignTicket');
+
+const deleteTicketAdminFn = httpsCallable<{ ticketId: string }, { ok?: boolean; ticketId?: string }>(fn, 'deleteTicketAdmin');
 
 const createCityAdminFn = httpsCallable<
   { cityId: string; name: string; state?: string; country?: string; isActive?: boolean; center?: { latitude: number; longitude: number } },
@@ -94,6 +120,15 @@ const updateBusAdminFn = httpsCallable<
 >(fn, 'updateBusAdmin');
 
 const deleteBusAdminFn = httpsCallable<{ busId: string }, { ok?: boolean; busId?: string }>(fn, 'deleteBusAdmin');
+
+const batchImportAdminFn = httpsCallable<
+  {
+    section: AdminImportSection;
+    mode?: 'upsert';
+    rows: ParsedExcelRow[];
+  },
+  AdminBatchImportResponse
+>(fn, 'batchImportAdmin');
 
 function asString(value: unknown): string {
   return String(value ?? '').trim();
@@ -221,7 +256,8 @@ export async function assignTicket(input: { ticketId: string; assignedTo: string
 }
 
 export async function deleteTicketAdmin(ticketId: string) {
-  await deleteDoc(doc(db, 'support_tickets', ticketId));
+  const response = await deleteTicketAdminFn({ ticketId });
+  return response.data;
 }
 
 export async function createCityAdmin(input: {
@@ -272,6 +308,11 @@ export async function deleteBusAdmin(busId: string) {
   return response.data;
 }
 
-export async function createOrUpdateCityDirect(cityId: string, data: Partial<AdminCityRecord>) {
-  await setDoc(doc(db, 'cities', cityId), data, { merge: true });
+export async function batchImportAdmin(input: {
+  section: AdminImportSection;
+  mode?: 'upsert';
+  rows: ParsedExcelRow[];
+}): Promise<AdminBatchImportResponse> {
+  const response = await batchImportAdminFn(input);
+  return response.data;
 }

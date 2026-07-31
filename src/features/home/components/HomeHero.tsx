@@ -14,12 +14,39 @@ export default function HomeHero({ colors, title, subtitle, statusLabel }: HomeH
     <View
       style={{
         backgroundColor: colors.primary,
-        borderRadius: CommonStyles.borderRadius.extraLarge,
-        padding: CommonStyles.spacing.lg,
-        ...CommonStyles.cardShadow,
+        borderRadius: 24,
+        padding: 20,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.2)',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.12,
+        shadowRadius: 18,
+        elevation: 6,
       }}
     >
-      <Text style={{ fontSize: 30, marginBottom: CommonStyles.spacing.sm }}>🚌</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: CommonStyles.spacing.md }}>
+        <View
+          style={{
+            width: 48,
+            height: 48,
+            borderRadius: 24,
+            backgroundColor: 'rgba(255,255,255,0.18)',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginRight: CommonStyles.spacing.sm,
+          }}
+        >
+          <Text style={{ fontSize: 22 }}>🚌</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', opacity: 0.9 }}>
+            BusNow
+          </Text>
+          <Text style={{ color: '#FFFFFF', fontSize: 16, fontWeight: '700' }}>{statusLabel}</Text>
+        </View>
+      </View>
+
       <Text
         style={{
           ...CommonStyles.typography.h2,
@@ -35,6 +62,7 @@ export default function HomeHero({ colors, title, subtitle, statusLabel }: HomeH
           ...CommonStyles.typography.body,
           color: 'rgba(255,255,255,0.86)',
           marginBottom: CommonStyles.spacing.md,
+          lineHeight: 20,
         }}
       >
         {subtitle}
@@ -47,7 +75,7 @@ export default function HomeHero({ colors, title, subtitle, statusLabel }: HomeH
           backgroundColor: 'rgba(255,255,255,0.14)',
           borderRadius: 999,
           alignSelf: 'flex-start',
-          paddingVertical: 6,
+          paddingVertical: 8,
           paddingHorizontal: 12,
         }}
       >

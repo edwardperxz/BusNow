@@ -28,15 +28,20 @@ export default function QuickActions({ actions, colors, sectionTitle }: QuickAct
           key={action.id}
           style={{
             backgroundColor: colors.white,
-            borderRadius: CommonStyles.borderRadius.large,
-            padding: CommonStyles.spacing.lg,
+            borderRadius: 18,
+            padding: 16,
             flexDirection: 'row',
             alignItems: 'center',
             marginBottom: CommonStyles.spacing.md,
             borderWidth: 1,
-            borderColor: `${action.color}20`,
-            ...CommonStyles.cardShadow,
+            borderColor: `${action.color}22`,
+            shadowColor: '#000',
+            shadowOffset: { width: 0, height: 2 },
+            shadowOpacity: 0.06,
+            shadowRadius: 8,
+            elevation: 2,
           }}
+          activeOpacity={0.9}
           onPress={action.onPress}
         >
           <View

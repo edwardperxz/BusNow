@@ -1,6 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, ScrollView, Animated } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { View, ScrollView, Animated, Pressable, Text, RefreshControl } from 'react-native';
 import { CommonStyles } from '../styles/colors';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { AppNavigation } from '../types/navigation';
@@ -10,6 +9,9 @@ import TransitStats from '../features/home/components/TransitStats';
 import QuickActions from '../features/home/components/QuickActions';
 import TipsCard from '../features/home/components/TipsCard';
 import { HomeAction, HomeStat } from '../features/home/types';
+import ScreenShell from '../components/layout/ScreenShell';
+import HomeSkeleton from '../features/home/components/HomeSkeleton';
+import { useHomeOverviewData } from '../features/home/hooks/useHomeOverviewData';
 
 interface HomeScreenProps {
   navigation: AppNavigation;
@@ -18,6 +20,7 @@ interface HomeScreenProps {
 export default function HomeScreen({ navigation }: HomeScreenProps) {
   const { colors } = useAppTheme();
   const { t } = useSettings();
+  const { stats, loading, error, refetch } = useHomeOverviewData();
   const heroAnim = useRef(new Animated.Value(0)).current;
   const contentAnim = useRef(new Animated.Value(0)).current;
 
@@ -63,38 +66,21 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
     },
   ];
 
-  const stats: HomeStat[] = [
-    { label: t('home.statActiveBuses'), value: '24', color: colors.primary },
-    { label: t('home.statAvailableRoutes'), value: '8', color: colors.secondary },
-    { label: t('home.statAverageTime'), value: '12min', color: colors.accent },
-  ];
+  if (loading) {
+    return (
+      <ScreenShell backgroundColor={colors.gray100} contentStyle={{ flex: 1, paddingHorizontal: CommonStyles.spacing.md, paddingTop: 84 }}>
+        <HomeSkeleton colors={colors} />
+      </ScreenShell>
+    );
+  }
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.gray100 }}>
-      <View
-        style={{
-          position: 'absolute',
-          top: -120,
-          right: -80,
-          width: 260,
-          height: 260,
-          borderRadius: 130,
-          backgroundColor: `${colors.accent}24`,
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          top: 100,
-          left: -90,
-          width: 220,
-          height: 220,
-          borderRadius: 110,
-          backgroundColor: `${colors.secondary}18`,
-        }}
-      />
-
-      <ScrollView style={{ flex: 1, paddingHorizontal: CommonStyles.spacing.md, paddingTop: 84 }}>
+    <ScreenShell backgroundColor={colors.gray100} contentStyle={{ flex: 1 }}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingHorizontal: CommonStyles.spacing.md, paddingTop: 84 }}
+        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refetch()} tintColor={colors.primary} />}
+      >
         <Animated.View
           style={{
             opacity: heroAnim,
@@ -130,13 +116,34 @@ export default function HomeScreen({ navigation }: HomeScreenProps) {
             ],
           }}
         >
-        <TransitStats stats={stats} colors={colors} />
-        <QuickActions actions={quickActions} colors={colors} sectionTitle={t('home.nextMove')} />
-        <TipsCard colors={colors} title={t('home.tipTitle')} description={t('home.tipDescription')} />
-
+          <TransitStats stats={stats} colors={colors} />
+          <QuickActions actions={quickActions} colors={colors} sectionTitle={t('home.nextMove')} />
+          <TipsCard colors={colors} title={t('home.tipTitle')} description={t('home.tipDescription')} />
         </Animated.View>
+        {error ? (
+          <View style={{ marginBottom: CommonStyles.spacing.lg, paddingHorizontal: CommonStyles.spacing.xs }}>
+            <View style={{ backgroundColor: `${colors.accent}18`, borderRadius: 16, padding: 12 }}>
+              <Text style={{ color: colors.gray700 }}>
+                {t('common.error')}: {error instanceof Error ? error.message : String(error)}
+              </Text>
+              <Pressable
+                onPress={() => void refetch()}
+                style={{
+                  marginTop: 12,
+                  alignSelf: 'flex-start',
+                  backgroundColor: colors.primary,
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 999,
+                }}
+              >
+                <Text style={{ color: colors.white, fontWeight: '700' }}>{t('common.retry')}</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
         <View style={{ height: CommonStyles.spacing.xxl }} />
       </ScrollView>
-    </SafeAreaView>
+    </ScreenShell>
   );
 }
