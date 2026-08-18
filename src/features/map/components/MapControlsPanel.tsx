@@ -1,130 +1,162 @@
-import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getTheme } from '../../../styles/colors';
-import { useSettings } from '../../../context/SettingsContext';
+import { MapType, useSettings } from '../../../context/SettingsContext';
 import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
+import {
+  getEdgeMargin,
+  FLOAT_SHADOW,
+  PANEL_BORDER_RADIUS,
+  CARD_BORDER_RADIUS,
+  Z_LAYERS,
+  OVERLAY_BORDER,
+  ELEMENT_GAP,
+} from '../../../theme/mapOverlayStyles';
+import { MapControlButton } from '../../../components/map/MapOverlay';
+
+// Opciones del selector de tipo de mapa. El selector solo se muestra en nativo (iOS/Android),
+// donde react-native-maps soporta `mapType`; en web (MapLibre) el mapa mantiene su estilo vectorial.
+const MAP_TYPE_OPTIONS: Array<{ value: MapType; icon: keyof typeof Ionicons.glyphMap; labelKey: string }> = [
+  { value: 'standard', icon: 'map-outline', labelKey: 'map.mapTypeStandard' },
+  { value: 'hybrid', icon: 'earth-outline', labelKey: 'map.mapTypeHybrid' },
+];
 
 interface MapControlsPanelProps {
   colors: ReturnType<typeof getTheme>;
-  busesCount: number;
   activeRouteName: string | null;
-  hasMultipleRoutes: boolean;
-  onPreviousRoute: () => void;
-  onNextRoute: () => void;
   location: Location.LocationObject | null;
   onCenterUser: () => void;
   demoMode: boolean;
+  /** Cuando false, oculta todos los controles flotantes (p. ej. modal abierto). */
+  overlaysVisible?: boolean;
 }
 
 export default function MapControlsPanel({
   colors,
-  busesCount,
   activeRouteName,
-  hasMultipleRoutes,
-  onPreviousRoute,
-  onNextRoute,
   location,
   onCenterUser,
   demoMode,
+  overlaysVisible = true,
 }: MapControlsPanelProps) {
-  const { t } = useSettings();
+  const { t, mapType, setMapType } = useSettings();
   const insets = useSafeAreaInsets();
   const { isSmallPhone, isTablet, isDesktop, isLandscape } = useResponsiveLayout();
 
-  const overlayInset = isDesktop ? 24 : isTablet ? 20 : isSmallPhone ? 10 : 16;
-  const verticalGap = isLandscape ? 8 : isDesktop ? 14 : 12;
-  const controlsTop = Math.max(overlayInset, insets.top + 8);
-  const routeBadgeWidth = isDesktop ? 240 : isTablet ? 220 : isSmallPhone ? 164 : 190;
-  const badgePaddingHorizontal = isDesktop ? 14 : isSmallPhone ? 10 : 12;
-  const routeLabelSize = isDesktop ? 12 : 11;
-  const routeNameSize = isDesktop ? 14 : isSmallPhone ? 12 : 13;
-  const controlButtonSize = isDesktop ? 56 : isTablet ? 52 : isSmallPhone ? 44 : 50;
-  const demoBannerLeft = isSmallPhone ? -44 : -60;
+  // El selector de capas está desplegado o colapsado.
+  const [layersOpen, setLayersOpen] = useState(false);
+  // Solo iOS/Android: react-native-maps expone `mapType`. En web no se muestra el selector.
+  const showLayersControl = Platform.OS !== 'web';
+
+  // Márgenes laterales según dispositivo (usando helper centralizado).
+  const hInset = getEdgeMargin(isDesktop, isTablet, isSmallPhone);
+  // Ancho del chip de info de ruta.
+  const chipMaxWidth = isDesktop ? 260 : isTablet ? 230 : isSmallPhone ? 170 : 200;
+
+  const topOffset = Math.max(hInset, insets.top) + (isLandscape ? 8 : isDesktop ? 12 : 10);
+
+  if (!overlaysVisible) return null;
+
+  // Solo hay ruta activa mostrable cuando el nombre existe y no está vacío.
+  const hasActiveRoute = Boolean(activeRouteName && activeRouteName.trim());
 
   return (
     <View
       style={[
-        styles.mapControls,
-        {
-          right: overlayInset,
-          top: controlsTop,
-        },
+        styles.container,
+        { right: hInset, top: topOffset },
       ]}
     >
-      <View
-        style={[
-          styles.busCountBadge,
-          {
-            backgroundColor: colors.white,
-            marginBottom: verticalGap,
-            paddingHorizontal: badgePaddingHorizontal,
-            borderColor: `${colors.primary}22`,
-          },
-        ]}
-      >
-        <Text style={[styles.busCountText, { color: colors.gray800, fontSize: isSmallPhone ? 13 : 14 }]}>
-          {busesCount} {t('map.activeBusesCount')}
-        </Text>
-      </View>
+      {/* Tarjeta de ruta activa: solo se muestra cuando hay una ruta activa mostrable.
+          (La ubicación/conteo de buses no se muestra: solo alimenta el ETA.) */}
+      {hasActiveRoute && (
+        <View
+          style={[
+            styles.infoCard,
+            {
+              backgroundColor: colors.white,
+              maxWidth: chipMaxWidth,
+              borderColor: `${colors.primary}18`,
+            },
+          ]}
+        >
+          <Text style={[styles.routeLabel, { color: colors.gray500 }]}>{t('map.currentRoute')}</Text>
+          <Text style={[styles.routeName, { color: colors.gray900 }]} numberOfLines={1}>
+            {activeRouteName}
+          </Text>
+        </View>
+      )}
 
-      <View
-        style={[
-          styles.routeBadge,
-          {
-            backgroundColor: colors.white,
-            width: routeBadgeWidth,
-            marginBottom: verticalGap,
-            paddingHorizontal: badgePaddingHorizontal,
-            borderColor: `${colors.gray300}`,
-          },
-        ]}
-      >
-        <Text style={[styles.routeLabel, { color: colors.gray600, fontSize: routeLabelSize }]}>{t('map.currentRoute')}</Text>
-        <Text style={[styles.routeName, { color: colors.gray900, fontSize: routeNameSize }]} numberOfLines={1}>
-          {activeRouteName ?? '-'}
-        </Text>
+      {/* Botón de centrar en el usuario */}
+      {location && (
+        <MapControlButton
+          iconName="locate"
+          iconColor={colors.primary}
+          iconSize={isSmallPhone ? 18 : 20}
+          backgroundColor={colors.white}
+          onPress={onCenterUser}
+          accessibilityLabel={t('map.centerOnMe')}
+          style={{ borderColor: `${colors.primary}18` }}
+        />
+      )}
 
-        {hasMultipleRoutes ? (
-          <View style={styles.routeButtonsRow}>
-            <TouchableOpacity style={[styles.routeButton, { borderColor: colors.gray300 }]} onPress={onPreviousRoute}>
-              <Text style={[styles.routeButtonText, { color: colors.gray700 }]}>◀</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.routeButton, { borderColor: colors.gray300 }]} onPress={onNextRoute}>
-              <Text style={[styles.routeButtonText, { color: colors.gray700 }]}>▶</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.routeStatusRow}>
-            <Text style={[styles.routeStatusText, { color: colors.primary }]}>Ruta activa fija</Text>
-          </View>
-        )}
-      </View>
+      {/* Selector de tipo de mapa (solo nativo): botón de capas que despliega las opciones. */}
+      {showLayersControl && (
+        <View style={styles.layersWrapper}>
+          <MapControlButton
+            iconName="layers-outline"
+            iconColor={layersOpen ? colors.white : colors.primary}
+            iconSize={isSmallPhone ? 18 : 20}
+            backgroundColor={layersOpen ? colors.primary : colors.white}
+            onPress={() => setLayersOpen((open) => !open)}
+            accessibilityLabel={t('map.mapType')}
+            style={{ borderColor: `${colors.primary}18` }}
+          />
 
-      <View style={styles.controlButtons}>
-        {location && (
-          <TouchableOpacity
-            style={[
-              styles.controlButton,
-              {
-                backgroundColor: colors.white,
-                width: controlButtonSize,
-                height: controlButtonSize,
-                borderRadius: controlButtonSize / 2,
-                borderColor: `${colors.primary}22`,
-              },
-            ]}
-            onPress={onCenterUser}
-          >
-            <Text style={[styles.controlButtonText, { fontSize: isSmallPhone ? 18 : 20 }]}>📍</Text>
-          </TouchableOpacity>
-        )}
-      </View>
+          {layersOpen && (
+            <View style={[styles.layersMenu, { backgroundColor: colors.white, borderColor: `${colors.primary}18` }]}>
+              {MAP_TYPE_OPTIONS.map((option) => {
+                const selected = option.value === mapType;
+                return (
+                  <TouchableOpacity
+                    key={option.value}
+                    style={[styles.layersOption, selected && { backgroundColor: `${colors.primary}12` }]}
+                    onPress={() => {
+                      void setMapType(option.value);
+                      setLayersOpen(false);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                  >
+                    <Ionicons
+                      name={option.icon}
+                      size={16}
+                      color={selected ? colors.primary : colors.gray600}
+                    />
+                    <Text
+                      style={[
+                        styles.layersOptionText,
+                        { color: selected ? colors.primary : colors.gray700 },
+                      ]}
+                    >
+                      {t(option.labelKey)}
+                    </Text>
+                    {selected && <Ionicons name="checkmark" size={16} color={colors.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      )}
 
+      {/* Banner de modo demo */}
       {demoMode && (
-        <View style={[styles.demoBanner, { backgroundColor: colors.accent, left: demoBannerLeft, top: insets.top > 0 ? 2 : 0 }]}>
-          <Text style={styles.demoBannerText}>{t('map.demoMode')}</Text>
+        <View style={[styles.demoBadge, { backgroundColor: colors.accent }]}>
+          <Text style={styles.demoBadgeText}>{t('map.demoMode')}</Text>
         </View>
       )}
     </View>
@@ -132,96 +164,70 @@ export default function MapControlsPanel({
 }
 
 const styles = StyleSheet.create({
-  mapControls: {
+  container: {
     position: 'absolute',
     pointerEvents: 'box-none',
     alignItems: 'flex-end',
+    gap: ELEMENT_GAP,
+    zIndex: Z_LAYERS.infoPanels,
   },
-  busCountBadge: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    marginBottom: 12,
+  infoCard: {
+    borderRadius: CARD_BORDER_RADIUS,
     borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  busCountText: {
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  routeBadge: {
+    borderColor: OVERLAY_BORDER,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 3,
+    ...FLOAT_SHADOW,
   },
   routeLabel: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
-    marginBottom: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   routeName: {
     fontSize: 13,
     fontWeight: '700',
-    marginBottom: 8,
+    marginTop: 1,
   },
-  routeButtonsRow: {
+  layersWrapper: {
+    alignItems: 'flex-end',
+    gap: ELEMENT_GAP,
+  },
+  layersMenu: {
+    borderRadius: PANEL_BORDER_RADIUS,
+    borderWidth: 1,
+    borderColor: OVERLAY_BORDER,
+    paddingVertical: 4,
+    minWidth: 160,
+    ...FLOAT_SHADOW,
+  },
+  layersOption: {
     flexDirection: 'row',
-    gap: 8,
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginHorizontal: 4,
   },
-  routeStatusRow: {
-    marginTop: 2,
-  },
-  routeStatusText: {
-    fontSize: 11,
+  layersOptionText: {
+    flex: 1,
+    fontSize: 13,
     fontWeight: '600',
   },
-  routeButton: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  routeButtonText: {
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  controlButtons: {
-    gap: 12,
-  },
-  controlButton: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.12,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  controlButtonText: {
-    fontSize: 20,
-  },
-  demoBanner: {
+  demoBadge: {
     position: 'absolute',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
+    top: -2,
+    right: 0,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    alignSelf: 'flex-end',
   },
-  demoBannerText: {
+  demoBadgeText: {
     color: '#fff',
     fontWeight: '700',
+    fontSize: 10,
   },
 });

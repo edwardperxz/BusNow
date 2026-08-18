@@ -32,7 +32,9 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
   const [mode, setMode] = useState<SearchMode>('destination');
   const [state, setState] = useState<SearchViewState>('idle');
   const [selection, setSelection] = useState<SearchControllerSelection>({
-    origin: fallbackOrigin ?? null,
+    // Se deja en null a propósito: mientras el usuario no fije un origen manual, la resolución
+    // usa el fallbackOrigin más reciente (la ubicación actual del pasajero) como punto de partida.
+    origin: null,
     destination: null,
     originLabel: null,
     destinationLabel: null,
@@ -57,7 +59,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
     setError(null);
 
     try {
-      const referencePoint = originOverride ?? fallbackOrigin ?? { latitude: 8.9833, longitude: -79.5167 };
+      const referencePoint = originOverride ?? fallbackOrigin ?? { latitude: 8.4333, longitude: -82.4333 };
       const predictions = await searchPlaces({
         query: trimmedQuery,
         countryCode: 'PA',
@@ -79,18 +81,41 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
 
       if (!destination) {
         setState('error');
-        setError('No se pudo resolver el destino.');
+        setError('No pudimos encontrar la dirección seleccionada. Intenta con otro término.');
         return null;
       }
 
       const origin = originOverride ?? selection.origin ?? fallbackOrigin ?? null;
       if (!origin) {
         setState('error');
-        setError('No hay una ubicación de origen disponible.');
+        setError('Necesitamos saber tu ubicación de partida. Activa la ubicación o selecciona un punto de inicio.');
         return null;
       }
 
       const suggestion = await suggestRouteForDestination(origin, destination);
+
+      // Consumo de uso: se descuenta tras resolver el lugar (geocoding),
+      // independientemente de si se encontró ruta. Las llamadas a searchPlaces
+      // y getPlaceDetails ya gastaron recursos del backend.
+      void Promise.all([
+        recordSearchLog({
+          mode: 'destination_mode',
+          passengerId: passengerId ?? null,
+          deviceId: deviceId ?? null,
+          selectedRouteId: suggestion?.route.id ?? null,
+          selectedOriginStopId: suggestion?.originStop.id ?? null,
+          selectedDestinationStopId: suggestion?.destinationStop.id ?? null,
+        }),
+        consumeMapUsage({
+          eventType: 'eta',
+          userKey: deviceId ?? passengerId ?? 'anonymous',
+          passengerId,
+          isGuest: !passengerId,
+        }),
+      ]).catch(() => {
+        // best-effort
+      });
+
       if (!suggestion) {
         setState('no_results');
         setDestinationSuggestion(null);
@@ -111,7 +136,48 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
       });
       setState('results');
 
-      await Promise.all([
+      return suggestion;
+    } catch (caughtError) {
+      console.error('[useSearchController] destination search failed', caughtError);
+      setState('error');
+      setError('No pudimos buscar direcciones. Verifica tu conexión e intenta de nuevo.');
+      return null;
+    }
+  }, [deviceId, fallbackOrigin, passengerId, selection.origin, selection.originLabel]);
+
+  const resolveDestinationForPlace = useCallback(async (destination: TransportCoordinate, label: string) => {
+    setState('searching');
+    setError(null);
+
+    const origin = selection.origin ?? fallbackOrigin ?? null;
+    if (!origin) {
+      setState('error');
+      setError('Necesitamos saber tu ubicación de partida. Activa la ubicación o selecciona un punto de inicio.');
+      setDestinationSuggestion(null);
+      return null;
+    }
+
+    try {
+      const suggestion = await suggestRouteForDestination(origin, destination);
+
+      // Fija el destino aunque no exista una ruta que lo conecte.
+      setSelection((current) => ({
+        ...current,
+        origin,
+        destination,
+        destinationLabel: label,
+      }));
+
+      if (!suggestion) {
+        setDestinationSuggestion(null);
+        setState('no_results');
+        return null;
+      }
+
+      setDestinationSuggestion(suggestion);
+      setState('results');
+
+      void Promise.all([
         recordSearchLog({
           mode: 'destination_mode',
           passengerId: passengerId ?? null,
@@ -123,21 +189,24 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
           selectedDestinationStopId: suggestion.destinationStop.id,
         }),
         consumeMapUsage({
-          eventType: 'destination_mode',
+          eventType: 'eta',
           userKey: deviceId ?? passengerId ?? 'anonymous',
           passengerId,
           isGuest: !passengerId,
         }),
-      ]);
+      ]).catch(() => {
+        // Logging best-effort: no debe afectar la experiencia.
+      });
 
       return suggestion;
     } catch (caughtError) {
-      console.error('[useSearchController] destination search failed', caughtError);
+      console.error('[useSearchController] destination resolution failed', caughtError);
       setState('error');
-      setError(caughtError instanceof Error ? caughtError.message : 'No se pudo calcular la ruta.');
+      setError('No pudimos calcular la ruta. Verifica tu conexión e intenta de nuevo.');
+      setDestinationSuggestion(null);
       return null;
     }
-  }, [deviceId, fallbackOrigin, passengerId, selection.origin, selection.originLabel]);
+  }, [deviceId, fallbackOrigin, passengerId, selection.origin]);
 
   const searchRoutes = useCallback(async (query: string) => {
     const trimmedQuery = query.trim();
@@ -155,26 +224,15 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
       setRouteResults(results);
       setState(results.length > 0 ? 'results' : 'no_results');
 
-      await Promise.all([
-        recordSearchLog({
-          mode: 'routes_mode',
-          passengerId: passengerId ?? null,
-          deviceId: deviceId ?? null,
-          selectedRouteId: results[0]?.route.id ?? null,
-        }),
-        consumeMapUsage({
-          eventType: 'routes_mode',
-          userKey: deviceId ?? passengerId ?? 'anonymous',
-          passengerId,
-          isGuest: !passengerId,
-        }),
-      ]);
-
+      // La búsqueda de rutas es un filtro LOCAL sobre el grafo ya cacheado: no tiene costo de API,
+      // así que NO consume el cupo de prueba del invitado ni escribe un search_log por cada tecla
+      // (registrar `results[0]` como "selección" en cada pulsación era ruido y gasto innecesario).
+      // El registro de una selección real de ruta corresponde al momento en que el usuario la elige.
       return results;
     } catch (caughtError) {
       console.error('[useSearchController] route search failed', caughtError);
       setState('error');
-      setError(caughtError instanceof Error ? caughtError.message : 'No se pudieron buscar rutas.');
+      setError('No pudimos buscar rutas. Inténtalo de nuevo más tarde.');
       return [];
     }
   }, [deviceId, passengerId]);
@@ -229,6 +287,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
     error,
     hasSelection,
     resolveDestinationByText,
+    resolveDestinationForPlace,
     searchRoutes,
     clearDestinationResults,
     clearRouteResults,

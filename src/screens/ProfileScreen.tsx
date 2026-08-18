@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -7,11 +7,15 @@ import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  StyleSheet,
+  Pressable,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { AppNavigation } from '../types/navigation';
 
 interface ProfileScreenProps {
@@ -19,20 +23,38 @@ interface ProfileScreenProps {
 }
 
 export default function ProfileScreen({ navigation }: ProfileScreenProps) {
-  const { theme, t } = useSettings();
+  const { theme, language, t } = useSettings();
   const colors = getTheme(theme === 'dark');
-  const { profile, isAnonymous, updateProfile } = useAuth();
-  const roleLabels: Record<string, string> = {
-    passenger: `👤 ${t('auth.passengerRole')}`,
-    driver: `🚌 ${t('auth.driverRole')}`,
-    admin: `🛠️ ${t('auth.adminRole')}`,
-  };
+  const { user, profile, isAnonymous, signOut, updateProfile, resetPassword } = useAuth();
+  const { horizontalPadding } = useResponsiveLayout();
 
   const [editingName, setEditingName] = useState(false);
-  const [nameValue, setNameValue] = useState(profile?.name ?? '');
+  const [nameValue, setNameValue] = useState('');
   const [saving, setSaving] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
 
-  const handleBack = () => navigation.navigate('settings');
+  const isDriver = profile?.role === 'driver';
+
+  const memberSince = React.useMemo(() => {
+    const creationTime = user?.metadata?.creationTime;
+    if (!creationTime) return null;
+    const date = new Date(creationTime);
+    if (Number.isNaN(date.getTime())) return null;
+    return date.toLocaleDateString(language === 'es' ? 'es-ES' : 'en-US', {
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+    });
+  }, [user?.metadata?.creationTime, language]);
+
+  // Sync nameValue when profile loads
+  useEffect(() => {
+    if (profile?.name !== undefined) {
+      setNameValue(profile.name ?? '');
+    }
+  }, [profile?.name]);
+
+  const handleBack = () => (navigation.goBack ? navigation.goBack() : navigation.navigate('settings'));
 
   const handleSaveName = async () => {
     try {
@@ -46,53 +68,108 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
     }
   };
 
+  const handleLogout = () => {
+    Alert.alert(
+      t('profile.logoutConfirmTitle'),
+      t('profile.logoutConfirmMessage'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('profile.logout'),
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await signOut();
+              navigation.navigate('map');
+            } catch {
+              // Silently handle
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handleChangePassword = () => {
+    const email = profile?.email;
+    if (!email) return;
+    Alert.alert(
+      t('profile.changePassword'),
+      t('auth.resetEmailSent'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        {
+          text: t('common.confirm'),
+          onPress: async () => {
+            try {
+              setSendingReset(true);
+              await resetPassword(email);
+              Alert.alert(
+                t('auth.resetEmailSentTitle'),
+                t('profile.changePasswordSent').replace('{email}', email),
+              );
+            } catch (e: any) {
+              Alert.alert(t('common.error'), e?.message ?? t('profile.changePasswordError'));
+            } finally {
+              setSendingReset(false);
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const getRoleBadgeIcon = (): string => {
+    if (profile?.role === 'driver') return 'bus';
+    if (profile?.role === 'admin') return 'shield-checkmark';
+    return 'person-outline';
+  };
+
+  const getRoleBadgeLabel = (): string => {
+    if (profile?.role === 'driver') return t('profile.driverBadge');
+    if (profile?.role === 'admin') return t('profile.adminBadge');
+    return t('profile.passengerBadge');
+  };
+
   const renderAnonymous = () => (
-    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingTop: 80 }}>
-      <Text style={{ fontSize: 48, marginBottom: 16 }}>🔒</Text>
-      <Text
-        style={{
-          ...CommonStyles.typography.h3,
-          color: colors.gray500,
-          textAlign: 'center',
-          paddingHorizontal: CommonStyles.spacing.xl,
-        }}
-      >
+    <View style={styles.emptyContainer}>
+      <Ionicons name="lock-closed-outline" size={48} color={colors.gray300} />
+      <Text style={[styles.emptyTitle, { color: colors.gray500 }]}>
         {t('profile.loginRequired')}
+      </Text>
+      <Text style={[styles.emptySubtitle, { color: colors.gray400 }]}>
+        {t('profile.loginSubtitle')}
       </Text>
       <TouchableOpacity
         onPress={() => navigation.navigate('auth')}
-        style={{
-          marginTop: 24,
-          backgroundColor: colors.primary,
-          paddingHorizontal: CommonStyles.spacing.xl,
-          paddingVertical: CommonStyles.spacing.md,
-          borderRadius: 8,
-        }}
+        style={[styles.loginButton, { backgroundColor: colors.primary }]}
+        activeOpacity={0.8}
       >
-        <Text style={{ color: '#FFFFFF', fontWeight: '600', fontSize: 16 }}>
+        <Text style={styles.loginButtonText}>
           {t('auth.loginButton')}
         </Text>
       </TouchableOpacity>
     </View>
   );
 
+  const getInitial = (): string => {
+    const name = profile?.name ?? profile?.email ?? '?';
+    return name.charAt(0).toUpperCase();
+  };
+
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.gray100 }}>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.gray100 }]}>
       {/* Header */}
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          paddingHorizontal: CommonStyles.spacing.md,
-          paddingVertical: CommonStyles.spacing.md,
-          backgroundColor: colors.white,
-          ...CommonStyles.cardShadow,
-        }}
-      >
-        <TouchableOpacity onPress={handleBack} style={{ marginRight: CommonStyles.spacing.md }}>
-          <Text style={{ fontSize: 20, color: colors.primary }}>←</Text>
-        </TouchableOpacity>
-        <Text style={{ ...CommonStyles.typography.h2, color: colors.gray800, flex: 1 }}>
+      <View style={[styles.header, { backgroundColor: colors.white }]}>
+        <Pressable
+          onPress={handleBack}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+        >
+          <Ionicons name="arrow-back" size={22} color={colors.primary} />
+        </Pressable>
+        <Text style={[styles.headerTitle, { color: colors.gray800 }]} numberOfLines={1}>
           {t('profile.title')}
         </Text>
       </View>
@@ -100,156 +177,404 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
       {isAnonymous || !profile ? (
         renderAnonymous()
       ) : (
-        <ScrollView contentContainerStyle={{ padding: CommonStyles.spacing.md }}>
-          {/* Avatar */}
-          <View style={{ alignItems: 'center', marginVertical: CommonStyles.spacing.xl }}>
-            <View
-              style={{
-                width: 80,
-                height: 80,
-                borderRadius: 40,
-                backgroundColor: colors.primary,
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: CommonStyles.spacing.sm,
-              }}
-            >
-              <Text style={{ fontSize: 36, color: '#FFFFFF' }}>
-                {(profile.name ?? profile.email ?? '?')[0].toUpperCase()}
+        <ScrollView
+          contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Avatar + name */}
+          <View style={styles.avatarSection}>
+            <View style={[styles.avatarCircle, { backgroundColor: colors.primary }]}>
+              <Text style={styles.avatarText}>{getInitial()}</Text>
+            </View>
+            <Text style={[styles.userName, { color: colors.gray800 }]}>
+              {profile.name || t('profile.noName')}
+            </Text>
+            <View style={[styles.roleBadge, { backgroundColor: `${colors.primary}15` }]}>
+              <Ionicons name={getRoleBadgeIcon() as any} size={14} color={colors.primary} />
+              <Text style={[styles.roleBadgeText, { color: colors.primary }]}>
+                {getRoleBadgeLabel()}
               </Text>
             </View>
-            <Text style={{ ...CommonStyles.typography.caption, color: colors.gray500 }}>
-              {roleLabels[profile.role ?? ''] ?? ''}
-            </Text>
           </View>
 
-          {/* Campos */}
-          <View
-            style={{
-              backgroundColor: colors.white,
-              borderRadius: 12,
-              padding: CommonStyles.spacing.md,
-              ...CommonStyles.cardShadow,
-              gap: CommonStyles.spacing.md,
-            }}
-          >
-            {/* Nombre */}
-            <View>
-              <Text
-                style={{
-                  ...CommonStyles.typography.caption,
-                  color: colors.gray500,
-                  marginBottom: 4,
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.5,
-                }}
-              >
-                {t('profile.name')}
-              </Text>
-              {editingName ? (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <TextInput
-                    value={nameValue}
-                    onChangeText={setNameValue}
-                    style={{
-                      flex: 1,
-                      borderWidth: 1,
-                      borderColor: colors.primary,
-                      borderRadius: 8,
-                      paddingHorizontal: CommonStyles.spacing.md,
-                      paddingVertical: CommonStyles.spacing.sm,
-                      color: colors.gray800,
-                      fontSize: 16,
-                    }}
-                    autoFocus
-                    returnKeyType="done"
-                    onSubmitEditing={handleSaveName}
-                  />
-                  <TouchableOpacity
-                    onPress={handleSaveName}
-                    disabled={saving}
-                    style={{
-                      backgroundColor: colors.primary,
-                      paddingHorizontal: CommonStyles.spacing.md,
-                      paddingVertical: CommonStyles.spacing.sm,
-                      borderRadius: 8,
-                    }}
-                  >
-                    {saving ? (
-                      <ActivityIndicator size="small" color="#FFFFFF" />
-                    ) : (
-                      <Text style={{ color: '#FFFFFF', fontWeight: '600' }}>
-                        {t('common.save')}
-                      </Text>
-                    )}
-                  </TouchableOpacity>
+          {/* Personal Info */}
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.gray400 }]}>
+              {t('profile.personalInfo')}
+            </Text>
+            <View style={[styles.infoCard, { backgroundColor: colors.white }]}>
+              {/* Name */}
+              <View style={styles.infoRow}>
+                <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                  {t('profile.name')}
+                </Text>
+                {editingName ? (
+                  <>
+                  <View style={styles.editNameRow}>
+                    <TextInput
+                      value={nameValue}
+                      onChangeText={setNameValue}
+                      style={[
+                        styles.nameInput,
+                        {
+                          borderColor: colors.primary,
+                          color: colors.gray800,
+                          backgroundColor: colors.gray100,
+                        },
+                      ]}
+                      autoFocus
+                      returnKeyType="done"
+                      onSubmitEditing={handleSaveName}
+                    />
+                    <TouchableOpacity
+                      onPress={handleSaveName}
+                      disabled={saving}
+                      style={[
+                        styles.saveButton,
+                        { backgroundColor: colors.primary, opacity: saving ? 0.6 : 1 },
+                      ]}
+                      activeOpacity={0.7}
+                    >
+                      {saving ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.saveButtonText}>{t('common.save')}</Text>
+                      )}
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        setNameValue(profile.name ?? '');
+                        setEditingName(false);
+                      }}
+                      style={styles.cancelEditButton}
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    >
+                      <Ionicons name="close-circle-outline" size={22} color={colors.gray400} />
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={[styles.editHint, { color: colors.gray400 }]}>
+                    {t('profile.editNameHint')}
+                  </Text>
+                  </>
+                ) : (
                   <TouchableOpacity
                     onPress={() => {
                       setNameValue(profile.name ?? '');
-                      setEditingName(false);
+                      setEditingName(true);
                     }}
+                    style={styles.editableValueRow}
                   >
-                    <Text style={{ color: colors.gray500, fontSize: 16 }}>✕</Text>
+                    <Text style={[styles.infoValue, { color: colors.gray800 }]} numberOfLines={1}>
+                      {profile.name || t('profile.noName')}
+                    </Text>
+                    <Ionicons name="pencil-outline" size={16} color={colors.primary} />
                   </TouchableOpacity>
-                </View>
-              ) : (
-                <TouchableOpacity
-                  onPress={() => {
-                    setNameValue(profile.name ?? '');
-                    setEditingName(true);
-                  }}
-                  style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-                >
-                  <Text style={{ ...CommonStyles.typography.bodyMedium, color: colors.gray800 }}>
-                    {profile.name || t('profile.noName')}
-                  </Text>
-                  <Text style={{ color: colors.primary, fontSize: 13, fontWeight: '600' }}>
-                    {t('profile.editName')}
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
+                )}
+              </View>
 
-            {/* Email */}
-            {profile.email ? (
-              <View>
-                <Text
-                  style={{
-                    ...CommonStyles.typography.caption,
-                    color: colors.gray500,
-                    marginBottom: 4,
-                    textTransform: 'uppercase',
-                    letterSpacing: 0.5,
-                  }}
-                >
+              <View style={[styles.divider, { backgroundColor: colors.gray200 }]} />
+
+              {/* Email */}
+              <View style={styles.infoRow}>
+                <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
                   {t('profile.email')}
                 </Text>
-                <Text style={{ ...CommonStyles.typography.bodyMedium, color: colors.gray800 }}>
-                  {profile.email}
+                <Text style={[styles.infoValue, { color: colors.gray800 }]} numberOfLines={1}>
+                  {profile.email || '—'}
                 </Text>
               </View>
-            ) : null}
 
-            {/* Rol */}
-            <View>
-              <Text
-                style={{
-                  ...CommonStyles.typography.caption,
-                  color: colors.gray500,
-                  marginBottom: 4,
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.5,
-                }}
-              >
-                {t('profile.role')}
-              </Text>
-              <Text style={{ ...CommonStyles.typography.bodyMedium, color: colors.gray800 }}>
-                {roleLabels[profile.role ?? ''] ?? '—'}
-              </Text>
+              <View style={[styles.divider, { backgroundColor: colors.gray200 }]} />
+
+              {/* Role */}
+              <View style={styles.infoRow}>
+                <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                  {t('profile.role')}
+                </Text>
+                <View style={styles.roleInfoRow}>
+                  <Ionicons name={getRoleBadgeIcon() as any} size={16} color={colors.primary} style={{ marginRight: 6 }} />
+                  <Text style={[styles.infoValue, { color: colors.gray800 }]}>
+                    {getRoleBadgeLabel()}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Bus number (drivers only) */}
+              {isDriver && profile.busNumber ? (
+                <>
+                  <View style={[styles.divider, { backgroundColor: colors.gray200 }]} />
+                  <View style={styles.infoRow}>
+                    <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                      {t('profile.busNumber')}
+                    </Text>
+                    <View style={styles.roleInfoRow}>
+                      <Ionicons name="bus-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+                      <Text style={[styles.infoValue, { color: colors.gray800 }]}>
+                        {profile.busNumber}
+                      </Text>
+                    </View>
+                  </View>
+                </>
+              ) : null}
+
+              {/* Member since */}
+              {memberSince ? (
+                <>
+                  <View style={[styles.divider, { backgroundColor: colors.gray200 }]} />
+                  <View style={styles.infoRow}>
+                    <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                      {t('profile.memberSince')}
+                    </Text>
+                    <Text style={[styles.infoValue, { color: colors.gray800 }]}>
+                      {memberSince}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
             </View>
           </View>
+
+          {/* Preferences */}
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.gray400 }]}>
+              {t('profile.preferences')}
+            </Text>
+            <TouchableOpacity
+              onPress={() => navigation.navigate('settings')}
+              style={[styles.actionCard, { backgroundColor: colors.white }]}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.actionIconContainer, { backgroundColor: `${colors.secondary}12` }]}>
+                <Ionicons name="settings-outline" size={20} color={colors.secondary} />
+              </View>
+              <Text style={[styles.actionLabel, { color: colors.gray800 }]}>
+                {t('profile.goToSettings')}
+              </Text>
+              <Ionicons name="chevron-forward" size={18} color={colors.gray300} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Account Actions */}
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: colors.gray400 }]}>
+              {t('profile.accountActions')}
+            </Text>
+            {profile.email ? (
+              <TouchableOpacity
+                onPress={handleChangePassword}
+                disabled={sendingReset}
+                style={[styles.actionCard, { backgroundColor: colors.white, opacity: sendingReset ? 0.6 : 1 }]}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.actionIconContainer, { backgroundColor: `${colors.secondary}12` }]}>
+                  <Ionicons name="key-outline" size={20} color={colors.secondary} />
+                </View>
+                <Text style={[styles.actionLabel, { color: colors.gray800 }]}>
+                  {t('profile.changePassword')}
+                </Text>
+                {sendingReset ? (
+                  <ActivityIndicator size="small" color={colors.secondary} />
+                ) : (
+                  <Ionicons name="chevron-forward" size={18} color={colors.gray300} />
+                )}
+              </TouchableOpacity>
+            ) : null}
+            <TouchableOpacity
+              onPress={handleLogout}
+              style={[styles.actionCard, styles.logoutCard, { backgroundColor: colors.white }]}
+              activeOpacity={0.7}
+            >
+              <View style={[styles.actionIconContainer, { backgroundColor: `${colors.error}12` }]}>
+                <Ionicons name="log-out-outline" size={20} color={colors.error} />
+              </View>
+              <Text style={[styles.actionLabel, { color: colors.error }]}>
+                {t('profile.logout')}
+              </Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Bottom spacing */}
+          <View style={{ height: 24 }} />
         </ScrollView>
       )}
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    ...CommonStyles.cardShadow,
+  },
+  backButton: {
+    padding: 8,
+    marginRight: 12,
+  },
+  headerTitle: {
+    ...CommonStyles.typography.h2,
+    flex: 1,
+  },
+  scrollContent: {
+    paddingTop: 16,
+    paddingBottom: 24,
+  },
+  emptyContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingTop: 80,
+    paddingHorizontal: 32,
+  },
+  emptyTitle: {
+    ...CommonStyles.typography.h3,
+    textAlign: 'center',
+    marginTop: 16,
+  },
+  emptySubtitle: {
+    ...CommonStyles.typography.body,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  editHint: {
+    ...CommonStyles.typography.small,
+    marginTop: 8,
+  },
+  loginButton: {
+    marginTop: 24,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 10,
+  },
+  loginButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 16,
+  },
+  avatarSection: {
+    alignItems: 'center',
+    marginVertical: 24,
+  },
+  avatarCircle: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  avatarText: {
+    fontSize: 32,
+    fontWeight: '600',
+    color: '#FFFFFF',
+  },
+  userName: {
+    ...CommonStyles.typography.h3,
+    marginBottom: 8,
+  },
+  roleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    gap: 6,
+  },
+  roleBadgeText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  section: {
+    marginBottom: 20,
+  },
+  sectionTitle: {
+    ...CommonStyles.typography.small,
+    textTransform: 'uppercase',
+    letterSpacing: 0.8,
+    marginBottom: 8,
+    paddingHorizontal: 4,
+  },
+  infoCard: {
+    borderRadius: 14,
+    padding: 16,
+    gap: 0,
+    ...CommonStyles.cardShadow,
+  },
+  infoRow: {
+    paddingVertical: 12,
+  },
+  infoLabel: {
+    ...CommonStyles.typography.small,
+    marginBottom: 4,
+  },
+  infoValue: {
+    ...CommonStyles.typography.bodyMedium,
+  },
+  divider: {
+    height: 1,
+  },
+  editableValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  editNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  nameInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    fontSize: 16,
+  },
+  saveButton: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 8,
+  },
+  saveButtonText: {
+    color: '#FFFFFF',
+    fontWeight: '600',
+    fontSize: 14,
+  },
+  cancelEditButton: {
+    padding: 4,
+  },
+  actionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    padding: 14,
+    marginBottom: 10,
+    ...CommonStyles.cardShadow,
+  },
+  actionIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  actionLabel: {
+    ...CommonStyles.typography.bodyMedium,
+    flex: 1,
+  },
+  logoutCard: {
+    borderColor: `${getTheme(false).error}30`,
+    borderWidth: 1,
+  },
+  roleInfoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+});

@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -39,8 +40,14 @@ export default function AuthScreenLayout({
         },
       ]}
     >
-      <View style={[styles.brandBadge, { backgroundColor: `${colors.primary}12` }]}> 
-        <Text style={styles.brandIcon}>🚌</Text>
+      <View style={[styles.brandBadge, { backgroundColor: `${colors.primary}12` }]}>
+        <Image
+          source={require('../../../../assets/icon.png')}
+          style={styles.brandImage}
+          resizeMode="contain"
+          accessibilityRole="image"
+          accessibilityLabel="BusNow"
+        />
       </View>
       <Text style={[styles.title, { color: colors.gray900, fontSize: titleSize }]}>{title}</Text>
       <Text style={[styles.subtitle, { color: colors.gray600, fontSize: subtitleSize, marginBottom: isSmallPhone ? 20 : 24 }]}>{subtitle}</Text>
@@ -86,8 +93,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(15, 83, 164, 0.14)',
   },
-  brandIcon: {
-    fontSize: 28,
+  brandImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
   },
   title: {
     fontWeight: '700',

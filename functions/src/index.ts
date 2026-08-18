@@ -9,7 +9,7 @@ if (!getApps().length) {
 import { updateDriverLocation } from "./modules/drivers/driver.controller";
 import { cleanupInactiveBuses } from "./modules/drivers/cleanup";
 import { calculateETA, getRouteDirections } from "./modules/eta/eta.controller";
-import { placeDetails, placesAutocomplete, reversePlaceLookup } from "./modules/places/places.controller";
+import { googlePlacesAutocomplete, placeDetails, placesAutocomplete, reversePlaceLookup } from "./modules/places/places.controller";
 import { createRoute, deleteRoute, getAdminRoutes, getRoutes, getRouteDetail, updateRoute } from "./modules/routes/routes.controller";
 import {
   addTicketResponse,
@@ -38,12 +38,13 @@ import {
 } from "./modules/operations/operations.controller";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
-import { purgeExpiredETACache } from "./modules/eta/eta.repository";
+import { purgeExpiredDirectionsCache, purgeExpiredETACache } from "./modules/eta/eta.repository";
 
 export {
   calculateETA,
   getRouteDirections,
   placesAutocomplete,
+  googlePlacesAutocomplete,
   placeDetails,
   reversePlaceLookup,
   updateDriverLocation,
@@ -79,8 +80,11 @@ export {
   cleanupInactiveBuses,
 };
 
-// Limpieza de cache ETA expirado — se ejecuta cada 5 minutos
+// Limpieza de cache ETA/direcciones expirado — se ejecuta cada 5 minutos
 export const cleanupETACache = onSchedule("every 5 minutes", async () => {
-  const deleted = await purgeExpiredETACache();
-  logger.info(`[ETACache] Purged ${deleted} expired entries`);
+  const [etaDeleted, directionsDeleted] = await Promise.all([
+    purgeExpiredETACache(),
+    purgeExpiredDirectionsCache(),
+  ]);
+  logger.info(`[ETACache] Purged ${etaDeleted} ETA + ${directionsDeleted} directions expired entries`);
 });

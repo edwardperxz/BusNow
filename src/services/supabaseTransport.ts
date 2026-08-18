@@ -1,5 +1,7 @@
 import { supabase } from '../utils/supabase';
-import { haversineDistanceMeters } from '../utils/geo';
+import { haversineDistanceMeters, distanceToPolylineMeters, nearestPointOnPolyline } from '../utils/geo';
+import { decodePolyline } from '../utils/polyline';
+import { filterStopsByDirection } from './routePlanning';
 
 export interface TransportCoordinate {
   latitude: number;
@@ -53,14 +55,57 @@ export interface RouteSearchResult {
   routeStops: TransportRouteStop[];
 }
 
+// Caminata ENTRE dos tramos de bus consecutivos: describe cómo se llega de la parada de bajada del
+// tramo anterior a la parada de abordaje del siguiente, cuando ambas rutas NO comparten la misma
+// parada (mismo stopId) pero sí hay una parada de la otra ruta a una distancia caminable.
+export interface TransferWalk {
+  fromStop: TransportStop;
+  toStop: TransportStop;
+  distanceMeters: number;
+  durationSeconds: number;
+}
+
+// Un tramo de bus dentro de un viaje: una ruta concreta, desde dónde se aborda hasta dónde se baja.
+// Un viaje directo tiene 1 leg; un viaje con un trasbordo tiene 2; con dos trasbordos, 3; etc.
+export interface RouteLeg {
+  route: TransportRoute;
+  routeStops: TransportRouteStop[];
+  originStop: TransportStop;
+  destinationStop: TransportStop;
+  stopsOnPath: TransportStop[];
+  approxDistanceMeters: number;
+  approxDurationSeconds: number;
+  // Caminata que precede a este tramo (viene de la bajada del tramo anterior). `null`/`undefined`
+  // en el primer leg (se aborda desde la ubicación del usuario) o cuando el trasbordo es en la
+  // misma parada (distancia ~0, no hace falta caminar).
+  transferWalkFromPreviousLeg?: TransferWalk | null;
+}
+
 export interface DestinationRouteSuggestion {
+  // Tramos de bus del viaje completo, en orden. El número de trasbordos reales del viaje
+  // (`transferCount`) es `legs.length - 1`: nunca se asume un número fijo de tramos.
+  legs: RouteLeg[];
+  // Número de trasbordos del viaje (0 = directo, 1 = un cambio de bus, etc.).
+  transferCount: number;
+  // Compat: ruta/paradas del PRIMER tramo (abordaje) y del ÚLTIMO tramo (bajada final). Para un
+  // viaje directo coinciden con el único tramo; para un viaje con trasbordo describen el inicio y
+  // el final del recorrido completo, no un tramo intermedio.
   route: TransportRoute;
   originStop: TransportStop;
   destinationStop: TransportStop;
   routeStops: TransportRouteStop[];
   stopsOnPath: TransportStop[];
   originDistanceMeters: number;
+  // Qué tan cerca pasa el TRAZADO de la ruta del destino buscado (metros). Decide si hace falta
+  // caminar al final: si es <= radio de "misma calle", el bus deja al pasajero prácticamente en el destino.
   destinationDistanceMeters: number;
+  // Qué tan lejos está la PARADA de bajada guardada en BD del destino buscado (metros). Permite
+  // distinguir "hay una parada justo en el destino" de "la ruta pasa al lado pero sin parada ahí".
+  destinationStopDistanceMeters: number;
+  // Punto real de bajada SOBRE EL TRAZADO de la ruta, cuando difiere de `destinationStop` porque la
+  // ruta pasa cerca del destino pero no hay una parada formal ahí (rutas donde se puede pedir la
+  // bajada en cualquier punto del trayecto). `null` cuando la bajada es la propia `destinationStop`.
+  alightPoint?: TransportCoordinate | null;
   approxDistanceMeters: number;
   approxDurationSeconds: number;
   explanation: string;
@@ -77,14 +122,83 @@ export interface SearchLogInput {
   deviceId?: string | null;
 }
 
-interface TransportGraph {
+export interface TransportGraph {
   terminalsById: Map<string, TransportTerminal>;
   routes: TransportRoute[];
   routeStopsByRouteId: Map<string, TransportRouteStop[]>;
   segmentsByRouteId: Map<string, TransportStopSegment[]>;
 }
 
-const DEFAULT_DESTINATION_RADIUS_METERS = 450;
+// Distancia máxima razonable entre el destino buscado y el trazado de la ruta más cercana.
+// Si ninguna ruta pasa dentro de este radio del destino, no hay una sugerencia útil.
+const DEFAULT_MAX_DESTINATION_DISTANCE_METERS = 4000;
+
+// Caminata máxima razonable (m) desde la parada de bajada hasta el destino. Gobierna DÓNDE bajarse:
+// - Si la parada más cercana al destino queda dentro de este radio, el destino está prácticamente
+//   sobre la ruta y el pasajero se baja ahí (aunque sea a mitad de recorrido): la caminata es corta.
+// - Si el destino se DESVÍA más que esto del trazado, bajarse en medio de la ruta solo se justifica
+//   cuando ahorra más de este radio de caminata frente a seguir hasta el final del trayecto; de lo
+//   contrario el pasajero sigue hasta la última parada del recorrido en vez de quedar en medio de la
+//   nada. ~5-6 min de caminata a paso normal.
+export const MAX_ALIGHT_WALK_METERS = 400;
+
+// Al elegir entre rutas se MINIMIZA la caminata TOTAL del viaje (al abordaje + final al destino).
+// Diferencias de caminata total por debajo de este epsilon se consideran empate; ahí se prefiere la
+// ruta que pasa más cerca del destino. Evita que unos pocos metros de caminata cambien la elección.
+const WALK_TIE_EPSILON_METERS = 50;
+
+// Cache de polylines decodificadas (por contenido) para no decodificar la misma varias veces.
+const decodedPolylineCache = new Map<string, TransportCoordinate[] | null>();
+
+// Cache del grafo de transporte: evita refetchear 5 tablas en cada búsqueda/tecla.
+// Solo se cachea un grafo con datos, para que un fallo transitorio pueda reintentarse.
+let transportGraphCache: TransportGraph | null = null;
+let transportGraphPromise: Promise<TransportGraph> | null = null;
+
+export function clearTransportGraphCache() {
+  transportGraphCache = null;
+  transportGraphPromise = null;
+}
+
+function getRouteGeometry(route: TransportRoute): TransportCoordinate[] | null {
+  const encoded = route.polyline;
+  if (!encoded) {
+    return null;
+  }
+
+  if (decodedPolylineCache.has(encoded)) {
+    return decodedPolylineCache.get(encoded) ?? null;
+  }
+
+  let geometry: TransportCoordinate[] | null = null;
+  try {
+    const decoded = decodePolyline(encoded);
+    geometry = decoded.length >= 2 ? decoded : null;
+  } catch {
+    geometry = null;
+  }
+
+  decodedPolylineCache.set(encoded, geometry);
+  return geometry;
+}
+
+// Qué tan cerca pasa la ruta del destino. Usa el trazado real (polyline) cuando existe,
+// porque una ruta puede pasar justo al lado del destino aunque su parada más cercana quede lejos.
+// Si la ruta no tiene polyline, se recurre a la parada más cercana como aproximación.
+function routeDistanceToDestination(
+  route: TransportRoute,
+  destination: TransportCoordinate,
+  nearestStopDistanceMeters: number
+): number {
+  const geometry = getRouteGeometry(route);
+  if (!geometry) {
+    return nearestStopDistanceMeters;
+  }
+
+  const polylineDistance = distanceToPolylineMeters(destination, geometry);
+  // Nos quedamos con la medida más optimista: el trazado o la parada, lo que quede más cerca.
+  return Math.min(polylineDistance, nearestStopDistanceMeters);
+}
 
 function normalizeText(value: string) {
   return value
@@ -100,8 +214,30 @@ function toNumber(value: unknown) {
 }
 
 async function loadTransportGraph(): Promise<TransportGraph> {
+  if (transportGraphCache) {
+    return transportGraphCache;
+  }
+  if (transportGraphPromise) {
+    return transportGraphPromise;
+  }
+
+  transportGraphPromise = loadTransportGraphUncached();
+  try {
+    const graph = await transportGraphPromise;
+    // Solo se cachea si trajo rutas, para reintentar ante fallos transitorios (RLS, red, etc.).
+    if (graph.routes.length > 0) {
+      transportGraphCache = graph;
+    }
+    return graph;
+  } finally {
+    transportGraphPromise = null;
+  }
+}
+
+async function loadTransportGraphUncached(): Promise<TransportGraph> {
   const client = supabase;
   if (!client) {
+    console.warn('[transport] Supabase no está configurado (EXPO_PUBLIC_SUPABASE_URL / _KEY). No hay rutas ni paradas.');
     return {
       terminalsById: new Map(),
       routes: [],
@@ -117,6 +253,20 @@ async function loadTransportGraph(): Promise<TransportGraph> {
     client.from('route_stops').select('route_id, stop_id, stop_order').order('route_id').order('stop_order'),
     client.from('stop_segments').select('route_id, from_stop, to_stop, avg_seconds, distance_meters').order('route_id'),
   ]);
+
+  // Los errores de Supabase (p. ej. RLS) dejaban el grafo vacío en silencio: ahora se registran.
+  const responsesByTable: Array<[string, { error: { message: string } | null }]> = [
+    ['routes', routesResponse],
+    ['terminals', terminalsResponse],
+    ['stops', stopsResponse],
+    ['route_stops', routeStopsResponse],
+    ['stop_segments', segmentsResponse],
+  ];
+  for (const [table, response] of responsesByTable) {
+    if (response.error) {
+      console.warn(`[transport] Error cargando '${table}':`, response.error.message);
+    }
+  }
 
   const terminals = (terminalsResponse.data ?? []) as Array<TransportTerminal>;
   const routes = (routesResponse.data ?? []) as Array<{
@@ -230,24 +380,240 @@ function buildPathMetrics(routeStops: TransportRouteStop[], startIndex: number, 
   };
 }
 
-function toRouteSuggestion(route: TransportRoute, routeStops: TransportRouteStop[], originCandidate: TransportRouteStop, destinationCandidate: TransportRouteStop, graph: TransportGraph): DestinationRouteSuggestion {
-  const startIndex = routeStops.findIndex((item) => item.stopId === originCandidate.stopId);
-  const endIndex = routeStops.findIndex((item) => item.stopId === destinationCandidate.stopId);
-  const pathStops = routeStops.slice(startIndex, endIndex + 1);
-  const metrics = buildPathMetrics(routeStops, startIndex, endIndex, graph.segmentsByRouteId.get(route.id) ?? []);
+function coordOfStop(stop: TransportStop): TransportCoordinate {
+  return { latitude: Number(stop.lat), longitude: Number(stop.lng) };
+}
+
+// Construye un único tramo de bus (una ruta, de una parada a otra), con sus métricas de
+// distancia/duración aproximadas. Reutilizado tanto para viajes directos como para cada mitad
+// de un viaje con trasbordo.
+function buildLeg(
+  route: TransportRoute,
+  orderedRouteStops: TransportRouteStop[],
+  originCandidate: TransportRouteStop,
+  destinationCandidate: TransportRouteStop,
+  graph: TransportGraph
+): RouteLeg {
+  const startIndex = orderedRouteStops.findIndex((item) => item.stopId === originCandidate.stopId);
+  const endIndex = orderedRouteStops.findIndex((item) => item.stopId === destinationCandidate.stopId);
+  const pathStops = orderedRouteStops.slice(startIndex, endIndex + 1);
+  const metrics = buildPathMetrics(orderedRouteStops, startIndex, endIndex, graph.segmentsByRouteId.get(route.id) ?? []);
 
   return {
     route,
+    routeStops: orderedRouteStops,
     originStop: originCandidate.stop,
     destinationStop: destinationCandidate.stop,
-    routeStops,
     stopsOnPath: pathStops.map((item) => item.stop),
-    originDistanceMeters: 0,
-    destinationDistanceMeters: 0,
     approxDistanceMeters: metrics.approxDistanceMeters,
     approxDurationSeconds: metrics.approxDurationSeconds,
+  };
+}
+
+function toRouteSuggestion(route: TransportRoute, routeStops: TransportRouteStop[], originCandidate: TransportRouteStop, destinationCandidate: TransportRouteStop, graph: TransportGraph): DestinationRouteSuggestion {
+  const leg = buildLeg(route, routeStops, originCandidate, destinationCandidate, graph);
+
+  return {
+    legs: [leg],
+    transferCount: 0,
+    route,
+    originStop: leg.originStop,
+    destinationStop: leg.destinationStop,
+    routeStops,
+    stopsOnPath: leg.stopsOnPath,
+    originDistanceMeters: 0,
+    destinationDistanceMeters: 0,
+    destinationStopDistanceMeters: 0,
+    alightPoint: null,
+    approxDistanceMeters: leg.approxDistanceMeters,
+    approxDurationSeconds: leg.approxDurationSeconds,
     explanation: `Camina hasta ${originCandidate.stop.name}, toma ${route.name} y bájate en ${destinationCandidate.stop.name}.`,
   };
+}
+
+// Penaliza cada trasbordo al comparar "caminata total" entre candidatos: cambiar de bus tiene un
+// costo (tiempo de espera, incertidumbre) aunque no implique caminar, así que un viaje con
+// trasbordo solo debe preferirse sobre uno directo cuando de verdad ahorra bastante caminata.
+const TRANSFER_PENALTY_METERS = 300;
+
+// Máximo de trasbordos que explora el buscador (2 trasbordos = hasta 3 tramos de bus).
+const MAX_TRANSFERS = 2;
+
+// Caminata máxima (m) aceptable ENTRE la parada de bajada de un tramo y la de abordaje del
+// siguiente para considerarlas "el mismo punto de trasbordo". Incluye el caso de la misma parada
+// (distancia 0) como caso particular: no hace falta tratarlo aparte.
+const TRANSFER_WALK_MAX_METERS = 250;
+
+// Velocidad de caminata usada para estimar la duración de una caminata de trasbordo (m/s, ~5 km/h).
+const WALKING_SPEED_MPS = 1.4;
+
+function buildTransferWalk(fromStop: TransportStop, toStop: TransportStop): TransferWalk | null {
+  if (fromStop.id === toStop.id) {
+    return null;
+  }
+  const distanceMeters = haversineDistanceMeters(coordOfStop(fromStop), coordOfStop(toStop));
+  if (distanceMeters <= 0) {
+    return null;
+  }
+  return {
+    fromStop,
+    toStop,
+    distanceMeters,
+    durationSeconds: Math.max(30, distanceMeters / WALKING_SPEED_MPS),
+  };
+}
+
+function suggestionFromLegs(
+  legs: RouteLeg[],
+  origin: TransportCoordinate,
+  destinationDistanceMeters: number
+): DestinationRouteSuggestion {
+  const firstLeg = legs[0];
+  const lastLeg = legs[legs.length - 1];
+  const stopsOnPath = legs.reduce<TransportStop[]>(
+    (acc, leg, index) => (index === 0 ? leg.stopsOnPath : [...acc, ...leg.stopsOnPath.slice(1)]),
+    []
+  );
+
+  const explanationParts = [`Camina hasta ${firstLeg.originStop.name}, toma ${firstLeg.route.name}`];
+  for (let index = 1; index < legs.length; index += 1) {
+    const leg = legs[index];
+    if (leg.transferWalkFromPreviousLeg) {
+      explanationParts.push(`camina hasta ${leg.originStop.name} y toma ${leg.route.name}`);
+    } else {
+      explanationParts.push(`trasborda a ${leg.route.name} en ${leg.originStop.name}`);
+    }
+  }
+  explanationParts.push(`bájate en ${lastLeg.destinationStop.name}.`);
+
+  return {
+    legs,
+    transferCount: legs.length - 1,
+    route: firstLeg.route,
+    originStop: firstLeg.originStop,
+    destinationStop: lastLeg.destinationStop,
+    routeStops: firstLeg.routeStops,
+    stopsOnPath,
+    originDistanceMeters: haversineDistanceMeters(origin, coordOfStop(firstLeg.originStop)),
+    destinationDistanceMeters,
+    destinationStopDistanceMeters: destinationDistanceMeters,
+    alightPoint: null,
+    approxDistanceMeters: legs.reduce((sum, leg) => sum + leg.approxDistanceMeters, 0),
+    approxDurationSeconds: legs.reduce((sum, leg) => sum + leg.approxDurationSeconds, 0),
+    explanation: explanationParts.join(', '),
+  };
+}
+
+// Límite de seguridad contra explosión combinatoria: nunca se generan más candidatos con
+// trasbordo que este número, independientemente de cuántas rutas/paradas haya en el grafo.
+const MAX_TRANSFER_CANDIDATES = 400;
+
+// Busca viajes con hasta `MAX_TRANSFERS` trasbordos mediante una exploración en anchura (BFS) sobre
+// el grafo de rutas: cada tramo de bus es una arista, y se puede pasar de un tramo al siguiente
+// tanto por una parada compartida (mismo `stopId`, caminata 0) como por CUALQUIER parada de otra
+// ruta que quede a ≤ `TRANSFER_WALK_MAX_METERS` de la parada de bajada (caminata de trasbordo).
+// Los tramos intermedios no repiten ruta (evita ciclos triviales tipo A→B→A).
+export function buildTransferCandidatesFromGraph(
+  graph: TransportGraph,
+  origin: TransportCoordinate,
+  destination: TransportCoordinate,
+  maxDestinationDistanceMeters: number
+): DestinationRouteSuggestion[] {
+  const candidates: DestinationRouteSuggestion[] = [];
+  const routeStopsCache = new Map<string, TransportRouteStop[]>();
+  const orderedStopsOf = (routeId: string) => {
+    let stops = routeStopsCache.get(routeId);
+    if (!stops) {
+      stops = buildOrderedRouteStops(routeId, graph);
+      routeStopsCache.set(routeId, stops);
+    }
+    return stops;
+  };
+
+  const extend = (
+    priorLegs: RouteLeg[],
+    visitedRouteIds: Set<string>,
+    route: TransportRoute,
+    stops: TransportRouteStop[],
+    boarding: TransportRouteStop,
+    incomingWalk: TransferWalk | null
+  ) => {
+    if (candidates.length >= MAX_TRANSFER_CANDIDATES) {
+      return;
+    }
+
+    const boardingIndex = stops.findIndex((item) => item.stopId === boarding.stopId);
+    const nextVisited = new Set(visitedRouteIds);
+    nextVisited.add(route.id);
+
+    for (let alightIndex = boardingIndex + 1; alightIndex < stops.length; alightIndex += 1) {
+      const alighting = stops[alightIndex];
+      const leg = buildLeg(route, stops, boarding, alighting, graph);
+      if (incomingWalk) {
+        leg.transferWalkFromPreviousLeg = incomingWalk;
+      }
+      const legs = [...priorLegs, leg];
+
+      // Opción A: cerrar el viaje aquí (caminata final hasta el destino).
+      const destinationDistanceMeters = haversineDistanceMeters(destination, coordOfStop(alighting.stop));
+      if (legs.length > 1 && destinationDistanceMeters <= maxDestinationDistanceMeters) {
+        candidates.push(suggestionFromLegs(legs, origin, destinationDistanceMeters));
+      }
+
+      // Opción B: seguir con un trasbordo más, si no se alcanzó el límite.
+      if (legs.length - 1 >= MAX_TRANSFERS || candidates.length >= MAX_TRANSFER_CANDIDATES) {
+        continue;
+      }
+
+      for (const nextRoute of graph.routes) {
+        if (nextVisited.has(nextRoute.id)) {
+          continue;
+        }
+        const nextStops = orderedStopsOf(nextRoute.id);
+        if (nextStops.length < 2) {
+          continue;
+        }
+
+        // Parada de abordaje de `nextRoute` más cercana a la bajada actual (candidata al trasbordo).
+        const boardingOptions = nextStops.slice(0, nextStops.length - 1);
+        if (boardingOptions.length === 0) {
+          continue;
+        }
+        const nextBoarding = boardingOptions.reduce((best, current) =>
+          haversineDistanceMeters(coordOfStop(alighting.stop), coordOfStop(current.stop)) <
+          haversineDistanceMeters(coordOfStop(alighting.stop), coordOfStop(best.stop))
+            ? current
+            : best
+        );
+        const transferDistanceMeters = haversineDistanceMeters(coordOfStop(alighting.stop), coordOfStop(nextBoarding.stop));
+        if (transferDistanceMeters > TRANSFER_WALK_MAX_METERS) {
+          continue;
+        }
+
+        const transferWalk = buildTransferWalk(alighting.stop, nextBoarding.stop);
+        extend(legs, nextVisited, nextRoute, nextStops, nextBoarding, transferWalk);
+      }
+    }
+  };
+
+  for (const routeA of graph.routes) {
+    const stopsA = orderedStopsOf(routeA.id);
+    if (stopsA.length < 2) {
+      continue;
+    }
+    const boardingOptionsA = stopsA.slice(0, stopsA.length - 1);
+    if (boardingOptionsA.length === 0) {
+      continue;
+    }
+    const boardingA = boardingOptionsA.reduce((best, current) =>
+      haversineDistanceMeters(origin, coordOfStop(current.stop)) < haversineDistanceMeters(origin, coordOfStop(best.stop))
+        ? current
+        : best
+    );
+    extend([], new Set(), routeA, stopsA, boardingA, null);
+  }
+
+  return candidates;
 }
 
 export async function searchRoutesByText(query: string): Promise<RouteSearchResult[]> {
@@ -272,13 +638,79 @@ export async function searchRoutesByText(query: string): Promise<RouteSearchResu
     }));
 }
 
-export async function suggestRouteForDestination(origin: TransportCoordinate, destination: TransportCoordinate, radiusMeters = DEFAULT_DESTINATION_RADIUS_METERS): Promise<DestinationRouteSuggestion | null> {
+interface StopWithDistances {
+  routeStop: TransportRouteStop;
+  originDistanceMeters: number;
+  destinationDistanceMeters: number;
+}
+
+// Decide si conviene bajarse en la parada más cercana al destino (true) o seguir hasta el final del
+// recorrido (false), a partir de dos distancias en línea recta al destino: la de la parada más
+// cercana y la de la última parada del trayecto. Regla:
+// - Si la parada más cercana queda a una caminata razonable (≤ radio), el destino está prácticamente
+//   sobre la ruta → bájate ahí, aunque sea intermedia.
+// - Si el destino se desvía más que eso, bajarse a mitad de ruta solo vale la pena si ahorra más de
+//   un radio de caminata frente a seguir hasta el final; de lo contrario conviene seguir hasta la
+//   última parada (no dejar al pasajero en medio de la nada).
+// Exportada para pruebas.
+export function shouldAlightAtNearestStop(
+  nearestStopToDestinationMeters: number,
+  lastStopToDestinationMeters: number
+): boolean {
+  if (nearestStopToDestinationMeters <= MAX_ALIGHT_WALK_METERS) {
+    return true;
+  }
+  return lastStopToDestinationMeters - nearestStopToDestinationMeters > MAX_ALIGHT_WALK_METERS;
+}
+
+// Aplica `shouldAlightAtNearestStop` a las dos paradas candidatas y devuelve la parada de bajada.
+function chooseAlightingStop(
+  nearestToDestination: StopWithDistances,
+  lastInDirection: StopWithDistances
+): StopWithDistances {
+  return shouldAlightAtNearestStop(
+    nearestToDestination.destinationDistanceMeters,
+    lastInDirection.destinationDistanceMeters
+  )
+    ? nearestToDestination
+    : lastInDirection;
+}
+
+// Construye todos los candidatos de ruta alcanzables para un origen/destino, ya filtrados por
+// cercanía al destino. Sin ordenar (la política de orden la aplica cada consumidor).
+async function buildReachableCandidates(
+  origin: TransportCoordinate,
+  destination: TransportCoordinate,
+  options: { maxDestinationDistanceMeters?: number } = {}
+): Promise<DestinationRouteSuggestion[]> {
   const graph = await loadTransportGraph();
   if (graph.routes.length === 0) {
-    return null;
+    return [];
   }
 
-  const candidates: Array<DestinationRouteSuggestion & { score: number }> = [];
+  const maxDestinationDistanceMeters = options.maxDestinationDistanceMeters ?? DEFAULT_MAX_DESTINATION_DISTANCE_METERS;
+  // Se combinan viajes directos y con un trasbordo: `pickBestCandidate` decide cuál conviene según
+  // la caminata total (penalizando el trasbordo). Así el número de tramos del viaje depende de si
+  // de verdad hace falta cambiar de bus, no de una estructura fija.
+  return [
+    ...buildCandidatesFromGraph(graph, origin, destination, maxDestinationDistanceMeters),
+    ...buildTransferCandidatesFromGraph(graph, origin, destination, maxDestinationDistanceMeters),
+  ];
+}
+
+// Política de selección PURA (sin red): a partir del grafo de transporte ya cargado, evalúa cada ruta
+// y devuelve los candidatos alcanzables. Separarla de `loadTransportGraph` permite verificar con
+// pruebas que la parada de bajada elegida es coherente con el trazo que dibuja el mapa
+// (ver `src/services/__tests__/routeAlightingTrace.test.ts`).
+export function buildCandidatesFromGraph(
+  graph: TransportGraph,
+  origin: TransportCoordinate,
+  destination: TransportCoordinate,
+  maxDestinationDistanceMeters: number
+): DestinationRouteSuggestion[] {
+  // Se evalúa cada ruta y se guarda como candidato antes de elegir, para que la selección
+  // sea independiente del orden de iteración.
+  const candidates: DestinationRouteSuggestion[] = [];
 
   for (const route of graph.routes) {
     const orderedRouteStops = buildOrderedRouteStops(route.id, graph);
@@ -286,61 +718,197 @@ export async function suggestRouteForDestination(origin: TransportCoordinate, de
       continue;
     }
 
-    const originCandidates = orderedRouteStops.filter((routeStop) => {
-      const latitude = Number(routeStop.stop.lat);
-      const longitude = Number(routeStop.stop.lng);
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-        return false;
-      }
+    // Filtrar paradas por dirección: solo considerar paradas que estén en la dirección
+    // general desde el origen hacia el destino (ángulo <= 90°)
+    const stopsInDirection = filterStopsByDirection(
+      orderedRouteStops.map(rs => rs.stop),
+      origin,
+      destination
+    );
 
-      const distance = haversineDistanceMeters(origin, { latitude, longitude });
-      return distance <= radiusMeters;
-    });
+    // Distancia de cada parada (con coordenadas válidas) al origen del pasajero y al destino.
+    // Se mide TODAS las paradas del recorrido: la dirección solo restringe la BAJADA (abajo),
+    // no el ABORDAJE, para no descartar una parada cercana al usuario por caer "detrás".
+    const allStopsWithDistances = orderedRouteStops
+      .filter(
+        (routeStop) =>
+          Number.isFinite(Number(routeStop.stop.lat)) && Number.isFinite(Number(routeStop.stop.lng))
+      )
+      .map((routeStop) => {
+        const coordinate = {
+          latitude: Number(routeStop.stop.lat),
+          longitude: Number(routeStop.stop.lng),
+        };
+        return {
+          routeStop,
+          originDistanceMeters: haversineDistanceMeters(origin, coordinate),
+          destinationDistanceMeters: haversineDistanceMeters(destination, coordinate),
+        };
+      });
 
-    const destinationCandidates = orderedRouteStops.filter((routeStop) => {
-      const latitude = Number(routeStop.stop.lat);
-      const longitude = Number(routeStop.stop.lng);
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-        return false;
-      }
+    // Para elegir la BAJADA solo se consideran paradas en la dirección general al destino
+    // (ángulo ≤ 90°), y así no bajarse en una parada que quede en sentido opuesto al viaje.
+    const inDirectionIds = new Set(stopsInDirection.map((s) => s.id));
+    const stopsWithDistances = allStopsWithDistances.filter((item) =>
+      inDirectionIds.has(item.routeStop.stop.id)
+    );
 
-      const distance = haversineDistanceMeters(destination, { latitude, longitude });
-      return distance <= radiusMeters;
-    });
+    // Si ninguna parada de esta ruta está en la dirección correcta, se salta la ruta.
+    if (stopsWithDistances.length === 0) {
+      continue;
+    }
 
-    for (const originCandidate of originCandidates) {
-      for (const destinationCandidate of destinationCandidates) {
-        if (destinationCandidate.stopOrder <= originCandidate.stopOrder) {
-          continue;
-        }
+    // Parada más cercana al destino en línea recta: la mínima caminata posible en esta ruta.
+    const nearestToDestination = stopsWithDistances.reduce((best, current) =>
+      current.destinationDistanceMeters < best.destinationDistanceMeters ? current : best
+    );
 
-        const originDistanceMeters = haversineDistanceMeters(origin, {
-          latitude: Number(originCandidate.stop.lat),
-          longitude: Number(originCandidate.stop.lng),
-        });
-        const destinationDistanceMeters = haversineDistanceMeters(destination, {
-          latitude: Number(destinationCandidate.stop.lat),
-          longitude: Number(destinationCandidate.stop.lng),
-        });
-        const metrics = toRouteSuggestion(route, orderedRouteStops, originCandidate, destinationCandidate, graph);
-        const score = originDistanceMeters + destinationDistanceMeters + (destinationCandidate.stopOrder - originCandidate.stopOrder) * 120;
+    // Última parada del recorrido en dirección al destino: quedarse en el bus hasta el final natural
+    // del trayecto en vez de bajarse en medio de la ruta.
+    const lastInDirection = stopsWithDistances.reduce((furthest, current) =>
+      current.routeStop.stopOrder > furthest.routeStop.stopOrder ? current : furthest
+    );
 
-        candidates.push({
-          ...metrics,
-          originDistanceMeters,
-          destinationDistanceMeters,
-          score,
-        });
+    // Parada de bajada: cercana al destino, o el final del recorrido si el destino se desvía mucho.
+    const destinationPick = chooseAlightingStop(nearestToDestination, lastInDirection);
+
+    // Estas rutas no exigen bajarse justo en una parada formal: el pasajero puede pedir la bajada en
+    // cualquier punto del trayecto. Si el TRAZADO real de la ruta pasa cerca del destino (dentro de
+    // una caminata razonable) pero la parada más cercana queda lejos (más de esa misma caminata), se
+    // usa el punto de la ruta más cercano al destino como bajada real, en vez de forzar esa parada
+    // lejana (o seguir hasta el final del recorrido). La parada más cercana se conserva solo como
+    // ancla para el recorte del trazo (índice dentro de `routeStops`).
+    const geometry = getRouteGeometry(route);
+    let alightPoint: TransportCoordinate | null = null;
+    let alightPointDistanceMeters: number | null = null;
+    if (geometry && nearestToDestination.destinationDistanceMeters > MAX_ALIGHT_WALK_METERS) {
+      const roadProjection = nearestPointOnPolyline(destination, geometry);
+      if (roadProjection && roadProjection.distanceMeters <= MAX_ALIGHT_WALK_METERS) {
+        alightPoint = { latitude: roadProjection.latitude, longitude: roadProjection.longitude };
+        alightPointDistanceMeters = roadProjection.distanceMeters;
       }
     }
+    const effectiveDestinationPick = alightPoint ? nearestToDestination : destinationPick;
+
+    // Parada de abordaje: la más cercana al pasajero de entre TODAS las paradas previas a la de
+    // bajada en el recorrido (el bus las recorre en orden, así que cualquiera que preceda a la
+    // bajada es válida). No se filtra por dirección respecto al destino: exigir que el abordaje
+    // quede "hacia el destino" desde el usuario descartaba paradas cercanas que caen ligeramente
+    // detrás y obligaba a caminar hasta otra más lejana. Aquí siempre se ofrece la más cercana.
+    const originOptions = allStopsWithDistances.filter(
+      (item) => item.routeStop.stopOrder < effectiveDestinationPick.routeStop.stopOrder
+    );
+    if (originOptions.length === 0) {
+      continue;
+    }
+    const originPick = originOptions.reduce((best, current) =>
+      current.originDistanceMeters < best.originDistanceMeters ? current : best
+    );
+
+    // Criterio principal de ORDEN entre rutas: qué tan cerca pasa esta ruta del destino (trazado
+    // real). Se mide con la parada más cercana al destino (mejor caso de la ruta), no con la de
+    // bajada elegida, para no penalizar a una ruta por decidir seguir hasta el final.
+    const routeDestinationDistanceMeters = routeDistanceToDestination(
+      route,
+      destination,
+      nearestToDestination.destinationDistanceMeters
+    );
+
+    const suggestion = toRouteSuggestion(
+      route,
+      orderedRouteStops,
+      originPick.routeStop,
+      effectiveDestinationPick.routeStop,
+      graph
+    );
+    candidates.push({
+      ...suggestion,
+      originDistanceMeters: originPick.originDistanceMeters,
+      destinationDistanceMeters: routeDestinationDistanceMeters,
+      // Distancia de la parada de bajada ELEGIDA al destino real (independiente del trazado): sirve
+      // para saber si hay una parada justo en el destino o cuánta caminata final habrá. Si se bajó
+      // en un punto de la ruta sin parada, es la distancia de ESE punto al destino (más corta).
+      destinationStopDistanceMeters: alightPointDistanceMeters ?? effectiveDestinationPick.destinationDistanceMeters,
+      alightPoint,
+    });
   }
 
-  const bestCandidate = candidates.sort((a, b) => a.score - b.score)[0];
-  if (!bestCandidate) {
+  // Solo rutas que realmente pasan cerca del destino.
+  return candidates.filter(
+    (candidate) => candidate.destinationDistanceMeters <= maxDestinationDistanceMeters
+  );
+}
+
+// Caminata TOTAL a pie de un viaje: caminata al abordaje + caminata final (parada de bajada →
+// destino). Es la métrica que decide qué ruta se ofrece: caminar NO es obligatorio cuando puede
+// evitarse, así que una ruta que aborda junto al usuario y/o deja sobre el destino (caminata ~0)
+// siempre gana. Exportada para pruebas.
+export function totalWalkMeters(candidate: DestinationRouteSuggestion): number {
+  const transferWalkMeters = candidate.legs
+    .slice(1)
+    .reduce((sum, leg) => sum + (leg.transferWalkFromPreviousLeg?.distanceMeters ?? 0), 0);
+
+  return (
+    candidate.originDistanceMeters +
+    candidate.destinationStopDistanceMeters +
+    transferWalkMeters +
+    candidate.transferCount * TRANSFER_PENALTY_METERS
+  );
+}
+
+// Elige el mejor candidato MINIMIZANDO la caminata total del viaje. Ante un empate de caminata
+// (diferencia < WALK_TIE_EPSILON_METERS), se prefiere la ruta que pasa más cerca del destino.
+export function pickBestCandidate(reachableCandidates: DestinationRouteSuggestion[]): DestinationRouteSuggestion | null {
+  if (reachableCandidates.length === 0) {
     return null;
   }
 
-  return bestCandidate;
+  return reachableCandidates.reduce((best, current) => {
+    const bestWalk = totalWalkMeters(best);
+    const currentWalk = totalWalkMeters(current);
+    if (Math.abs(currentWalk - bestWalk) > WALK_TIE_EPSILON_METERS) {
+      return currentWalk < bestWalk ? current : best;
+    }
+    // Caminata prácticamente igual: desempata la cercanía del trazado al destino.
+    return current.destinationDistanceMeters < best.destinationDistanceMeters ? current : best;
+  });
+}
+
+export async function suggestRouteForDestination(
+  origin: TransportCoordinate,
+  destination: TransportCoordinate,
+  options: { maxDestinationDistanceMeters?: number } = {}
+): Promise<DestinationRouteSuggestion | null> {
+  const reachableCandidates = await buildReachableCandidates(origin, destination, options);
+  return pickBestCandidate(reachableCandidates);
+}
+
+// Devuelve las mejores rutas alcanzables (mejor primero) para ofrecer alternativas. El primer
+// elemento coincide con `suggestRouteForDestination`; el resto se ordena por MENOR caminata total
+// y, ante empate, por cercanía del trazado al destino.
+export async function suggestRoutesForDestination(
+  origin: TransportCoordinate,
+  destination: TransportCoordinate,
+  options: { maxDestinationDistanceMeters?: number; limit?: number } = {}
+): Promise<DestinationRouteSuggestion[]> {
+  const reachableCandidates = await buildReachableCandidates(origin, destination, options);
+  const best = pickBestCandidate(reachableCandidates);
+  if (!best) {
+    return [];
+  }
+
+  const others = reachableCandidates
+    .filter((candidate) => candidate.route.id !== best.route.id)
+    .sort((a, b) => {
+      const walkDiff = totalWalkMeters(a) - totalWalkMeters(b);
+      if (Math.abs(walkDiff) > WALK_TIE_EPSILON_METERS) {
+        return walkDiff;
+      }
+      return a.destinationDistanceMeters - b.destinationDistanceMeters;
+    });
+
+  const limit = options.limit ?? 3;
+  return [best, ...others].slice(0, Math.max(1, limit));
 }
 
 export async function recordSearchLog(input: SearchLogInput) {
@@ -373,4 +941,456 @@ export async function listTransportRoutes(): Promise<RouteSearchResult[]> {
     route,
     routeStops: graph.routeStopsByRouteId.get(route.id) ?? [],
   }));
+}
+
+// ---------------------------------------------------------------------------
+// Detección de transporte cercano (Modo ETA / Híbrido).
+// ---------------------------------------------------------------------------
+
+export interface NearbyRoute {
+  route: TransportRoute;
+  // Distancia (m) del trazado de la ruta a la ubicación del usuario.
+  distanceMeters: number;
+}
+
+export interface NearbyTransportResult {
+  // Punto objetivo del ETA AUTO-detectado: la parada de abordaje o la proyección sobre la ruta más
+  // cercana. `null` cuando no hubo detección automática y el usuario debe elegir la ruta a mano.
+  target: TransportCoordinate | null;
+  // Parada de abordaje detectada (si el usuario está a ≤ stopRadius de una parada); null si el
+  // objetivo es una proyección sobre el trazado de una ruta o si hace falta selección manual.
+  stop: TransportStop | null;
+  // true cuando el objetivo es una proyección sobre la polyline (no hay parada guardada cerca).
+  isProjection: boolean;
+  // Distancia (m) del usuario al objetivo; null cuando no hay objetivo automático.
+  distanceMeters: number | null;
+  // Rutas dentro de `routeRadius` (chips automáticos), más cercana primero.
+  nearbyRoutes: NearbyRoute[];
+  // Rutas dentro del radio ampliado `manualRadius` para el selector "Buscar manualmente",
+  // más cercana primero. Puebla el selector cuando no hay rutas en el radio inmediato.
+  areaRoutes: NearbyRoute[];
+}
+
+export interface FindNearbyTransportOptions {
+  /** Radio (m) para considerar una parada como "de abordaje" directa. Default: 200. */
+  stopRadius?: number;
+  /** Radio (m) para proyectar sobre la ruta más cercana cuando no hay parada. Default: 400. */
+  routeRadius?: number;
+  /** Radio (m) del selector manual: rutas del área ofrecidas para elegir a mano. Default: 3000. */
+  manualRadius?: number;
+}
+
+/**
+ * Detecta el transporte cercano a la ubicación del usuario para el Modo ETA / Híbrido:
+ * 1. Si hay una parada a ≤ `stopRadius` (200 m por defecto) → se usa esa parada como objetivo.
+ * 2. Si no, pero una ruta pasa a ≤ `routeRadius` (400 m por defecto) → se proyecta la ubicación
+ *    sobre esa polyline y el punto proyectado es el objetivo.
+ * 3. Si no hay nada dentro del radio → devuelve `null` ("no hay rutas cerca de ti").
+ *
+ * `nearbyRoutes` siempre trae las rutas que pasan dentro de `routeRadius` (más cercana primero),
+ * para poblar el selector de ruta del panel de ETA. `areaRoutes` trae las rutas dentro del radio
+ * ampliado `manualRadius`, para el selector "Buscar manualmente" cuando no hay nada en el radio
+ * inmediato.
+ */
+export async function findNearbyTransport(
+  location: TransportCoordinate,
+  options: FindNearbyTransportOptions = {}
+): Promise<NearbyTransportResult | null> {
+  const graph = await loadTransportGraph();
+  if (graph.routes.length === 0) {
+    return null;
+  }
+
+  const stopRadius = options.stopRadius ?? 200;
+  const routeRadius = options.routeRadius ?? 400;
+  const manualRadius = options.manualRadius ?? 3000;
+
+  // Distancia del trazado de cada ruta a la ubicación del usuario (una sola pasada), más cercana
+  // primero. De aquí se derivan las rutas del radio inmediato y las del radio ampliado.
+  const routeDistances: NearbyRoute[] = graph.routes
+    .map((route) => {
+      const geometry = getRouteGeometry(route);
+      const distanceMeters = geometry
+        ? distanceToPolylineMeters(location, geometry)
+        : Number.POSITIVE_INFINITY;
+      return { route, distanceMeters };
+    })
+    .sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+  const nearbyRoutes = routeDistances.filter((candidate) => candidate.distanceMeters <= routeRadius);
+  const areaRoutes = routeDistances.filter((candidate) => candidate.distanceMeters <= manualRadius);
+
+  // Paso 1: parada más cercana (a partir de las paradas presentes en las rutas).
+  const stopsById = new Map<string, TransportStop>();
+  for (const routeStops of graph.routeStopsByRouteId.values()) {
+    for (const routeStop of routeStops) {
+      const stop = routeStop.stop;
+      if (Number.isFinite(stop.lat) && Number.isFinite(stop.lng)) {
+        stopsById.set(stop.id, stop);
+      }
+    }
+  }
+
+  let nearestStop: TransportStop | null = null;
+  let nearestStopDistance = Number.POSITIVE_INFINITY;
+  for (const stop of stopsById.values()) {
+    const distance = haversineDistanceMeters(location, {
+      latitude: Number(stop.lat),
+      longitude: Number(stop.lng),
+    });
+    if (distance < nearestStopDistance) {
+      nearestStopDistance = distance;
+      nearestStop = stop;
+    }
+  }
+
+  if (nearestStop && nearestStopDistance <= stopRadius) {
+    // Rutas que pasan por esta parada: se priorizan en el selector; si no hay, se usan las cercanas.
+    const stopId = nearestStop.id;
+    const routesServingStop = graph.routes
+      .filter((route) => (graph.routeStopsByRouteId.get(route.id) ?? []).some((rs) => rs.stopId === stopId))
+      .map((route) => {
+        const existing = nearbyRoutes.find((candidate) => candidate.route.id === route.id);
+        if (existing) {
+          return existing;
+        }
+        const geometry = getRouteGeometry(route);
+        return {
+          route,
+          distanceMeters: geometry ? distanceToPolylineMeters(location, geometry) : Number.POSITIVE_INFINITY,
+        };
+      })
+      .sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+    return {
+      target: { latitude: Number(nearestStop.lat), longitude: Number(nearestStop.lng) },
+      stop: nearestStop,
+      isProjection: false,
+      distanceMeters: nearestStopDistance,
+      nearbyRoutes: routesServingStop.length > 0 ? routesServingStop : nearbyRoutes,
+      areaRoutes,
+    };
+  }
+
+  // Paso 2: proyección sobre la ruta más cercana (si hay alguna dentro de `routeRadius`).
+  const closestRoute = nearbyRoutes[0];
+  if (closestRoute) {
+    const geometry = getRouteGeometry(closestRoute.route);
+    const projection = geometry ? nearestPointOnPolyline(location, geometry) : null;
+    if (projection) {
+      return {
+        target: { latitude: projection.latitude, longitude: projection.longitude },
+        stop: null,
+        isProjection: true,
+        distanceMeters: projection.distanceMeters,
+        nearbyRoutes,
+        areaRoutes,
+      };
+    }
+  }
+
+  // Paso 3: no hay parada ni ruta en el radio inmediato, pero sí rutas en el área ampliada →
+  // se pide selección manual (el usuario elige una ruta del selector; el ETA se calculará a la
+  // proyección de su ubicación sobre esa ruta).
+  if (areaRoutes.length > 0) {
+    return {
+      target: null,
+      stop: null,
+      isProjection: false,
+      distanceMeters: null,
+      nearbyRoutes: [],
+      areaRoutes,
+    };
+  }
+
+  // Paso 4: no hay transporte en toda el área.
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Paradas de abordaje cercanas (tarjetas del Modo ETA).
+// ---------------------------------------------------------------------------
+
+export interface NearbyBoardingOption {
+  route: TransportRoute;
+  // Parada REAL de esta ruta más cercana al usuario (parada de abordaje). null cuando no hay una
+  // parada dentro del radio pero el TRAZADO de la ruta sí pasa cerca (se aborda sobre la ruta).
+  stop: TransportStop | null;
+  // Objetivo del ETA: la parada de abordaje, o la proyección sobre el trazado si no hay parada
+  // cercana. El ETA mide bus → este punto.
+  target: TransportCoordinate;
+  // true cuando el objetivo es una proyección sobre el trazado (no una parada guardada).
+  isProjection: boolean;
+  // Distancia (m) del usuario al punto de abordaje. Ordena y etiqueta las tarjetas.
+  distanceMeters: number;
+  // Distancia (m) del usuario al trazado de la ruta (referencia; no se calcula ETA aquí).
+  routeDistanceMeters: number;
+}
+
+export interface FindNearbyBoardingOptionsInput {
+  /** Radio (m) máximo usuario→parada para considerar que puede abordar ahí. Default: 1000. */
+  stopRadius?: number;
+  /** Radio (m) máximo usuario→trazado para mostrar una ruta sin parada cercana. Default: 500. */
+  routeRadius?: number;
+  /** Máximo de tarjetas a devolver. Default: 6. */
+  maxOptions?: number;
+}
+
+/**
+ * Lista, sin calcular ETA, las rutas que el usuario puede tomar cerca de su ubicación.
+ *
+ * Una ruta aparece como tarjeta si cumple CUALQUIERA de estas condiciones:
+ * - tiene una parada REAL dentro de `stopRadius` (esa parada es el punto de abordaje), o
+ * - su TRAZADO pasa dentro de `routeRadius` (radio pequeño) aunque no haya una parada cerca: el
+ *   punto de abordaje es la proyección de la ubicación sobre la ruta.
+ *
+ * El resultado se ordena por cercanía al punto de abordaje (más cerca primero). El cálculo del
+ * tiempo de llegada del bus se difiere hasta que el usuario selecciona una tarjeta.
+ */
+export async function findNearbyBoardingOptions(
+  location: TransportCoordinate,
+  options: FindNearbyBoardingOptionsInput = {}
+): Promise<NearbyBoardingOption[]> {
+  const graph = await loadTransportGraph();
+  if (graph.routes.length === 0) {
+    return [];
+  }
+
+  const stopRadius = options.stopRadius ?? 1000;
+  const routeRadius = options.routeRadius ?? 500;
+  const maxOptions = options.maxOptions ?? 6;
+
+  const results: NearbyBoardingOption[] = [];
+
+  for (const route of graph.routes) {
+    const routeStops = (graph.routeStopsByRouteId.get(route.id) ?? []).filter(
+      (routeStop) => Number.isFinite(routeStop.stop.lat) && Number.isFinite(routeStop.stop.lng)
+    );
+
+    // Parada de abordaje: la parada de ESTA ruta más cercana al usuario (si hay alguna con coords).
+    let nearestStop: TransportStop | null = null;
+    let nearestStopDistance = Number.POSITIVE_INFINITY;
+    for (const routeStop of routeStops) {
+      const distance = haversineDistanceMeters(location, {
+        latitude: Number(routeStop.stop.lat),
+        longitude: Number(routeStop.stop.lng),
+      });
+      if (distance < nearestStopDistance) {
+        nearestStopDistance = distance;
+        nearestStop = routeStop.stop;
+      }
+    }
+
+    const geometry = getRouteGeometry(route);
+    const routeDistanceMeters = geometry
+      ? distanceToPolylineMeters(location, geometry)
+      : Number.POSITIVE_INFINITY;
+
+    if (nearestStop && nearestStopDistance <= stopRadius) {
+      // Hay una parada guardada dentro del radio: se aborda ahí.
+      results.push({
+        route,
+        stop: nearestStop,
+        target: { latitude: Number(nearestStop.lat), longitude: Number(nearestStop.lng) },
+        isProjection: false,
+        distanceMeters: nearestStopDistance,
+        routeDistanceMeters,
+      });
+      continue;
+    }
+
+    // Sin parada cercana, pero el trazado pasa dentro del radio pequeño: se aborda sobre la ruta.
+    if (geometry && routeDistanceMeters <= routeRadius) {
+      const projection = nearestPointOnPolyline(location, geometry);
+      if (projection) {
+        results.push({
+          route,
+          stop: null,
+          target: { latitude: projection.latitude, longitude: projection.longitude },
+          isProjection: true,
+          distanceMeters: projection.distanceMeters,
+          routeDistanceMeters,
+        });
+      }
+    }
+  }
+
+  return results
+    .sort((a, b) => a.distanceMeters - b.distanceMeters)
+    .slice(0, Math.max(1, maxOptions));
+}
+
+// ---------------------------------------------------------------------------
+// Horarios (schedules) — tabla opcional en Supabase.
+// ---------------------------------------------------------------------------
+
+export interface StopSchedule {
+  stopId: string;
+  departureTime: string; // "HH:mm" o "HH:mm:ss"
+}
+
+/**
+ * Obtiene los horarios de una ruta desde Supabase.
+ * Devuelve un mapa stopId → departureTime. Si la tabla no existe o está vacía,
+ * retorna un mapa vacío (el consumidor debe usar los tiempos del catálogo como fallback).
+ */
+export async function getRouteSchedules(routeId: string): Promise<Map<string, string>> {
+  const client = supabase;
+  if (!client) return new Map();
+
+  try {
+    const { data, error } = await client
+      .from('schedules')
+      .select('stop_id, departure_time')
+      .eq('route_id', routeId)
+      .order('stop_order', { ascending: true });
+
+    if (error) {
+      // La tabla puede no existir aún (sin migración) o RLS bloquear.
+      return new Map();
+    }
+
+    const map = new Map<string, string>();
+    for (const row of data ?? []) {
+      if (row.stop_id && row.departure_time) {
+        // Tomar el primer horario encontrado por parada.
+        if (!map.has(row.stop_id)) {
+          map.set(row.stop_id, String(row.departure_time).substring(0, 5)); // "HH:mm"
+        }
+      }
+    }
+    return map;
+  } catch {
+    return new Map();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Historial de búsquedas — leer search_logs.
+// ---------------------------------------------------------------------------
+
+export interface SearchLogEntry {
+  id: string;
+  mode: 'destination_mode' | 'routes_mode';
+  originLat: number | null;
+  originLng: number | null;
+  destinationLat: number | null;
+  destinationLng: number | null;
+  selectedRouteId: string | null;
+  /** Nombre legible de la ruta seleccionada, resuelto del grafo de transporte. */
+  routeName: string | null;
+  /** Terminal/origen de la ruta seleccionada. */
+  routeOrigin: string | null;
+  /** Terminal/destino de la ruta seleccionada. */
+  routeDestination: string | null;
+  createdAt: string;
+}
+
+/**
+ * Obtiene las búsquedas recientes del usuario/dispositivo.
+ * Prioriza passenger_id si existe, sino usa device_id.
+ * Enriquece cada entrada con el nombre de la ruta seleccionada usando el grafo
+ * de transporte (cacheado), para mostrar etiquetas legibles en el historial.
+ */
+export async function getRecentSearches(
+  passengerId: string | null,
+  deviceId: string | null,
+  limit: number = 20
+): Promise<SearchLogEntry[]> {
+  const client = supabase;
+  if (!client) return [];
+
+  try {
+    let query = client
+      .from('search_logs')
+      .select('id, mode, origin_lat, origin_lng, destination_lat, destination_lng, selected_route_id, created_at')
+      .order('created_at', { ascending: false })
+      .limit(limit);
+
+    if (passengerId) {
+      query = query.eq('passenger_id', passengerId);
+    } else if (deviceId) {
+      query = query.eq('device_id', deviceId);
+    } else {
+      return [];
+    }
+
+    const { data, error } = await query;
+    if (error) return [];
+
+    const rows = data ?? [];
+
+    // Resolver nombres de ruta desde el grafo (cacheado). Si falla, se degrada a
+    // etiquetas nulas sin romper el historial.
+    let routesById: Map<string, TransportRoute> = new Map();
+    if (rows.some((row: any) => row.selected_route_id)) {
+      try {
+        const graph = await loadTransportGraph();
+        routesById = new Map(graph.routes.map((route) => [route.id, route]));
+      } catch {
+        routesById = new Map();
+      }
+    }
+
+    return rows.map((row: any) => {
+      const route = row.selected_route_id ? routesById.get(row.selected_route_id) ?? null : null;
+      return {
+        id: row.id,
+        mode: row.mode,
+        originLat: row.origin_lat,
+        originLng: row.origin_lng,
+        destinationLat: row.destination_lat,
+        destinationLng: row.destination_lng,
+        selectedRouteId: row.selected_route_id,
+        routeName: route?.name ?? null,
+        routeOrigin: route?.originTerminalName ?? route?.origin ?? null,
+        routeDestination: route?.destinationTerminalName ?? route?.destination ?? null,
+        createdAt: row.created_at,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Limpia el historial de búsquedas del usuario o dispositivo.
+ * Si hay sesión (passengerId) borra por passenger_id; si no, por device_id.
+ * Devuelve true si la operación se realizó sin error.
+ */
+export async function clearSearchHistory(
+  passengerId: string | null,
+  deviceId: string | null
+): Promise<boolean> {
+  const client = supabase;
+  if (!client) return false;
+
+  try {
+    if (passengerId) {
+      const { error } = await client.from('search_logs').delete().eq('passenger_id', passengerId);
+      return !error;
+    }
+    if (deviceId) {
+      const { error } = await client.from('search_logs').delete().eq('device_id', deviceId);
+      return !error;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Elimina una sola entrada del historial por su id.
+ * Devuelve true si la operación se realizó sin error.
+ */
+export async function deleteSearchLogEntry(id: string): Promise<boolean> {
+  const client = supabase;
+  if (!client) return false;
+  try {
+    const { error } = await client.from('search_logs').delete().eq('id', id);
+    return !error;
+  } catch {
+    return false;
+  }
 }

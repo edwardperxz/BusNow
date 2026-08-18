@@ -30,6 +30,10 @@ jest.mock("firebase-functions", () => ({
   logger: { error: jest.fn() },
 }));
 
+jest.mock("../utils/rateLimit", () => ({
+  checkRateLimit: jest.fn().mockResolvedValue(undefined),
+}));
+
 import { updateDriverLocation } from "../modules/drivers/driver.controller";
 
 function makeRequest(data: Record<string, unknown>, uid?: string) {

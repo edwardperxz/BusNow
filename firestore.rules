@@ -35,8 +35,16 @@ service cloud.firestore {
     // Perfiles de usuarios
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
-      allow write: if isOwner(userId);
-      allow create: if isSignedIn();
+      // El owner puede actualizar sus datos, PERO no puede cambiar su propio rol ni email.
+      // Los cambios de rol deben gestionarse vía Cloud Function con Admin SDK.
+      allow update: if isOwner(userId)
+        && (!request.resource.data.keys().hasAny(['role', 'email'])
+            || (request.resource.data.role == resource.data.role
+                && request.resource.data.email == resource.data.email));
+      // Creación: solo roles no-privilegiados. Admin se asigna vía script admin.
+      allow create: if isSignedIn()
+        && request.resource.data.role in ['passenger', 'driver', 'guest']
+        && request.resource.data.email is string;
 
       match /favorites/{favoriteId} {
         allow read, write: if isOwner(userId);
@@ -79,7 +87,10 @@ service cloud.firestore {
     match /support_tickets/{ticketId} {
       allow create: if isSignedIn();
       allow read: if isTicketParticipant(resource.data);
-      allow update: if isTicketParticipant(resource.data);
+      // Un participante puede actualizar el ticket, pero NO puede reasignarlo,
+      // cambiar su estado ni modificar el creador. Solo admins pueden reasignar.
+      allow update: if isTicketParticipant(resource.data)
+        && !request.resource.data.keys().hasAny(['createdBy', 'assignedTo', 'status']);
       allow delete: if isAdmin();
 
       match /responses/{responseId} {

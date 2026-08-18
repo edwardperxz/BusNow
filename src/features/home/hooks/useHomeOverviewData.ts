@@ -4,6 +4,7 @@ import busTrackingService, { BusLocation } from '../../../services/firebaseBusTr
 import { getRoutes } from '../../../services/routesApi';
 import { HomeStat } from '../types';
 import { useSettings } from '../../../context/SettingsContext';
+import { getTheme } from '../../../styles/colors';
 
 function extractFrequencyMinutes(frequency: string): number | null {
   const match = frequency.match(/\d+/);
@@ -16,7 +17,9 @@ function extractFrequencyMinutes(frequency: string): number | null {
 }
 
 export function useHomeOverviewData() {
-  const { t } = useSettings();
+  const { t, theme } = useSettings();
+  const themeColors = getTheme(theme === 'dark');
+
   const routesQuery = useQuery({
     queryKey: ['routes'],
     queryFn: getRoutes,
@@ -59,16 +62,17 @@ export function useHomeOverviewData() {
       ? Math.round(routeFrequencyMinutes.reduce((sum, value) => sum + value, 0) / routeFrequencyMinutes.length)
       : null;
 
+    // Colores del tema en lugar de hardcodeados.
     return [
-      { label: t('home.statActiveBuses'), value: String(activeBuses.length), color: '#003D2D' },
-      { label: t('home.statAvailableRoutes'), value: String(routes.length), color: '#163C78' },
+      { label: t('home.statActiveBuses'), value: String(activeBuses.length), color: themeColors.busActive },
+      { label: t('home.statAvailableRoutes'), value: String(routes.length), color: themeColors.primary },
       {
         label: t('home.statAverageTime'),
         value: averageFrequencyMinutes ? `${averageFrequencyMinutes} min` : '--',
-        color: '#E09F3E',
+        color: themeColors.accent,
       },
     ];
-  }, [activeBuses.length, routesQuery.data, t]);
+  }, [activeBuses.length, routesQuery.data, t, themeColors.busActive, themeColors.primary, themeColors.accent]);
 
   return {
     stats,

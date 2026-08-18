@@ -1,6 +1,7 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
 import { getFirestore } from "firebase-admin/firestore";
+import { checkRateLimit } from "../../utils/rateLimit";
 import {
   createRouteService,
   deleteRouteService,
@@ -27,6 +28,10 @@ async function assertAdmin(uid?: string) {
 
 export const getRoutes = onCall({ invoker: "public" }, async (_request) => {
   try {
+    await checkRateLimit("anonymous", "getRoutes", {
+      maxRequests: 30,
+      windowSeconds: 60,
+    });
     const routes = await getRoutesService();
     return { ok: true, routes };
   } catch (error) {
@@ -38,6 +43,10 @@ export const getRoutes = onCall({ invoker: "public" }, async (_request) => {
 
 export const getRouteDetail = onCall({ invoker: "public" }, async (request) => {
   try {
+    await checkRateLimit("anonymous", "getRouteDetail", {
+      maxRequests: 30,
+      windowSeconds: 60,
+    });
     const routeId = String(request.data?.routeId || "").trim();
 
     if (!routeId) {

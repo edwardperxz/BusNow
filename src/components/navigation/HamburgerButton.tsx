@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, TouchableOpacity, Text, Platform } from 'react-native';
-import { BusNowColors, CommonStyles } from '../../styles/colors';
+import { View, TouchableOpacity, Platform } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { BusNowColors } from '../../styles/colors';
 
 interface HamburgerButtonProps {
   onPress: () => void;
@@ -30,32 +31,13 @@ const HamburgerButton: React.FC<HamburgerButtonProps> = ({ onPress, isOpen }) =>
         shadowRadius: 8,
         elevation: 6,
       }}
+      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
     >
-      <View style={{
-        width: 18,
-        height: 14,
-        alignItems: 'center',
-        justifyContent: 'space-between',
-      }}>
-        <View style={{
-          width: 18,
-          height: 2.2,
-          backgroundColor: BusNowColors.primary,
-          borderRadius: 1.1,
-        }} />
-        <View style={{
-          width: 18,
-          height: 2.2,
-          backgroundColor: BusNowColors.primary,
-          borderRadius: 1.1,
-        }} />
-        <View style={{
-          width: 18,
-          height: 2.2,
-          backgroundColor: BusNowColors.primary,
-          borderRadius: 1.1,
-        }} />
-      </View>
+      <Ionicons
+        name={isOpen ? 'close' : 'menu'}
+        size={24}
+        color={BusNowColors.primary}
+      />
     </TouchableOpacity>
   );
 };

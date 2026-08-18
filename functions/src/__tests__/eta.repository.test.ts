@@ -22,12 +22,13 @@ import { getETAFromCache, saveETAToCache } from "../modules/eta/eta.repository";
 
 describe("getETAFromCache", () => {
   const coords = { busLat: 8.994, busLng: -79.519, stopLat: 8.993, stopLng: -79.518 };
+  const cacheKey = { ...coords };
 
   it("returns null when document does not exist", async () => {
     const { getFirestore } = require("firebase-admin/firestore");
     getFirestore().collection().doc().get.mockResolvedValueOnce({ exists: false });
 
-    const result = await getETAFromCache(coords.busLat, coords.busLng, coords.stopLat, coords.stopLng);
+    const result = await getETAFromCache(cacheKey);
     expect(result).toBeNull();
   });
 
@@ -44,7 +45,7 @@ describe("getETAFromCache", () => {
       }),
     });
 
-    const result = await getETAFromCache(coords.busLat, coords.busLng, coords.stopLat, coords.stopLng);
+    const result = await getETAFromCache(cacheKey);
     expect(result).toBeNull();
   });
 
@@ -70,7 +71,7 @@ describe("getETAFromCache", () => {
       }),
     });
 
-    const result = await getETAFromCache(coords.busLat, coords.busLng, coords.stopLat, coords.stopLng);
+    const result = await getETAFromCache(cacheKey);
     expect(result).toEqual(cachedEta);
   });
 });
@@ -81,13 +82,71 @@ describe("saveETAToCache", () => {
     const mockSet = getFirestore().collection().doc().set;
     mockSet.mockClear();
 
-    const eta = { durationSeconds: 60, durationText: "1 min", distanceMeters: 500, distanceText: "500 m", polyline: "", startAddress: "", endAddress: "" };
-    await saveETAToCache(8.994, -79.519, 8.993, -79.518, eta);
+    const eta = {
+      durationSeconds: 60,
+      durationText: "1 min",
+      distanceMeters: 500,
+      distanceText: "500 m",
+      polyline: "",
+      startAddress: "",
+      endAddress: "",
+      freeFlowDurationSeconds: 60,
+      trafficFactor: 1,
+      source: "route" as const,
+      calculatedAtMs: Date.now(),
+    };
+    await saveETAToCache({ busLat: 8.994, busLng: -79.519, stopLat: 8.993, stopLng: -79.518 }, eta);
 
     expect(mockSet).toHaveBeenCalledTimes(1);
     const [docData] = mockSet.mock.calls[0];
     expect(docData).toHaveProperty("result", eta);
     expect(docData).toHaveProperty("cachedAt");
     expect(docData).toHaveProperty("expiresAt");
+  });
+});
+
+// La clave por tramo de ruta es lo que hace que el caché sirva de algo con un bus en movimiento:
+// dos posiciones cercanas sobre el mismo trazado deben compartir resultado.
+describe("clave de caché por tramo de ruta", () => {
+  const geo = { busLat: 8.994, busLng: -79.519, stopLat: 8.993, stopLng: -79.518 };
+
+  async function docIdFor(busAlongMeters: number): Promise<string> {
+    const { getFirestore } = require("firebase-admin/firestore");
+    const mockDoc = getFirestore().collection().doc;
+    mockDoc.mockClear();
+
+    await getETAFromCache({
+      ...geo,
+      routeId: "ruta-1",
+      busAlongMeters,
+      stopAlongMeters: 5000,
+    });
+
+    return mockDoc.mock.calls[mockDoc.mock.calls.length - 1][0];
+  }
+
+  beforeEach(() => {
+    const { getFirestore } = require("firebase-admin/firestore");
+    getFirestore().collection().doc().get.mockResolvedValue({ exists: false });
+  });
+
+  it("agrupa posiciones separadas 30 m en la misma entrada", async () => {
+    expect(await docIdFor(1000)).toBe(await docIdFor(1030));
+  });
+
+  it("separa posiciones a 300 m de distancia", async () => {
+    expect(await docIdFor(1000)).not.toBe(await docIdFor(1300));
+  });
+
+  it("no mezcla rutas distintas aunque coincida el tramo", async () => {
+    const { getFirestore } = require("firebase-admin/firestore");
+    const mockDoc = getFirestore().collection().doc;
+
+    const first = await docIdFor(1000);
+    mockDoc.mockClear();
+    await getETAFromCache({ ...geo, routeId: "ruta-2", busAlongMeters: 1000, stopAlongMeters: 5000 });
+    const second = mockDoc.mock.calls[mockDoc.mock.calls.length - 1][0];
+
+    expect(first).not.toBe(second);
   });
 });

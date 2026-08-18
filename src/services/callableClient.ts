@@ -1,23 +1,10 @@
 import { auth } from './firebaseApp';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
+import { CallableClientError, type CallableErrorLike } from './callableError';
 
-export interface CallableErrorLike {
-  code?: string;
-  details?: unknown;
-  message?: string;
-}
-
-export class CallableClientError extends Error {
-  code?: string;
-  details?: unknown;
-
-  constructor(error: CallableErrorLike) {
-    super(error.message ?? 'Error inesperado');
-    this.name = 'CallableClientError';
-    this.code = error.code;
-    this.details = error.details;
-  }
-}
+// Se re-exportan para no romper los imports existentes (`from './callableClient'`).
+export { CallableClientError };
+export type { CallableErrorLike };
 
 type CallableFn<TRequest> = (payload: TRequest) => Promise<{ data: unknown }>;
 
@@ -64,7 +51,7 @@ async function delay(ms: number): Promise<void> {
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return await new Promise<T>((resolve, reject) => {
     const timeoutHandle = setTimeout(() => {
-      reject(new CallableClientError({ code: 'client/timeout', message: 'Tiempo de espera agotado' }));
+      reject(new CallableClientError({ code: 'client/timeout', message: 'La operación tardó demasiado. Verifica tu conexión e intenta de nuevo.' }));
     }, timeoutMs);
 
     promise
@@ -82,6 +69,26 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T
 function shouldRefreshAuth(error: unknown): boolean {
   const errorCode = getErrorCode(error);
   return errorCode === 'functions/unauthenticated';
+}
+
+/**
+ * Solo se reintentan errores realmente transitorios. En particular NO se reintenta
+ * `client/timeout`: el timeout es del cliente y no aborta la ejecución de la Cloud
+ * Function, así que un reintento dispararía una segunda invocación facturable mientras
+ * la primera sigue corriendo. Tampoco se reintentan errores permanentes (argumentos
+ * inválidos, permisos, etc.). El caso `unauthenticated` se maneja aparte con refresh.
+ */
+function isRetriableError(error: unknown): boolean {
+  const code = getErrorCode(error);
+  if (code === 'functions/unauthenticated') {
+    return true; // se reintenta una vez tras refrescar el token
+  }
+  return (
+    code === 'functions/unavailable' ||
+    code === 'functions/internal' ||
+    code === 'functions/deadline-exceeded' ||
+    code === 'functions/resource-exhausted'
+  );
 }
 
 export async function callCallableWithPolicy<TRequest, TResponse>(
@@ -116,6 +123,11 @@ export async function callCallableWithPolicy<TRequest, TResponse>(
         } catch {
           // Continue and surface the original callable error below.
         }
+      }
+
+      // No reintentar timeouts/errores permanentes: evita segundas invocaciones facturables.
+      if (!isRetriableError(error)) {
+        break;
       }
 
       if (attempt >= totalAttempts - 1) {

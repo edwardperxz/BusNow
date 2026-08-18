@@ -16,6 +16,14 @@ jest.mock("../utils/validators", () => ({
 
 jest.mock("../utils/rateLimit", () => ({
   checkRateLimit: (...args: unknown[]) => mockCheckRateLimit(...args),
+  ENFORCE_APP_CHECK: false,
+  resolveRateLimitKey: (req: any) => {
+    if (req?.auth?.uid) return `uid_${req.auth.uid}`;
+    if (req?.app?.appId) return `app_${req.app.appId}`;
+    const deviceKey = typeof req?.data?.userKey === "string" ? req.data.userKey.trim() : "";
+    if (deviceKey) return `guest_${deviceKey}`;
+    return `ip_${req?.rawRequest?.ip || "unknown"}`;
+  },
 }));
 
 jest.mock("firebase-functions/v2/https", () => {
@@ -86,20 +94,20 @@ describe("calculateETA", () => {
     expect(mockCalculateETAService).toHaveBeenCalledWith(validPayload);
   });
 
-  it("aplica rate limit cuando hay uid", async () => {
+  it("aplica rate limit por uid cuando hay auth", async () => {
     mockCalculateETAService.mockResolvedValueOnce(fakeEtaResult);
 
     await (calculateETA as Function)(makeRequest(validPayload, "user-1"));
 
-    expect(mockCheckRateLimit).toHaveBeenCalledWith("user-1", "calculateETA", expect.any(Object));
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("uid_user-1", "calculateETA", expect.any(Object));
   });
 
-  it("no aplica rate limit cuando no hay uid", async () => {
+  it("aplica rate limit a invitados con clave de dispositivo (deviceId)", async () => {
     mockCalculateETAService.mockResolvedValueOnce(fakeEtaResult);
 
-    await (calculateETA as Function)(makeRequest(validPayload));
+    await (calculateETA as Function)(makeRequest({ ...validPayload, userKey: "device-abc" }));
 
-    expect(mockCheckRateLimit).not.toHaveBeenCalled();
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("guest_device-abc", "calculateETA", expect.any(Object));
   });
 
   it("relanza HttpsError del validator sin envolver", async () => {
@@ -185,7 +193,7 @@ describe("getRouteDirections", () => {
       makeRequest({ origin: "A", destination: "B" }, "user-2")
     );
 
-    expect(mockCheckRateLimit).toHaveBeenCalledWith("user-2", "getRouteDirections", expect.any(Object));
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("uid_user-2", "getRouteDirections", expect.any(Object));
   });
 
   it("relanza HttpsError del service sin envolver", async () => {

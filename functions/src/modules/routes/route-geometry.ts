@@ -14,51 +14,10 @@
 import axios from "axios";
 import { HttpsError } from "firebase-functions/v2/https";
 import { RouteBounds } from "../../types/routes";
+import { decodePolylineLatLng } from "../../utils/polyline";
 
 const OSRM_BASE_URL =
   process.env.OSRM_BASE_URL || "https://router.project-osrm.org";
-
-// ─── Decodificador mínimo de Google Encoded Polyline ─────────────────────────
-// Compatible con la geometría que devuelve OSRM en geometries=polyline.
-// Sirve para calcular bounds precisos a partir de todos los puntos del trazado.
-
-function decodePolylinePoints(
-  encoded: string
-): Array<{ lat: number; lng: number }> {
-  const points: Array<{ lat: number; lng: number }> = [];
-  let index = 0;
-  let lat = 0;
-  let lng = 0;
-
-  while (index < encoded.length) {
-    let shift = 0;
-    let result = 0;
-    let b: number;
-
-    do {
-      b = encoded.charCodeAt(index++) - 63;
-      result |= (b & 0x1f) << shift;
-      shift += 5;
-    } while (b >= 0x20);
-
-    lat += result & 1 ? ~(result >> 1) : result >> 1;
-
-    shift = 0;
-    result = 0;
-
-    do {
-      b = encoded.charCodeAt(index++) - 63;
-      result |= (b & 0x1f) << shift;
-      shift += 5;
-    } while (b >= 0x20);
-
-    lng += result & 1 ? ~(result >> 1) : result >> 1;
-
-    points.push({ lat: lat / 1e5, lng: lng / 1e5 });
-  }
-
-  return points;
-}
 
 function computeBoundsFromPoints(
   points: Array<{ lat: number; lng: number }>
@@ -117,6 +76,9 @@ export async function generateRouteGeometry(
           overview: "full",
           steps: false,
           geometries: "polyline",
+          // Evita giros en U espurios en cada waypoint, causa habitual de que el
+          // trazado se desvíe de la vía que realmente sigue el bus.
+          continue_straight: true,
         },
         timeout: 15000,
       }
@@ -150,7 +112,7 @@ export async function generateRouteGeometry(
   }
 
   // Calcular bounds desde los puntos reales del trazado, no solo los de ancla.
-  const decoded = decodePolylinePoints(geometryPolyline);
+  const decoded = decodePolylineLatLng(geometryPolyline);
   const bounds =
     decoded.length > 0
       ? computeBoundsFromPoints(decoded)

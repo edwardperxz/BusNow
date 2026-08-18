@@ -5,6 +5,18 @@ import { PlaceDetailsRequest, PlacesAutocompleteRequest, ReversePlaceLookupReque
 const NOMINATIM_BASE_URL = process.env.NOMINATIM_BASE_URL || "https://nominatim.openstreetmap.org";
 const NOMINATIM_USER_AGENT = process.env.NOMINATIM_USER_AGENT || "BusNow/1.0 (+https://github.com/edwardperxz/BusNow)";
 
+// Google Places API (New): solo se usa como último recurso desde el cliente cuando los
+// proveedores gratuitos (Geoapify/Nominatim) no devuelven lugares. La API key vive en el
+// secreto GOOGLE_PLACES_API_KEY (nunca en el bundle del cliente).
+const GOOGLE_PLACES_BASE_URL = "https://places.googleapis.com/v1";
+// Prefijo con el que marcamos los place_id de Google para enrutar el detalle a este proveedor.
+const GOOGLE_PLACE_ID_PREFIX = "gplace:";
+// Rectángulo de Chiriquí para restringir el autocompletado (low = esquina SO, high = esquina NE).
+const CHIRIQUI_RECTANGLE = {
+  low: { latitude: 7.8, longitude: -83.3 },
+  high: { latitude: 8.8, longitude: -81.8 },
+};
+
 interface NominatimSearchItem {
   display_name?: string;
   name?: string;
@@ -149,8 +161,132 @@ export async function placesAutocompleteService(payload: PlacesAutocompleteReque
   return response.data.map((item: NominatimSearchItem) => toPrediction(item));
 }
 
+interface GoogleAutocompleteSuggestion {
+  placePrediction?: {
+    placeId?: string;
+    structuredFormat?: {
+      mainText?: { text?: string };
+      secondaryText?: { text?: string };
+    };
+    text?: { text?: string };
+  };
+}
+
+/**
+ * Autocompletado con Google Places API (New). Restringido a Chiriquí y a Panamá, en español.
+ * Usa `sessionToken` para que el autocompletado + el posterior Place Details se facturen como
+ * una sola sesión (la palanca de costo más importante de Google Places).
+ */
+export async function googlePlacesAutocompleteService(payload: PlacesAutocompleteRequest) {
+  const apiKey = process.env.GOOGLE_PLACES_API_KEY || "";
+  if (!apiKey) {
+    // Sin key configurada, el fallback simplemente no aporta resultados (no rompe la búsqueda).
+    return [];
+  }
+
+  const origin = parseLocation(payload.location || "8.4333,-82.4333");
+
+  const body: Record<string, unknown> = {
+    input: payload.query,
+    languageCode: "es",
+    includedRegionCodes: [String(payload.countryCode || "pa").toLowerCase()],
+    // Restringe duro a Chiriquí: descarta sugerencias fuera de la provincia.
+    locationRestriction: { rectangle: CHIRIQUI_RECTANGLE },
+  };
+
+  if (payload.sessionToken) {
+    body.sessionToken = payload.sessionToken;
+  }
+
+  if (origin) {
+    body.origin = { latitude: origin.latitude, longitude: origin.longitude };
+  }
+
+  const response = await axios.post(`${GOOGLE_PLACES_BASE_URL}/places:autocomplete`, body, {
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": apiKey,
+    },
+  });
+
+  const suggestions: GoogleAutocompleteSuggestion[] = Array.isArray(response.data?.suggestions)
+    ? response.data.suggestions
+    : [];
+
+  return suggestions
+    .map((suggestion) => suggestion.placePrediction)
+    .filter((prediction): prediction is NonNullable<typeof prediction> => Boolean(prediction?.placeId))
+    .map((prediction) => {
+      const mainText = String(
+        prediction.structuredFormat?.mainText?.text || prediction.text?.text || ""
+      ).trim();
+      const secondaryText = String(prediction.structuredFormat?.secondaryText?.text || "").trim();
+
+      return {
+        place_id: `${GOOGLE_PLACE_ID_PREFIX}${prediction.placeId}`,
+        description: prediction.text?.text || mainText,
+        structured_formatting: {
+          main_text: mainText || String(prediction.text?.text || "Lugar"),
+          secondary_text: secondaryText,
+        },
+      };
+    });
+}
+
+/**
+ * Detalle de un lugar de Google (New). Solo pide el field mask mínimo (`location`, nombre y
+ * dirección) → SKU "Essentials", el más barato. Cierra la sesión de facturación con el mismo
+ * `sessionToken` del autocompletado.
+ */
+async function googlePlaceDetailsService(placeId: string, sessionToken?: string) {
+  const apiKey = process.env.GOOGLE_PLACES_API_KEY || "";
+  if (!apiKey) {
+    throw new HttpsError("failed-precondition", "Proveedor de lugares no configurado");
+  }
+
+  const params: Record<string, string> = { languageCode: "es" };
+  if (sessionToken) {
+    params.sessionToken = sessionToken;
+  }
+
+  const response = await axios.get(`${GOOGLE_PLACES_BASE_URL}/places/${encodeURIComponent(placeId)}`, {
+    params,
+    headers: {
+      "X-Goog-Api-Key": apiKey,
+      "X-Goog-FieldMask": "location,displayName,formattedAddress",
+    },
+  });
+
+  const data = response.data as {
+    location?: { latitude?: number; longitude?: number };
+    displayName?: { text?: string };
+    formattedAddress?: string;
+  };
+
+  const lat = Number(data?.location?.latitude);
+  const lng = Number(data?.location?.longitude);
+
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    throw new HttpsError("failed-precondition", "No se pudo resolver el lugar de Google");
+  }
+
+  return {
+    place_id: `${GOOGLE_PLACE_ID_PREFIX}${placeId}`,
+    name: String(data?.displayName?.text || "Ubicación seleccionada"),
+    formatted_address: String(data?.formattedAddress || `${lat.toFixed(6)}, ${lng.toFixed(6)}`),
+    geometry: {
+      location: { lat, lng },
+    },
+  };
+}
+
 export async function placeDetailsService(payload: PlaceDetailsRequest) {
   const placeId = String(payload.placeId || "").trim();
+
+  if (placeId.startsWith(GOOGLE_PLACE_ID_PREFIX)) {
+    return googlePlaceDetailsService(placeId.slice(GOOGLE_PLACE_ID_PREFIX.length), payload.sessionToken);
+  }
+
   const coordMatch = /^coord:([-\d.]+),([-\d.]+)$/i.exec(placeId);
 
   if (coordMatch) {

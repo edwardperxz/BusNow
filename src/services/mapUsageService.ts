@@ -3,7 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../utils/supabase';
 
 const STORAGE_KEY = '@busnow:map-usage';
-const DEFAULT_LIMIT = 5;
+/** Consultas de prueba (ETA/mapa) que un invitado puede hacer antes de tener que registrarse. */
+export const GUEST_TRIAL_LIMIT = 20;
+const DEFAULT_LIMIT = GUEST_TRIAL_LIMIT;
 
 export interface MapUsageStatus {
   allowed: boolean;
@@ -38,6 +40,28 @@ interface ConsumeMapUsageParams {
 
 const supabaseClient = supabase;
 
+// Pub/sub ligero: permite a la UI (banner de usos, bloqueo del mapa) refrescarse en cuanto
+// un invitado consume o se reinicia una consulta de prueba, sin necesidad de sondear.
+type UsageChangeListener = () => void;
+const usageChangeListeners = new Set<UsageChangeListener>();
+
+export function subscribeUsageChange(listener: UsageChangeListener): () => void {
+  usageChangeListeners.add(listener);
+  return () => {
+    usageChangeListeners.delete(listener);
+  };
+}
+
+function emitUsageChange() {
+  usageChangeListeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // Un listener defectuoso no debe impedir notificar al resto.
+    }
+  });
+}
+
 function getUsageStorageKey(identifier: string, usageType: string) {
   return `${STORAGE_KEY}:${identifier}:${usageType}`;
 }
@@ -71,7 +95,7 @@ function buildUsageMessage(usageCount: number, limit: number) {
   const remaining = Math.max(0, limit - usageCount);
   return usageCount < limit
     ? `Prueba gratuita activa · ${remaining}/${limit} usos restantes`
-    : 'Has agotado los 5 usos de prueba del mapa. Regístrate para seguir usando ETA y rutas.';
+    : `Has agotado los ${limit} usos de prueba del mapa. Regístrate para seguir usando ETA y rutas.`;
 }
 
 export function buildMapUsageStatus(usageCount: number, limit: number, isGuest: boolean): MapUsageStatus {
@@ -108,18 +132,48 @@ async function syncToSupabase(identifier: string, usageCount: number, usageType:
     const latestRemote = (data as SupabaseUsageRecord[] | null)?.[0];
     const remoteUsageCount = latestRemote ? Number(latestRemote.usage_count ?? 0) : 0;
     const nextUsageCount = Math.max(usageCount, remoteUsageCount);
+    const nowIso = new Date().toISOString();
 
-    await supabaseClient.from('map_usages').insert({
-      passenger_id: passengerId ?? null,
-      device_id: identifier,
-      usage_count: nextUsageCount,
-      last_usage_at: new Date().toISOString(),
-      usage_type: usageType,
-      created_at: new Date().toISOString(),
-    });
+    // Update-or-insert por (device_id, usage_type): así el contador se mantiene en una sola
+    // fila por dispositivo en lugar de crear una fila nueva por cada consumo (evita que la
+    // tabla `map_usages` crezca sin límite). No depende de un índice único en la tabla.
+    if (latestRemote) {
+      await supabaseClient
+        .from('map_usages')
+        .update({
+          usage_count: nextUsageCount,
+          last_usage_at: nowIso,
+          passenger_id: passengerId ?? latestRemote.passenger_id ?? null,
+        })
+        .eq('device_id', identifier)
+        .eq('usage_type', usageType);
+    } else {
+      await supabaseClient.from('map_usages').insert({
+        passenger_id: passengerId ?? null,
+        device_id: identifier,
+        usage_count: nextUsageCount,
+        last_usage_at: nowIso,
+        usage_type: usageType,
+        created_at: nowIso,
+      });
+    }
   } catch {
     // El fallback local sigue funcionando si Supabase no está configurado o la tabla aún no existe.
   }
+}
+
+/**
+ * Estado de uso leído SOLO del almacenamiento local (sin red). Es instantáneo,
+ * por lo que sirve para decidir el arranque (splash/bloqueo del mapa) sin esperar
+ * a Supabase. El estado remoto se reconcilia después con `getMapUsageStatus`.
+ */
+export async function getLocalMapUsageStatus(params: ConsumeMapUsageParams): Promise<MapUsageStatus> {
+  const identifier = params.userKey || 'anonymous';
+  const usageType = params.eventType;
+  const limit = params.limit ?? DEFAULT_LIMIT;
+  const isGuest = params.isGuest ?? !params.passengerId;
+  const localState = await readStoredUsage(identifier, usageType);
+  return buildMapUsageStatus(localState.usageCount, limit, isGuest);
 }
 
 export async function getMapUsageStatus(params: ConsumeMapUsageParams): Promise<MapUsageStatus> {
@@ -174,10 +228,12 @@ export async function consumeMapUsage(params: ConsumeMapUsageParams): Promise<Ma
 
   await writeStoredUsage(identifier, usageType, { usageCount: nextUsageCount, updatedAt: Date.now() });
   await syncToSupabase(identifier, nextUsageCount, usageType, params.passengerId ?? null);
+  emitUsageChange();
   return status;
 }
 
 export async function resetMapUsage(userKey?: string | null, usageType = 'eta') {
   const safeKey = userKey || 'anonymous';
   await AsyncStorage.removeItem(getUsageStorageKey(safeKey, usageType));
+  emitUsageChange();
 }

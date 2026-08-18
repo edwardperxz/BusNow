@@ -39,5 +39,18 @@ yarn-error.*
 google-service-account.json
 firebase/functions/google-service-account.json
 
+# Demo config con datos reales de ruta (no subir a GitHub).
+# El repo versiona `demoConfig.example.ts`; cópialo a `demoConfig.ts` para trabajar en local.
+src/demo/demoConfig.ts
+_decode_polyline.js
+
+# Guía técnica para Claude Code: se mantiene en local como contexto, no se publica.
+CLAUDE.md
+
+# Carpeta de secretos: ignorar TODO su contenido excepto la documentación
+secrets/*
+!secrets/.gitkeep
+!secrets/README.md
+
 # typescript
 *.tsbuildinfo

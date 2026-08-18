@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, Switch, ScrollView, Alert } from 'react-native';
+import { View, Text, ScrollView, Alert, Linking, Platform, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Constants from 'expo-constants';
+import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
+import type { PreferenceMode } from '../context/SettingsContext';
 import { useAppTheme } from '../hooks/useAppTheme';
+import { useAuth } from '../context/AuthContext';
 import { AppNavigation } from '../types/navigation';
 import SettingsHeader from '../features/settings/components/SettingsHeader';
-import SettingsSectionCard from '../features/settings/components/SettingsSectionCard';
-import SettingsOptionRow from '../features/settings/components/SettingsOptionRow';
-import SettingsAppInfoCard from '../features/settings/components/SettingsAppInfoCard';
+import SettingsGroup from '../features/settings/components/SettingsGroup';
+import SettingsRow from '../features/settings/components/SettingsRow';
+import { SUPPORT_EMAIL } from '../features/settings/content/legal';
 import {
   getNotificationPermissionState,
   requestNotificationPermission,
@@ -18,10 +22,24 @@ interface SettingsScreenProps {
   navigation: AppNavigation;
 }
 
+// Versión leída de la config de Expo (app.json/EAS) para no mantenerla a mano.
+const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+const COPYRIGHT_YEAR = new Date().getFullYear();
+
 export default function SettingsScreen({ navigation }: SettingsScreenProps) {
-  const { language, theme, setLanguage, setTheme, t } = useSettings();
+  const { language, theme, preferenceMode, setLanguage, setTheme, setPreferenceMode, t } = useSettings();
   const { colors } = useAppTheme();
+
+  // Opciones del selector de modo de visualización (icono + color por modo).
+  const preferenceOptions: Array<{ mode: PreferenceMode; icon: string; iconColor: string }> = [
+    { mode: 'eta_only', icon: 'time-outline', iconColor: colors.primary },
+    { mode: 'map_only', icon: 'map-outline', iconColor: colors.secondary },
+    { mode: 'both', icon: 'layers-outline', iconColor: colors.accent },
+  ];
+  const { isAnonymous, signOut } = useAuth();
   const isDark = theme === 'dark';
+  const notificationsSupported = Platform.OS !== 'web';
+
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [notificationsLoading, setNotificationsLoading] = useState(true);
 
@@ -29,13 +47,15 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     let mounted = true;
 
     const loadNotificationState = async () => {
+      if (!notificationsSupported) {
+        setNotificationsLoading(false);
+        return;
+      }
       try {
         const permissionState = await getNotificationPermissionState();
-        if (!mounted) {
-          return;
+        if (mounted) {
+          setNotificationsEnabled(permissionState === 'granted');
         }
-
-        setNotificationsEnabled(permissionState === 'granted');
       } catch (error) {
         console.warn('No se pudo leer el estado de notificaciones', error);
       } finally {
@@ -46,34 +66,19 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     };
 
     void loadNotificationState();
-
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [notificationsSupported]);
 
-  const handleBackPress = () => {
-    navigation.navigate('map');
-  };
-
-  const toggleLanguage = () => {
-    setLanguage(language === 'es' ? 'en' : 'es');
-  };
-
-  const toggleTheme = () => {
-    setTheme(theme === 'light' ? 'dark' : 'light');
-  };
+  const toggleLanguage = () => setLanguage(language === 'es' ? 'en' : 'es');
+  const toggleTheme = () => setTheme(isDark ? 'light' : 'dark');
 
   const toggleNotifications = async () => {
-    if (notificationsLoading) {
-      return;
-    }
+    if (notificationsLoading) return;
 
     if (notificationsEnabled) {
-      Alert.alert(
-        t('settings.notifications'),
-        'Para desactivar notificaciones del sistema debes hacerlo desde Ajustes de iOS/Android. BusNow solo puede pedir permiso, no revocarlo.',
-      );
+      Alert.alert(t('settings.notifications'), t('settings.notificationsDisableHint'));
       return;
     }
 
@@ -81,92 +86,225 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     try {
       const permissionState = await requestNotificationPermission();
       setNotificationsEnabled(permissionState === 'granted');
-
       if (permissionState !== 'granted') {
-        Alert.alert(
-          t('settings.notifications'),
-          'No se pudieron activar las notificaciones. Puedes intentarlo de nuevo desde este ajuste.',
-        );
+        Alert.alert(t('settings.notifications'), t('settings.notificationsDeniedHint'));
       }
     } finally {
       setNotificationsLoading(false);
     }
   };
 
+  const handleContact = async () => {
+    const subject = encodeURIComponent('BusNow — Soporte');
+    const url = `mailto:${SUPPORT_EMAIL}?subject=${subject}`;
+    try {
+      const canOpen = await Linking.canOpenURL(url);
+      if (canOpen) {
+        await Linking.openURL(url);
+      } else {
+        Alert.alert(t('settings.contact'), `${SUPPORT_EMAIL}`);
+      }
+    } catch {
+      Alert.alert(t('settings.contact'), `${SUPPORT_EMAIL}`);
+    }
+  };
+
+  const handleLogout = () => {
+    Alert.alert(t('settings.logout'), t('settings.logoutConfirm'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('settings.logout'),
+        style: 'destructive',
+        onPress: () => {
+          void signOut();
+          navigation.navigate('map');
+        },
+      },
+    ]);
+  };
+
   return (
-    <SafeAreaView style={{ 
-      flex: 1, 
-      backgroundColor: colors.gray100 
-    }}>
-      <SettingsHeader colors={colors} title={t('settings.title')} onBack={handleBackPress} />
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.gray100 }} edges={['left', 'right']}>
+      <SettingsHeader colors={colors} title={t('settings.title')} onBack={() => (navigation.goBack ? navigation.goBack() : navigation.navigate('map'))} />
 
-      <ScrollView style={{ flex: 1 }}>
-        <View style={{ 
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{
           paddingHorizontal: CommonStyles.spacing.md,
-          paddingTop: CommonStyles.spacing.lg 
-        }}>
-          
-          <SettingsSectionCard colors={colors} title={t('settings.language')}>
-            <SettingsOptionRow
+          paddingTop: CommonStyles.spacing.lg,
+          paddingBottom: CommonStyles.spacing.xxl,
+        }}
+      >
+        {/* PANTALLA DE INICIO */}
+        <SettingsGroup
+          colors={colors}
+          title={t('settings.sectionDisplayMode')}
+          footer={t('settings.displayModeFooter')}
+        >
+          {preferenceOptions.map((option, index) => (
+            <SettingsRow
+              key={option.mode}
               colors={colors}
-              icon={language === 'es' ? '🇪🇸' : '🇺🇸'}
-              iconBgColor={colors.primary}
-              borderColor={colors.primary}
-              title={language === 'es' ? t('settings.spanish') : t('settings.english')}
-              subtitle={language === 'es' ? t('settings.changeToEnglish') : t('settings.changeToSpanish')}
-              onPress={toggleLanguage}
-              rightAccessory={<Text style={{ fontSize: 16, color: colors.primary, fontWeight: '600' }}>›</Text>}
+              icon={option.icon}
+              iconColor={option.iconColor}
+              title={t(`settings.displayMode_${option.mode}_title`)}
+              subtitle={t(`settings.displayMode_${option.mode}_desc`)}
+              variant="select"
+              selected={preferenceMode === option.mode}
+              onPress={() => void setPreferenceMode(option.mode)}
+              isLast={index === preferenceOptions.length - 1}
             />
-          </SettingsSectionCard>
+          ))}
+        </SettingsGroup>
 
-          <SettingsSectionCard colors={colors} title={t('settings.theme')}>
-            <SettingsOptionRow
-              colors={colors}
-              icon={isDark ? '🌙' : '☀️'}
-              iconBgColor={colors.secondary}
-              borderColor={colors.secondary}
-              title={isDark ? t('settings.darkMode') : t('settings.lightMode')}
-              subtitle={isDark ? t('settings.darkInterfaceActive') : t('settings.lightInterfaceActive')}
-              rightAccessory={
-                <Switch
-                  value={isDark}
-                  onValueChange={toggleTheme}
-                  trackColor={{ false: colors.gray300, true: colors.secondary }}
-                  thumbColor={isDark ? (colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white) : colors.gray100}
-                />
-              }
-            />
-          </SettingsSectionCard>
+        {/* PREFERENCIAS */}
+        <SettingsGroup colors={colors} title={t('settings.sectionPreferences')}>
+          <SettingsRow
+            colors={colors}
+            icon="language-outline"
+            iconColor={colors.primary}
+            title={t('settings.language')}
+            variant="value"
+            value={language === 'es' ? t('settings.spanish') : t('settings.english')}
+            onPress={toggleLanguage}
+          />
+        </SettingsGroup>
 
-          <SettingsSectionCard colors={colors} title={t('settings.notifications')} marginBottom={CommonStyles.spacing.lg}>
-            <SettingsOptionRow
+        {/* APARIENCIA */}
+        <SettingsGroup colors={colors} title={t('settings.sectionAppearance')}>
+          <SettingsRow
+            colors={colors}
+            icon={isDark ? 'moon-outline' : 'sunny-outline'}
+            iconColor={colors.secondary}
+            title={t('settings.theme')}
+            subtitle={isDark ? t('settings.darkInterfaceActive') : t('settings.lightInterfaceActive')}
+            variant="toggle"
+            switchValue={isDark}
+            onToggle={toggleTheme}
+            isLast={!notificationsSupported}
+          />
+          {notificationsSupported ? (
+            <SettingsRow
               colors={colors}
-              icon="🔔"
-              iconBgColor={colors.accent}
-              borderColor={colors.accent}
+              icon="notifications-outline"
+              iconColor={colors.accent}
               title={t('settings.busArrivalTitle')}
               subtitle={t('settings.busArrivalSubtitle')}
-              rightAccessory={
-                <Switch
-                  value={notificationsEnabled}
-                  onValueChange={() => void toggleNotifications()}
-                  disabled={notificationsLoading}
-                  trackColor={{ false: colors.gray300, true: colors.accent }}
-                  thumbColor={colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white}
-                />
-              }
+              variant="toggle"
+              switchValue={notificationsEnabled}
+              onToggle={() => void toggleNotifications()}
+              disabled={notificationsLoading}
+              isLast
             />
-          </SettingsSectionCard>
+          ) : null}
+        </SettingsGroup>
 
-          <SettingsAppInfoCard
+        {/* CUENTA (solo autenticado) */}
+        {!isAnonymous ? (
+          <SettingsGroup colors={colors} title={t('settings.sectionAccount')}>
+            <SettingsRow
+              colors={colors}
+              icon="person-outline"
+              iconColor={colors.secondary}
+              title={t('settings.myProfile')}
+              variant="nav"
+              onPress={() => navigation.navigate('profile')}
+            />
+            <SettingsRow
+              colors={colors}
+              icon="log-out-outline"
+              iconColor={colors.error}
+              titleColor={colors.error}
+              title={t('settings.logout')}
+              variant="nav"
+              onPress={handleLogout}
+              isLast
+            />
+          </SettingsGroup>
+        ) : null}
+
+        {/* AYUDA Y SOPORTE */}
+        <SettingsGroup colors={colors} title={t('settings.sectionSupport')}>
+          <SettingsRow
             colors={colors}
-            appName="BusNow"
-            version="v1.0.0"
-            tagline={t('settings.appTagline')}
-            copyright="© 2025 BusNow Team"
+            icon="help-circle-outline"
+            iconColor={colors.primary}
+            title={t('settings.faq')}
+            variant="nav"
+            onPress={() => navigation.navigate('faq')}
           />
+          <SettingsRow
+            colors={colors}
+            icon="mail-outline"
+            iconColor={colors.accent}
+            title={t('settings.contact')}
+            subtitle={SUPPORT_EMAIL}
+            variant="external"
+            onPress={() => void handleContact()}
+            isLast
+          />
+        </SettingsGroup>
+
+        {/* PRIVACIDAD Y LEGAL */}
+        <SettingsGroup colors={colors} title={t('settings.sectionLegal')}>
+          <SettingsRow
+            colors={colors}
+            icon="shield-checkmark-outline"
+            iconColor={colors.secondary}
+            title={t('settings.privacyPolicy')}
+            variant="nav"
+            onPress={() => navigation.navigate('privacy')}
+          />
+          <SettingsRow
+            colors={colors}
+            icon="document-text-outline"
+            iconColor={colors.gray500}
+            title={t('settings.terms')}
+            variant="nav"
+            onPress={() => navigation.navigate('terms')}
+            isLast
+          />
+        </SettingsGroup>
+
+        {/* ACERCA DE */}
+        <View style={styles.about}>
+          <View style={[styles.aboutIcon, { backgroundColor: colors.primary }]}>
+            <Ionicons name="bus" size={24} color="#FFFFFF" />
+          </View>
+          <Text style={[styles.aboutName, { color: colors.gray800 }]}>BusNow</Text>
+          <Text style={[styles.aboutMeta, { color: colors.gray500 }]}>
+            {`v${APP_VERSION}`}
+          </Text>
+          <Text style={[styles.aboutMeta, { color: colors.gray500 }]}>
+            {t('settings.appTagline')}
+          </Text>
+          <Text style={[styles.aboutMeta, { color: colors.gray400 }]}>{`© ${COPYRIGHT_YEAR} BusNow Team`}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  about: {
+    alignItems: 'center',
+    paddingVertical: CommonStyles.spacing.lg,
+  },
+  aboutIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: CommonStyles.spacing.sm,
+  },
+  aboutName: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  aboutMeta: {
+    fontSize: 12,
+    marginTop: 2,
+    textAlign: 'center',
+  },
+});

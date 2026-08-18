@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { BusNowColors, CommonStyles, getTheme } from '../../../styles/colors';
+import { Ionicons } from '@expo/vector-icons';
+import { CommonStyles, getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
-import { RouteData } from '../types';
+import { RouteData, RouteStop } from '../types';
 import { getNextTimes, getTimeStatus } from '../utils/time';
+import StopEtaRow from './StopEtaRow';
 
 interface RouteStopsListProps {
   colors: ReturnType<typeof getTheme>;
@@ -11,6 +13,12 @@ interface RouteStopsListProps {
   selectedStop: string | null;
   setSelectedStop: (stopId: string | null) => void;
   currentTime: Date;
+  /** Bus en tiempo real para calcular el ETA a la parada seleccionada (null si no hay). */
+  primaryBusId?: string | null;
+  /** Parada de abordaje resaltada (p. ej. proveniente del buscador). */
+  highlightedStopId?: string | null;
+  /** Nodo opcional que se renderiza sobre la lista (estado en vivo). */
+  header?: React.ReactNode;
 }
 
 export default function RouteStopsList({
@@ -19,15 +27,23 @@ export default function RouteStopsList({
   selectedStop,
   setSelectedStop,
   currentTime,
+  primaryBusId = null,
+  highlightedStopId = null,
+  header,
 }: RouteStopsListProps) {
   const { t } = useSettings();
 
-  const getStatusColor = (status: string) => {
+  const orderedStops = useMemo(
+    () => [...route.stops].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)),
+    [route.stops]
+  );
+
+  const getTimeColor = (status: string) => {
     switch (status) {
       case 'passed':
         return colors.gray400;
       case 'arriving':
-        return '#DC2626';
+        return colors.error;
       case 'soon':
         return colors.accent;
       default:
@@ -36,10 +52,20 @@ export default function RouteStopsList({
   };
 
   return (
-    <ScrollView style={[styles.stopsContainer, { backgroundColor: colors.gray100 }]} showsVerticalScrollIndicator={false}>
-      {route.stops.map((stop, index) => {
-        const timeStatus = getTimeStatus(stop.time, currentTime);
+    <ScrollView
+      style={[styles.container, { backgroundColor: colors.gray100 }]}
+      contentContainerStyle={styles.content}
+      showsVerticalScrollIndicator={false}
+    >
+      {header}
+
+      {orderedStops.map((stop: RouteStop, index) => {
+        const isFirst = index === 0;
+        const isLast = index === orderedStops.length - 1;
+        const hasSchedule = Boolean(stop.time && stop.time.trim());
+        const timeStatus = hasSchedule ? getTimeStatus(stop.time, currentTime) : null;
         const isSelected = selectedStop === stop.id;
+        const isHighlighted = highlightedStopId === stop.id;
 
         return (
           <TouchableOpacity
@@ -47,67 +73,100 @@ export default function RouteStopsList({
             style={[
               styles.stopItem,
               { backgroundColor: colors.white },
-              isSelected && { backgroundColor: colors.gray100 },
-              stop.isActive && { backgroundColor: colors.gray100 },
+              isHighlighted && {
+                backgroundColor: `${colors.primary}08`,
+                borderColor: colors.primary,
+                borderWidth: 1.5,
+              },
             ]}
             onPress={() => setSelectedStop(isSelected ? null : stop.id)}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={`${stop.name}`}
           >
-            <View style={styles.stopInfo}>
-              <View style={styles.stopIconContainer}>
-                <View style={[styles.stopIcon, { backgroundColor: getStatusColor(timeStatus.status) }]}>
-                  {stop.isActive ? (
-                    <Text style={styles.busIconSmall}>🚌</Text>
-                  ) : (
-                    <View style={[styles.stopDot, { backgroundColor: colors.white }]} />
-                  )}
-                </View>
-                {index < route.stops.length - 1 && (
-                  <View style={[styles.connectionLine, { backgroundColor: colors.gray300 }]} />
+            <View style={styles.stopRow}>
+              {/* Línea de tiempo visual */}
+              <View style={styles.timelineColumn}>
+                {isFirst ? (
+                  <View style={[styles.originCircle, { backgroundColor: colors.primary }]}>
+                    <Ionicons name="navigate" size={14} color={colors.white} />
+                  </View>
+                ) : isLast ? (
+                  <View style={[styles.destCircle, { backgroundColor: colors.error }]}>
+                    <Ionicons name="flag" size={12} color={colors.white} />
+                  </View>
+                ) : (
+                  <View style={[styles.dot, { borderColor: colors.gray300, backgroundColor: colors.white }]} />
+                )}
+                {!isLast && (
+                  <View style={[styles.connector, { backgroundColor: colors.gray200 }]} />
                 )}
               </View>
 
-              <View style={styles.stopDetails}>
+              {/* Información de la parada */}
+              <View style={styles.stopInfo}>
                 <Text
                   style={[
                     styles.stopName,
                     { color: colors.gray800 },
-                    stop.isActive && { color: colors.primary, fontWeight: '600' },
+                    (isFirst || isLast) && { fontWeight: '600' },
                   ]}
+                  numberOfLines={1}
                 >
-                  {stop.name}
+                  {stop.name || t('routes.unknownStop')}
                 </Text>
-                {stop.isActive && (
-                  <Text style={[styles.activeStopIndicator, { color: colors.accent }]}>🚌 {t('routes.busAtStop')}</Text>
+                {isHighlighted && (
+                  <View style={[styles.boardingTag, { backgroundColor: `${colors.primary}15` }]}>
+                    <Ionicons name="person-outline" size={10} color={colors.primary} />
+                    <Text style={[styles.boardingTagText, { color: colors.primary }]}>
+                      {t('routes.boardingStop')}
+                    </Text>
+                  </View>
                 )}
               </View>
 
-              <View style={styles.timeContainer}>
-                <Text style={[styles.stopTime, { color: getStatusColor(timeStatus.status) }]}>{timeStatus.text}</Text>
-                {timeStatus.status === 'arriving' && (
-                  <View style={[styles.arrivingIndicator, { backgroundColor: colors.accent }]}>
-                    <Text style={[styles.arrivingText, { color: colors.white }]}>{t('routes.arriving')}</Text>
-                  </View>
+              {/* Hora / Chevron */}
+              <View style={styles.timeColumn}>
+                {hasSchedule && timeStatus ? (
+                  <Text style={[styles.stopTime, { color: getTimeColor(timeStatus.status) }]}>
+                    {timeStatus.text}
+                  </Text>
+                ) : (
+                  <Ionicons
+                    name={isSelected ? 'chevron-up' : 'chevron-forward'}
+                    size={18}
+                    color={colors.gray400}
+                  />
                 )}
               </View>
             </View>
 
+            {/* Contenido expandido al tocar */}
             {isSelected && (
-              <View style={[styles.stopExpanded, { backgroundColor: colors.gray100 }]}>
-                <View style={styles.expandedInfo}>
-                  <Text style={[styles.expandedLabel, { color: colors.gray600 }]}>{t('routes.nextDepartures')}</Text>
-                  <Text style={[styles.expandedTimes, { color: colors.gray800 }]}>
-                    {stop.time}, {getNextTimes(stop.time)}
+              <View style={[styles.expanded, { borderTopColor: colors.gray200 }]}>
+                {hasSchedule ? (
+                  <View style={styles.scheduleInfo}>
+                    <Text style={[styles.expandedLabel, { color: colors.gray500 }]}>
+                      {t('routes.nextDepartures')}
+                    </Text>
+                    <Text style={[styles.expandedTimes, { color: colors.gray800 }]}>
+                      {stop.time}
+                    </Text>
+                    <Text style={[styles.expandedMuted, { color: colors.gray400 }]}>
+                      {t('routes.alsoAt')} {getNextTimes(stop.time)}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={[styles.expandedMuted, { color: colors.gray500 }]}>
+                    {t('routes.noSchedule')}
                   </Text>
-                </View>
-                <View style={styles.expandedActions}>
-                  <TouchableOpacity style={[styles.actionButton, { backgroundColor: colors.primary }]}>
-                    <Text style={[styles.actionButtonText, { color: colors.white }]}>📍 {t('routes.viewOnMap')}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={[styles.actionButton, { backgroundColor: colors.secondary }]}>
-                    <Text style={[styles.actionButtonText, { color: colors.white }]}>🔔 {t('routes.notifyArrival')}</Text>
-                  </TouchableOpacity>
-                </View>
+                )}
+
+                <StopEtaRow
+                  colors={colors}
+                  busId={primaryBusId}
+                  stopCoordinates={stop.coordinates}
+                />
               </View>
             )}
           </TouchableOpacity>
@@ -118,105 +177,105 @@ export default function RouteStopsList({
 }
 
 const styles = StyleSheet.create({
-  stopsContainer: {
+  container: {
     flex: 1,
+  },
+  content: {
     paddingHorizontal: CommonStyles.spacing.md,
+    paddingBottom: CommonStyles.spacing.md,
   },
   stopItem: {
-    paddingVertical: CommonStyles.spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: BusNowColors.gray100,
+    borderRadius: 12,
+    marginBottom: 4,
+    paddingHorizontal: CommonStyles.spacing.md,
+    paddingVertical: CommonStyles.spacing.sm,
   },
-  stopInfo: {
+  stopRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: CommonStyles.spacing.sm,
   },
-  stopIconContainer: {
+  timelineColumn: {
     alignItems: 'center',
-    marginRight: CommonStyles.spacing.md,
+    width: 28,
     position: 'relative',
   },
-  stopIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+  originCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  destCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dot: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
     borderWidth: 2,
-    borderColor: BusNowColors.white,
   },
-  stopDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  busIconSmall: {
-    fontSize: 14,
-    color: BusNowColors.white,
-  },
-  connectionLine: {
-    position: 'absolute',
-    top: 32,
+  connector: {
     width: 2,
-    height: 20,
+    height: 28,
+    borderRadius: 1,
+    marginTop: 2,
   },
-  stopDetails: {
+  stopInfo: {
     flex: 1,
+    gap: 4,
+    paddingVertical: 4,
   },
   stopName: {
     ...CommonStyles.typography.bodyMedium,
-    marginBottom: 2,
+    lineHeight: 20,
   },
-  activeStopIndicator: {
-    ...CommonStyles.typography.small,
-    fontStyle: 'italic',
-  },
-  timeContainer: {
-    alignItems: 'flex-end',
-  },
-  stopTime: {
-    ...CommonStyles.typography.bodyMedium,
-    fontWeight: '600',
-  },
-  arrivingIndicator: {
-    paddingHorizontal: 6,
+  boardingTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 10,
-    marginTop: 2,
+    borderRadius: 8,
+    alignSelf: 'flex-start',
   },
-  arrivingText: {
+  boardingTagText: {
     fontSize: 10,
     fontWeight: '600',
   },
-  stopExpanded: {
-    marginTop: CommonStyles.spacing.md,
-    paddingTop: CommonStyles.spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: BusNowColors.gray200,
+  timeColumn: {
+    alignItems: 'flex-end',
+    minWidth: 28,
   },
-  expandedInfo: {
-    marginBottom: CommonStyles.spacing.sm,
+  stopTime: {
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  expanded: {
+    marginTop: CommonStyles.spacing.sm,
+    paddingTop: CommonStyles.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    marginLeft: 28,
+  },
+  scheduleInfo: {
+    gap: 2,
+    marginBottom: CommonStyles.spacing.xs,
   },
   expandedLabel: {
     ...CommonStyles.typography.caption,
-    marginBottom: 4,
   },
   expandedTimes: {
-    ...CommonStyles.typography.body,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#111',
   },
-  expandedActions: {
-    flexDirection: 'row',
-    gap: CommonStyles.spacing.sm,
-  },
-  actionButton: {
-    flex: 1,
-    paddingVertical: CommonStyles.spacing.sm,
-    paddingHorizontal: CommonStyles.spacing.md,
-    borderRadius: CommonStyles.borderRadius.medium,
-    alignItems: 'center',
-  },
-  actionButtonText: {
-    ...CommonStyles.typography.caption,
-    fontWeight: '500',
+  expandedMuted: {
+    fontSize: 12,
+    fontStyle: 'italic',
   },
 });

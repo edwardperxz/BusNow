@@ -13,6 +13,21 @@ export const getNextTimes = (currentTime: string): string => {
   return nextTimes.join(', ');
 };
 
+/**
+ * Devuelve un token corto de tiempo transcurrido para interpolar en traducciones
+ * (p. ej. "40 s", "5 min", "2 h"). No inventa datos: recibe un timestamp real.
+ */
+export const formatElapsedShort = (fromMs: number, now: Date): string => {
+  const diffSeconds = Math.max(0, Math.floor((now.getTime() - fromMs) / 1000));
+  if (diffSeconds < 60) return `${diffSeconds} s`;
+  const diffMinutes = Math.floor(diffSeconds / 60);
+  if (diffMinutes < 60) return `${diffMinutes} min`;
+  const diffHours = Math.floor(diffMinutes / 60);
+  if (diffHours < 24) return `${diffHours} h`;
+  const diffDays = Math.floor(diffHours / 24);
+  return `${diffDays} d`;
+};
+
 export const getTimeStatus = (stopTime: string, now: Date) => {
   const [time, period] = stopTime.split(' ');
   const [hours, minutes] = time.split(':').map(Number);

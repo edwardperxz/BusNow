@@ -94,12 +94,121 @@ export function nearestPointOnPolyline(
   };
 }
 
+/**
+ * Proyecta un punto sobre una polyline y devuelve, además del punto más cercano y su distancia,
+ * la distancia acumulada a lo largo del trazado (`alongMeters`) hasta esa proyección.
+ *
+ * `alongMeters` es la clave para razonar sobre "quién va delante/detrás" en una ruta ordenada
+ * origen→destino: un bus con menor `alongMeters` que una parada aún no la ha alcanzado.
+ */
+export function projectOntoPolyline(
+  point: { latitude: number; longitude: number },
+  polyline: { latitude: number; longitude: number }[]
+): { latitude: number; longitude: number; distanceMeters: number; alongMeters: number; segmentIndex: number } | null {
+  if (polyline.length === 0) {
+    return null;
+  }
+
+  if (polyline.length === 1) {
+    return {
+      latitude: polyline[0].latitude,
+      longitude: polyline[0].longitude,
+      distanceMeters: haversineDistanceMeters(point, polyline[0]),
+      alongMeters: 0,
+      segmentIndex: 0,
+    };
+  }
+
+  const referenceLatitude = point.latitude;
+  const localPoint = toLocalMeters(point, referenceLatitude);
+
+  let best = {
+    latitude: polyline[0].latitude,
+    longitude: polyline[0].longitude,
+    distanceMeters: Number.POSITIVE_INFINITY,
+    alongMeters: 0,
+    segmentIndex: 0,
+  };
+
+  // Longitud acumulada desde el inicio de la polyline hasta el comienzo del segmento actual.
+  let cumulativeMeters = 0;
+
+  for (let index = 0; index < polyline.length - 1; index += 1) {
+    const start = toLocalMeters(polyline[index], referenceLatitude);
+    const end = toLocalMeters(polyline[index + 1], referenceLatitude);
+    const projected = projectPointToSegment(localPoint, start, end);
+    const projectedLatLng = fromLocalMeters(projected, referenceLatitude);
+    const distance = haversineDistanceMeters(point, projectedLatLng);
+
+    if (distance < best.distanceMeters) {
+      // Distancia dentro del segmento desde su inicio hasta el punto proyectado.
+      const alongSegment = haversineDistanceMeters(polyline[index], projectedLatLng);
+      best = {
+        latitude: projectedLatLng.latitude,
+        longitude: projectedLatLng.longitude,
+        distanceMeters: distance,
+        alongMeters: cumulativeMeters + alongSegment,
+        segmentIndex: index,
+      };
+    }
+
+    cumulativeMeters += haversineDistanceMeters(polyline[index], polyline[index + 1]);
+  }
+
+  return best;
+}
+
 export function distanceToPolylineMeters(
   point: { latitude: number; longitude: number },
   polyline: { latitude: number; longitude: number }[]
 ) {
   const nearestPoint = nearestPointOnPolyline(point, polyline);
   return nearestPoint?.distanceMeters ?? Number.POSITIVE_INFINITY;
+}
+
+/**
+ * Punto medio de una polyline medido por longitud acumulada (no por índice), para colocar
+ * una etiqueta "en el centro" del trazado recorrido. Devuelve null si no hay puntos.
+ */
+export function polylineMidpoint(
+  polyline: { latitude: number; longitude: number }[]
+): { latitude: number; longitude: number } | null {
+  if (polyline.length === 0) {
+    return null;
+  }
+  if (polyline.length === 1) {
+    return { latitude: polyline[0].latitude, longitude: polyline[0].longitude };
+  }
+
+  const segmentLengths: number[] = [];
+  let totalLength = 0;
+  for (let index = 0; index < polyline.length - 1; index += 1) {
+    const length = haversineDistanceMeters(polyline[index], polyline[index + 1]);
+    segmentLengths.push(length);
+    totalLength += length;
+  }
+
+  if (totalLength === 0) {
+    return { latitude: polyline[0].latitude, longitude: polyline[0].longitude };
+  }
+
+  let remaining = totalLength / 2;
+  for (let index = 0; index < segmentLengths.length; index += 1) {
+    const length = segmentLengths[index];
+    if (remaining <= length) {
+      const ratio = length === 0 ? 0 : remaining / length;
+      const start = polyline[index];
+      const end = polyline[index + 1];
+      return {
+        latitude: start.latitude + (end.latitude - start.latitude) * ratio,
+        longitude: start.longitude + (end.longitude - start.longitude) * ratio,
+      };
+    }
+    remaining -= length;
+  }
+
+  const last = polyline[polyline.length - 1];
+  return { latitude: last.latitude, longitude: last.longitude };
 }
 
 export function formatDistance(meters: number) {

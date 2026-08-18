@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, ActivityIndicator } from 'react-native';
 
 import MapScreen from '../../screens/MapScreen';
@@ -10,45 +10,61 @@ import LoginScreen from '../../screens/LoginScreen';
 import RegisterScreen from '../../screens/RegisterScreen';
 import FavoritesScreen from '../../screens/FavoritesScreen';
 import ProfileScreen from '../../screens/ProfileScreen';
-import AdminScreen from '../../screens/AdminScreen';
+import SearchHistoryScreen from '../../screens/SearchHistoryScreen';
+import FAQScreen from '../../screens/FAQScreen';
+import PrivacyPolicyScreen from '../../screens/PrivacyPolicyScreen';
+import TermsScreen from '../../screens/TermsScreen';
 import HamburgerMenu from './HamburgerMenu';
 import HamburgerButton from './HamburgerButton';
+import ScreenFade from './ScreenFade';
+import GuestTrialBanner from '../GuestTrialBanner';
 import { BusNowColors, getTheme } from '../../styles/colors';
 import { useSettings } from '../../context/SettingsContext';
 import { useSearch } from '../../context/SearchContext';
-import { AuthenticatedUserRole, useAuth } from '../../context/AuthContext';
-import { AppScreen } from '../../types/navigation';
-
-function getLandingScreenForRole(role: AuthenticatedUserRole): AppScreen {
-  if (role === 'driver') {
-    return 'driver';
-  }
-
-  if (role === 'admin') {
-    return 'admin';
-  }
-
-  return 'map';
-}
+import { useNavChrome } from '../../context/NavChromeContext';
+import { useAuth } from '../../context/AuthContext';
+import { useGuestUsage } from '../../hooks/useGuestUsage';
+import { AppMode, AppScreen, NavigateParams } from '../../types/navigation';
+import { flattenNavSections, PASSENGER_NAV_SECTIONS } from '../../navigation/appStructure';
+import { getLandingScreenForRole } from '../../navigation/landing';
 
 const CustomTabNavigator: React.FC = () => {
-  const { user, profile, loading, isAnonymous, continueAsGuest, signOut } = useAuth();
+  const { profile, loading, isAnonymous, signOut } = useAuth();
+  const guestUsage = useGuestUsage('eta');
   const [activeScreen, setActiveScreen] = useState<AppScreen>('map');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
+  // Pila de historial de navegación: registra las pantallas visitadas para que el
+  // botón "volver" regrese siempre al lugar del que vino el usuario, sin destinos
+  // codificados a mano en cada pantalla.
+  const [history, setHistory] = useState<AppScreen[]>([]);
+  // Ruta pendiente de abrir en detalle: se establece al navegar a 'routes' con un
+  // routeId (p. ej. al tocar un favorito) y RoutesScreen la consume una sola vez.
+  const [pendingRouteId, setPendingRouteId] = useState<string | null>(null);
   const { theme } = useSettings();
   const { searchState } = useSearch();
+  const { chromeHidden } = useNavChrome();
   const colors = getTheme(theme === 'dark');
   const lastRedirectedUid = React.useRef<string | null>(null);
 
-  // Crear usuario anónimo automáticamente si no hay ningún usuario
-  React.useEffect(() => {
-    if (!loading && !profile && !isAnonymous && !user) {
-      continueAsGuest();
-    }
-  }, [loading, profile, isAnonymous, user, continueAsGuest]);
+  /**
+   * Modo conductor: cuando es 'driver', el driver solo ve pantallas operativas.
+   * Es estado de SESIÓN, no se persiste: al entrar a la app el driver siempre
+   * empieza en 'passenger' (modo conductor desactivado) y lo activa a mano desde
+   * el menú. Así, reabrir la app nunca lo mete directamente al panel de servicio.
+   */
+  const [driverMode, setDriverModeState] = useState<AppMode>('passenger');
 
-  React.useEffect(() => {
+  /** Cambia el modo conductor (solo en memoria, sin persistir entre sesiones). */
+  const setDriverMode = (mode: AppMode) => {
+    setDriverModeState(mode);
+  };
+
+  // Landing por rol: se aplica en un layout effect (síncrono, antes del pintado)
+  // para que un driver/admin con sesión guardada aterrice directamente en su
+  // pantalla sin un fotograma intermedio del mapa. El invitado auto-creado y el
+  // estado "sin usuario" ya los resuelve AuthContext antes de terminar la carga.
+  React.useLayoutEffect(() => {
     if (loading) {
       return;
     }
@@ -59,10 +75,68 @@ const CustomTabNavigator: React.FC = () => {
     }
 
     if (lastRedirectedUid.current !== profile.uid) {
-      setActiveScreen(getLandingScreenForRole(profile.role));
+      const { screen, mode } = getLandingScreenForRole(profile.role);
+      // Al aterrizar tras iniciar sesión, el historial previo (de invitado) ya no
+      // aplica: se reinicia para que "volver" no regrese a pantallas obsoletas.
+      setHistory([]);
+      setActiveScreen(screen);
+      setDriverModeState(mode);
       lastRedirectedUid.current = profile.uid;
     }
   }, [loading, isAnonymous, profile?.uid, profile?.role]);
+
+  /** True si el usuario está operando en modo conductor. */
+  const isInDriverMode = driverMode === 'driver' && profile?.role === 'driver';
+
+  /**
+   * Navega a una pantalla registrando la actual en el historial, para que el
+   * botón "volver" pueda regresar a ella. Ignora navegar a la misma pantalla.
+   */
+  const navigateTo = (next: AppScreen, params?: NavigateParams) => {
+    // Guardar el routeId pendiente aunque se navegue a la misma pantalla, para que
+    // volver a tocar un favorito de otra ruta reabra su detalle.
+    if (next === 'routes' && params?.routeId) {
+      setPendingRouteId(params.routeId);
+    }
+    if (next === activeScreen) {
+      return;
+    }
+    // Cap defensivo del historial para no crecer indefinidamente.
+    setHistory((prev) => [...prev, activeScreen].slice(-25));
+    setActiveScreen(next);
+  };
+
+  /**
+   * Regresa a la pantalla anterior del historial. Si el historial está vacío,
+   * cae en el panel del conductor (si opera en ese modo) o en el mapa.
+   */
+  const goBack = () => {
+    if (history.length > 0) {
+      const previous = history[history.length - 1];
+      setHistory((prev) => prev.slice(0, -1));
+      setActiveScreen(previous);
+      return;
+    }
+    setActiveScreen(isInDriverMode ? 'driver' : 'map');
+  };
+
+  /** Salir del modo conductor → volver a vista pasajero */
+  const exitDriverMode = () => {
+    setDriverMode('passenger');
+    setHistory([]);
+    setActiveScreen('map');
+  };
+
+  /** Cerrar menú automáticamente cuando cambia la pantalla activa */
+  useEffect(() => {
+    if (isMenuOpen) {
+      setIsMenuOpen(false);
+    }
+    // Solo depende de activeScreen: cuando el usuario navega a otra pantalla,
+    // cerramos el menú. NO incluir isMenuOpen para evitar el bucle donde
+    // abrir el menú dispara este efecto y lo cierra inmediatamente.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeScreen]);
 
   // Mostrar loader mientras verifica autenticación
   if (loading) {
@@ -77,129 +151,198 @@ const CustomTabNavigator: React.FC = () => {
     setIsMenuOpen(!isMenuOpen);
   };
 
+  /** Aplanar todos los items válidos para validar claves */
+  const validKeys = new Set(flattenNavSections(PASSENGER_NAV_SECTIONS).map((i) => i.key));
+
   const handleMenuItemPress = (key: string) => {
-    // Si se selecciona login o register, cambiar la pantalla de auth
     if (key === 'login') {
       setAuthScreen('login');
-      setActiveScreen('auth');
+      navigateTo('auth');
     } else if (key === 'register') {
       setAuthScreen('register');
-      setActiveScreen('auth');
+      navigateTo('auth');
     } else if (key === 'driver') {
-      // Solo permitir acceso a DriverScreen si es conductor autenticado
       if (profile?.role === 'driver') {
-        setActiveScreen('driver');
-      } else {
-        // Si no es conductor, redirigir a login
-        setAuthScreen('login');
-        setActiveScreen('auth');
-      }
-    } else if (key === 'admin') {
-      if (profile?.role === 'admin') {
-        setActiveScreen('admin');
+        setDriverMode('driver');
+        navigateTo('driver');
       } else {
         setAuthScreen('login');
-        setActiveScreen('auth');
+        navigateTo('auth');
       }
-    } else if (['map', 'routes', 'home', 'settings', 'auth', 'driver', 'favorites', 'profile', 'admin'].includes(key)) {
-      setActiveScreen(key as AppScreen);
+    } else if (key === 'logout') {
+      void handleLogout();
+    } else if (key === 'exit-driver-mode') {
+      void exitDriverMode();
+    } else if (validKeys.has(key as any)) {
+      navigateTo(key as AppScreen);
+    } else {
+      // Fallback: si la clave es una pantalla válida, navegar a ella.
+      // Incluye 'faq' porque el menú del conductor lo ofrece pero no forma
+      // parte de PASSENGER_NAV_SECTIONS (validKeys).
+      const knownScreens: AppScreen[] = ['map', 'routes', 'home', 'settings', 'auth', 'favorites', 'profile', 'faq'];
+      if (knownScreens.includes(key as AppScreen)) {
+        navigateTo(key as AppScreen);
+      }
     }
+  };
+
+  /** Cerrar sesión y limpiar modo conductor */
+  const handleLogout = async () => {
+    await signOut();
+    setDriverMode('passenger');
+    setHistory([]);
+    setActiveScreen('map');
   };
 
   const renderScreen = () => {
     // Pantalla de autenticación
     if (activeScreen === 'auth') {
       if (authScreen === 'register') {
-        return <RegisterScreen navigation={{ 
+        return <RegisterScreen navigation={{
           navigate: (screen: string) => {
             if (screen === 'Login') {
               setAuthScreen('login');
+            } else if (screen === 'privacy' || screen === 'terms') {
+              navigateTo(screen);
             } else {
-              setActiveScreen('map');
+              navigateTo('map');
             }
-          }
+          },
+          goBack,
         }} />;
       }
-      return <LoginScreen navigation={{ 
+      return <LoginScreen navigation={{
         navigate: (screen: string) => {
           if (screen === 'Register') {
             setAuthScreen('register');
+          } else if (screen === 'privacy' || screen === 'terms') {
+            navigateTo(screen);
           } else {
-            setActiveScreen('map');
+            navigateTo('map');
           }
-        }
+        },
+        goBack,
       }} />;
     }
 
     // Pantalla de conductor (solo si está autenticado como driver)
     if (activeScreen === 'driver') {
       if (profile?.role === 'driver') {
-        return <DriverScreen />;
+        return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={toggleMenu} />;
       } else {
-        // Si no es conductor, redirigir a mapa
         setActiveScreen('map');
         return <MapScreen />;
       }
     }
 
-    if (activeScreen === 'admin') {
-      if (profile?.role === 'admin') {
-        return <AdminScreen navigation={{ navigate: setActiveScreen }} />;
+    // En modo conductor, bloquear pantallas de pasajero
+    if (driverMode === 'driver' && profile?.role === 'driver') {
+      if (!['settings', 'faq', 'privacy', 'terms'].includes(activeScreen)) {
+        setActiveScreen('driver');
+        return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={toggleMenu} />;
       }
-
-      setActiveScreen('map');
-      return <MapScreen />;
     }
 
-    // Pantallas normales (disponibles para todos)
+    // Pantallas normales (disponibles para todos en modo pasajero)
     switch (activeScreen) {
       case 'map':
-        return <MapScreen />;
+        // Invitado con cupo agotado: no puede ver el mapa ni calcular ETA.
+        if (guestUsage.exhausted) {
+          return (
+            <GuestTrialBanner
+              remaining={guestUsage.remaining}
+              limit={guestUsage.limit}
+              onPressCreateAccount={() => {
+                setAuthScreen('register');
+                navigateTo('auth');
+              }}
+            />
+          );
+        }
+        return <MapScreen guestUsageRemaining={guestUsage.isGuest ? guestUsage.remaining : undefined} />;
       case 'routes':
-        return <RoutesScreen />;
+        return (
+          <RoutesScreen
+            initialRouteId={pendingRouteId}
+            onInitialRouteConsumed={() => setPendingRouteId(null)}
+            onExternalBack={goBack}
+          />
+        );
       case 'home':
-        return <HomeScreen navigation={{ navigate: setActiveScreen }} />;
+        return <HomeScreen navigation={{ navigate: navigateTo, goBack }} />;
       case 'settings':
-        return <SettingsScreen navigation={{ navigate: setActiveScreen }} />;
+        return <SettingsScreen navigation={{ navigate: navigateTo, goBack }} />;
       case 'favorites':
-        return <FavoritesScreen navigation={{ navigate: setActiveScreen }} />;
+        return <FavoritesScreen navigation={{ navigate: navigateTo, goBack }} />;
+      case 'search-history':
+        return <SearchHistoryScreen navigation={{ navigate: navigateTo, goBack }} />;
       case 'profile':
-        return <ProfileScreen navigation={{ navigate: setActiveScreen }} />;
+        return <ProfileScreen navigation={{ navigate: navigateTo, goBack }} />;
+      case 'faq':
+        return <FAQScreen navigation={{ navigate: navigateTo, goBack }} />;
+      case 'privacy':
+        return <PrivacyPolicyScreen navigation={{ navigate: navigateTo, goBack }} />;
+      case 'terms':
+        return <TermsScreen navigation={{ navigate: navigateTo, goBack }} />;
       default:
-        return <MapScreen />;
+        // El fallback también respeta el bloqueo de mapa para invitados agotados.
+        if (guestUsage.exhausted) {
+          return (
+            <GuestTrialBanner
+              remaining={guestUsage.remaining}
+              limit={guestUsage.limit}
+              onPressCreateAccount={() => {
+                setAuthScreen('register');
+                navigateTo('auth');
+              }}
+            />
+          );
+        }
+        return <MapScreen guestUsageRemaining={guestUsage.isGuest ? guestUsage.remaining : undefined} />;
     }
   };
 
+  /** Pantallas con su propio header (back propio) — ocultan la hamburguesa */
+  const screensWithoutHamburger: AppScreen[] = ['settings', 'auth', 'faq', 'privacy', 'terms', 'favorites', 'search-history', 'profile'];
+  const hideHamburger = screensWithoutHamburger.includes(activeScreen);
+  // El panel del conductor tiene su propio botón de menú integrado en la barra superior,
+  // así que se oculta el botón flotante global para que no tape el contenido.
+  const hideFloatingButton = hideHamburger || activeScreen === 'driver';
+
   return (
-    <View style={{ 
-      flex: 1, 
-      backgroundColor: colors.gray100 
+    <View style={{
+      flex: 1,
+      backgroundColor: colors.gray100
     }}>
       {/* Contenido de la pantalla */}
       <View style={{ flex: 1 }}>
-        {renderScreen()}
+        <ScreenFade screenKey={activeScreen}>
+          {renderScreen()}
+        </ScreenFade>
       </View>
 
-      {/* Botón hamburguesa - Ocultar si estamos en configuración, auth, el menú está abierto, o el buscador está expandido */}
-      {activeScreen !== 'settings' && activeScreen !== 'auth' && !isMenuOpen && searchState !== 'expanded' && (
-        <HamburgerButton 
-          onPress={toggleMenu} 
-          isOpen={isMenuOpen} 
+      {/* Botón hamburguesa */}
+      {!hideFloatingButton && !isMenuOpen && searchState !== 'expanded' && !chromeHidden && (
+        <HamburgerButton
+          onPress={toggleMenu}
+          isOpen={isMenuOpen}
         />
       )}
 
-      {/* Menú lateral - Solo mostrar si no estamos en configuración */}
-      {activeScreen !== 'settings' && activeScreen !== 'auth' && (
+      {/* Menú lateral - Solo mostrar si no estamos en configuración ni en pantallas con header propio */}
+      {!hideHamburger && (
         <HamburgerMenu
           isOpen={isMenuOpen}
           onToggle={toggleMenu}
           onItemPress={handleMenuItemPress}
           activeItem={activeScreen}
-          userProfile={profile}
           isAnonymous={isAnonymous}
-          onLogout={async () => {
-            await signOut();
-            setActiveScreen('map');
+          driverMode={driverMode}
+          onExitDriverMode={exitDriverMode}
+          onLogout={handleLogout}
+          onGoToAuth={() => {
+            setAuthScreen('register');
+            navigateTo('auth');
           }}
         />
       )}

@@ -8,6 +8,8 @@ type TrackerLocation = {
   longitude: number;
   heading?: number;
   speed?: number;
+  /** Radio de incertidumbre del fix (m); el backend descarta los imprecisos. */
+  accuracy?: number;
 };
 
 type SendLocationInput = {
@@ -15,6 +17,7 @@ type SendLocationInput = {
   longitude: number;
   heading?: number;
   speed?: number;
+  accuracy?: number;
 };
 
 type TrackerOptions = {

@@ -1,0 +1,112 @@
+import React from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { CommonStyles, getTheme } from '../../../styles/colors';
+import { useSettings } from '../../../context/SettingsContext';
+import { useDynamicETA } from '../../../hooks/useDynamicETA';
+import { useGuestUsage } from '../../../hooks/useGuestUsage';
+
+interface StopEtaRowProps {
+  colors: ReturnType<typeof getTheme>;
+  /** Bus en tiempo real a partir del cual se calcula el ETA (null si no hay). */
+  busId: string | null;
+  stopCoordinates: { latitude: number; longitude: number };
+}
+
+/**
+ * Muestra el ETA de un bus en vivo hacia la parada seleccionada (parada de abordaje).
+ * Solo se calcula cuando hay un bus real; de lo contrario comunica el estado honesto.
+ * El ETA usa la función existente `calculateETA` (Firebase) vía useDynamicETA.
+ */
+export default function StopEtaRow({ colors, busId, stopCoordinates }: StopEtaRowProps) {
+  const { t } = useSettings();
+  const guestUsage = useGuestUsage('eta');
+
+  // Invitado con cupo agotado: no puede calcular ETA.
+  if (guestUsage.exhausted) {
+    return (
+      <View style={[styles.container, { borderTopColor: colors.gray200 }]}>
+        <View style={styles.labelRow}>
+          <Ionicons name="lock-closed-outline" size={14} color={colors.error} />
+          <Text style={[styles.label, { color: colors.error }]}>{t('auth.guestTrialExhaustedShort')}</Text>
+        </View>
+      </View>
+    );
+  }
+
+  const { eta, loading, error } = useDynamicETA({
+    busId: busId ?? '',
+    stopLocation: stopCoordinates,
+    enabled: Boolean(busId),
+  });
+
+  const noBus = !busId;
+  const isLoading = Boolean(busId) && loading && !eta;
+  const hasEta = Boolean(eta);
+  const isUnavailable = Boolean(busId) && !isLoading && (!eta || Boolean(error));
+
+  const message = (() => {
+    if (noBus) return t('routes.arrivalNoBus');
+    if (isLoading) return t('routes.arrivalCalculating');
+    if (hasEta) return eta?.durationText ?? '';
+    if (isUnavailable) return t('routes.arrivalUnavailable');
+    return t('routes.arrivalUnavailable');
+  })();
+
+  const accent = hasEta ? colors.primary : colors.gray500;
+
+  return (
+    <View style={[styles.container, { borderTopColor: colors.gray200 }]}>
+      <View style={styles.labelRow}>
+        <Ionicons name="time-outline" size={14} color={colors.gray500} />
+        <Text style={[styles.label, { color: colors.gray600 }]}>{t('routes.arrivalTitle')}</Text>
+      </View>
+
+      <View style={styles.valueRow}>
+        {isLoading ? <ActivityIndicator size="small" color={colors.primary} style={styles.spinner} /> : null}
+        <Text style={[styles.value, { color: accent }]} numberOfLines={1}>
+          {message}
+        </Text>
+        {hasEta && eta?.distanceText ? (
+          <Text style={[styles.distance, { color: colors.gray500 }]} numberOfLines={1}>
+            {eta.distanceText}
+          </Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    marginTop: CommonStyles.spacing.sm,
+    paddingTop: CommonStyles.spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  label: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  valueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  spinner: {
+    marginRight: 2,
+  },
+  value: {
+    fontSize: 16,
+    fontWeight: '700',
+  },
+  distance: {
+    fontSize: 12,
+    marginLeft: 'auto',
+  },
+});

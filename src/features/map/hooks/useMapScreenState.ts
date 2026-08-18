@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 import { Alert } from 'react-native';
 
@@ -13,13 +13,19 @@ import {
   RoutePoint,
   SelectedPlace,
 } from '../types';
-import { DEFAULT_MAP_COORDINATES } from '../constants';
-import { DEMO_BUS_ID, ENABLE_TEST_FEATURES } from '../../../demo/demoConfig';
+import { DAVID_TERMINAL_COORDINATES, DEFAULT_MAP_COORDINATES, STATIC_BUS_ID_PREFIX, STATIC_BUS_LABEL } from '../constants';
+import { DEMO_BUS_ID, DEMO_PATH, DEMO_ROUTE_ID, DEMO_STOPS, ENABLE_TEST_FEATURES } from '../../../demo/demoConfig';
 import { buildRouteMapShape } from '../utils/routeShape';
 import { distanceToPolylineMeters } from '../../../utils/geo';
+import { selectBusTowardStop } from '../utils/selectBus';
+import { MapStopMarker } from '../components/OpenFreeMapView.types';
+import { DestinationRouteSuggestion } from '../../../services/supabaseTransport';
+import { useSettings } from '../../../context/SettingsContext';
 
 
 export function useMapScreenState() {
+  const { t } = useSettings();
+  const queryClient = useQueryClient();
   const [region, setRegion] = useState<MapRegion>(DEFAULT_MAP_COORDINATES);
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -34,6 +40,21 @@ export function useMapScreenState() {
   const [buses, setBuses] = useState<BusLocation[]>([]);
   const [selectedBusId, setSelectedBusId] = useState<string | null>(null);
   const [singleRouteId, setSingleRouteId] = useState<string | null>(null);
+  const [routeLocked, setRouteLocked] = useState(false);
+  // Sugerencia activa del flujo de destino: ruta + parada de abordaje + parada de bajada.
+  const [activeSuggestion, setActiveSuggestion] = useState<DestinationRouteSuggestion | null>(null);
+  // Dirección del bus seguido respecto a la parada: true = aún no la rebasó; false = ya pasó
+  // (se muestra el más cercano como último recurso); null = no hay bus seguido.
+  const [busApproaching, setBusApproaching] = useState<boolean | null>(null);
+
+  // Parada donde el pasajero ABORDA el bus. Objetivo del ETA: "¿cuándo llega el bus a mí?".
+  const boardingStop = useMemo<MapCoordinate | null>(() => {
+    const originStop = activeSuggestion?.originStop;
+    if (!originStop || !Number.isFinite(originStop.lat) || !Number.isFinite(originStop.lng)) {
+      return null;
+    }
+    return { latitude: Number(originStop.lat), longitude: Number(originStop.lng) };
+  }, [activeSuggestion]);
 
   const routesQuery = useQuery({
     queryKey: ['routes'],
@@ -114,47 +135,79 @@ export function useMapScreenState() {
     };
   }, [selectedBusId, activeRouteId, simulatedBusLocation]);
 
+  // MVP: si no hay buseros reales para la ruta activa, se sintetiza un bus estático en el
+  // terminal de origen para poder calcular el ETA. Los buses reales tienen prioridad.
+  const effectiveBuses = useMemo<BusLocation[]>(() => {
+    if (buses.length > 0) {
+      return buses;
+    }
+    if (activeRouteId && routeOrigin) {
+      return [
+        {
+          busId: `${STATIC_BUS_ID_PREFIX}${activeRouteId}`,
+          routeId: activeRouteId,
+          latitude: routeOrigin.latitude,
+          longitude: routeOrigin.longitude,
+          status: 'active',
+          isActive: true,
+          busLabel: STATIC_BUS_LABEL,
+          updatedAt: Date.now(),
+        },
+      ];
+    }
+    return [];
+  }, [buses, activeRouteId, routeOrigin]);
+
   useEffect(() => {
-    const selectedBus = buses.find((bus) => bus.busId === selectedBusId);
+    if (routeLocked) {
+      return;
+    }
+    const selectedBus = effectiveBuses.find((bus) => bus.busId === selectedBusId);
     if (selectedBus?.routeId) {
       if (selectedBus.routeId !== activeRouteId) {
         setActiveRouteId(selectedBus.routeId);
       }
     }
-  }, [buses, selectedBusId, activeRouteId]);
+  }, [effectiveBuses, selectedBusId, activeRouteId, routeLocked]);
 
+  // Arranque ligero: NO se auto-selecciona ningún bus al abrir la app. El trazado de una ruta y el
+  // cálculo de ETA son trabajo pesado que solo debe ocurrir cuando el usuario lo pide (tocar un bus
+  // en el mapa o buscar un destino). Hasta entonces el mapa solo muestra la ubicación y los buses.
+
+  // Selección direccional (modo viaje): elige el bus de la ruta que se aproxima a la parada de
+  // abordaje (aún no la rebasó) para responder "¿cuándo llega el bus a mí?".
   useEffect(() => {
-    if (selectedBusId || buses.length === 0) {
+    if (!routeLocked || !boardingStop) {
       return;
     }
 
-    const preferredBus = buses.find((bus) => bus.busId === DEMO_BUS_ID) ?? buses[0];
-    if (preferredBus) {
-      setSelectedBusId(preferredBus.busId);
-    }
-  }, [buses, selectedBusId]);
+    const result = selectBusTowardStop({
+      buses: effectiveBuses,
+      boardingStop,
+      routeCoordinates,
+    });
 
+    setSelectedBusId(result?.busId ?? null);
+    setBusApproaching(result ? result.approaching : null);
+  }, [buses, boardingStop, routeCoordinates, routeLocked]);
+
+  // Solo se puebla la lista de rutas disponibles (necesaria para los controles de navegación).
+  // NO se activa ninguna ruta automáticamente al arrancar: activar una ruta descarga su detalle y
+  // traza su polyline (trabajo pesado), y eso debe esperar a que el usuario lo solicite.
   useEffect(() => {
-    if (routesQuery.data && routesQuery.data.length > 0) {
-      const nextRoutes = routesQuery.data.filter((route) => Boolean(route?.id) && Boolean(route?.name));
-      setAvailableRoutes(nextRoutes);
-
-      if (nextRoutes.length === 0) {
-        setActiveRouteId(null);
-        setSingleRouteId(null);
-        return;
-      }
-
-      const preferredRouteId = singleRouteId ?? nextRoutes[0].id;
-      const preferredRouteExists = nextRoutes.some((route) => route.id === preferredRouteId);
-      const resolvedRouteId = preferredRouteExists ? preferredRouteId : nextRoutes[0].id;
-
-      setSingleRouteId(resolvedRouteId);
-      if (!activeRouteId || activeRouteId !== resolvedRouteId) {
-        setActiveRouteId(resolvedRouteId);
-      }
+    if (!routesQuery.data) {
+      return;
     }
-  }, [routesQuery.data, activeRouteId, singleRouteId]);
+
+    const nextRoutes = routesQuery.data.filter((route) => Boolean(route?.id) && Boolean(route?.name));
+    setAvailableRoutes(nextRoutes);
+
+    // Si la ruta activa/seleccionada ya no existe tras un refetch, se limpia la selección.
+    if (nextRoutes.length === 0) {
+      setActiveRouteId(null);
+      setSingleRouteId(null);
+    }
+  }, [routesQuery.data]);
 
   useEffect(() => {
     if (routeDetailQuery.data) {
@@ -169,6 +222,9 @@ export function useMapScreenState() {
   }, [activeRouteId, routeDetailQuery.data, routeDetailQuery.error, routeDetailQuery.isError]);
 
   useEffect(() => {
+    if (routeLocked) {
+      return;
+    }
     if (!passengerPoint || availableRoutes.length === 0) {
       return;
     }
@@ -184,7 +240,14 @@ export function useMapScreenState() {
       try {
         const candidates = await Promise.all(
           selectableRoutes.map(async (route) => {
-            const routeDetail = await getRouteDetail(route.id);
+            // Reutiliza el caché de React Query (['route-detail', id]) en lugar de repedir
+            // el detalle de cada ruta cada vez que cambia el punto de origen del pasajero.
+            const routeDetail = await queryClient.fetchQuery({
+              queryKey: ['route-detail', route.id],
+              queryFn: () => getRouteDetail(route.id),
+              staleTime: 60_000,
+              gcTime: 5 * 60_000,
+            });
             if (!routeDetail) {
               return null;
             }
@@ -222,7 +285,40 @@ export function useMapScreenState() {
     return () => {
       cancelled = true;
     };
-  }, [activeRouteId, availableRoutes, passengerPoint]);
+  }, [activeRouteId, availableRoutes, passengerPoint, routeLocked, queryClient]);
+
+  // Modo demo: configurar trazado y origen/destino de la ruta simulada Boquete ↔ David.
+  // Esto permite ver la polyline y las paradas en el mapa sin depender de Supabase.
+  useEffect(() => {
+    if (!ENABLE_TEST_FEATURES) {
+      return;
+    }
+    // Usar DEMO_PATH como trazado de la ruta
+    if (routeCoordinates.length === 0) {
+      setRouteCoordinates(DEMO_PATH as MapCoordinate[]);
+    }
+    // Origen: primera parada (Terminal de Boquete)
+    // Destino: última parada (Terminal de David)
+    if (!routeOrigin && DEMO_STOPS.length > 0) {
+      const first = DEMO_STOPS[0];
+      const last = DEMO_STOPS[DEMO_STOPS.length - 1];
+      setRouteOrigin({ latitude: first.lat, longitude: first.lng, address: first.name });
+      setRouteDestination({ latitude: last.lat, longitude: last.lng, address: last.name });
+      // Posicionar bus en la primera parada inicialmente
+      setSimulatedBusLocation({ latitude: first.lat, longitude: first.lng });
+    }
+    // Auto-activar la ruta demo
+    if (!activeRouteId) {
+      setActiveRouteId(DEMO_ROUTE_ID);
+    }
+  }, [activeRouteId, routeCoordinates.length, routeOrigin]);
+
+  const lockRoute = (routeId: string) => {
+    setRouteLocked(true);
+    setSingleRouteId(routeId);
+    setSelectedBusId(null);
+    setActiveRouteId(routeId);
+  };
 
   const applyFallbackRoute = () => {
     setRouteCoordinates([]);
@@ -235,8 +331,10 @@ export function useMapScreenState() {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('Permisos requeridos', 'Necesitamos acceso a tu ubicación', [
-          { text: 'OK', style: 'cancel' },
+        // Sin permiso de ubicación: se centra el mapa en la Terminal de David como fallback.
+        setRegion(DAVID_TERMINAL_COORDINATES);
+        Alert.alert(t('map.permissionRequiredTitle'), t('map.permissionRequiredMessage'), [
+          { text: t('common.confirm'), style: 'cancel' },
         ]);
         setIsLoading(false);
         return;
@@ -251,7 +349,9 @@ export function useMapScreenState() {
         longitudeDelta: 0.02,
       });
     } catch (error) {
+      // No se pudo obtener el GPS: fallback a la Terminal de David.
       console.error('Error al obtener ubicación:', error);
+      setRegion(DAVID_TERMINAL_COORDINATES);
     } finally {
       setIsLoading(false);
     }
@@ -288,14 +388,24 @@ export function useMapScreenState() {
   };
 
   const cycleRoute = (direction: 'previous' | 'next') => {
-    if (availableRoutes.length <= 1) {
+    if (availableRoutes.length === 0) {
       return;
     }
 
     const currentIndex = availableRoutes.findIndex((route) => route.id === activeRouteId);
-    const safeIndex = currentIndex >= 0 ? currentIndex : 0;
+    // Sin ruta activa (arranque): el primer avance activa la primera ruta; retroceder, la última.
+    if (currentIndex < 0) {
+      const startIndex = direction === 'next' ? 0 : availableRoutes.length - 1;
+      selectRoute(availableRoutes[startIndex].id);
+      return;
+    }
+
+    if (availableRoutes.length <= 1) {
+      return;
+    }
+
     const delta = direction === 'next' ? 1 : -1;
-    const nextIndex = (safeIndex + delta + availableRoutes.length) % availableRoutes.length;
+    const nextIndex = (currentIndex + delta + availableRoutes.length) % availableRoutes.length;
     selectRoute(availableRoutes[nextIndex].id);
   };
 
@@ -307,6 +417,39 @@ export function useMapScreenState() {
 
   const stopLocation: MapCoordinate | null = passengerPoint;
 
+  // Paradas públicas de la ruta activa: puntos fijos que sí se muestran en el mapa (dónde
+  // subir/bajar). Es información segura para pasajeros/turistas y no revela la posición del bus.
+  // En modo demo se usan las paradas de la ruta Boquete ↔ David.
+  const activeRouteStops = useMemo<MapStopMarker[]>(() => {
+    // Modo demo: usar paradas de la ruta simulada
+    if (ENABLE_TEST_FEATURES) {
+      return DEMO_STOPS.map((stop) => ({
+        id: stop.name.replace(/\s+/g, '-').toLowerCase(),
+        name: stop.name,
+        latitude: stop.lat,
+        longitude: stop.lng,
+        order: stop.order,
+      }));
+    }
+    const stops = routeDetailQuery.data?.stops ?? [];
+    return stops
+      .filter(
+        (stop) =>
+          Number.isFinite(stop.coordinates?.latitude) && Number.isFinite(stop.coordinates?.longitude)
+      )
+      .map((stop) => ({
+        id: stop.id,
+        name: stop.name,
+        latitude: stop.coordinates.latitude,
+        longitude: stop.coordinates.longitude,
+        order: stop.order,
+      }));
+  }, [routeDetailQuery.data]);
+
+  // Hay un plan de viaje (parada de abordaje) pero ningún bus activo en la ruta.
+  // `buses` ya viene filtrado por la ruta activa desde la suscripción.
+  const noBusesActive = Boolean(boardingStop) && buses.length === 0;
+
   return {
     region,
     setRegion,
@@ -317,11 +460,13 @@ export function useMapScreenState() {
     routeCoordinates,
     routeOrigin,
     routeDestination,
+    activeRouteStops,
     availableRoutes,
     activeRouteId,
     activeRouteName,
     selectRoute,
     cycleRoute,
+    lockRoute,
     loadingRoute,
     buses,
     selectedBusId,
@@ -331,5 +476,10 @@ export function useMapScreenState() {
     passengerPoint,
     setPassengerPoint,
     simulatedBusLocation,
+    activeSuggestion,
+    setActiveSuggestion,
+    boardingStop,
+    busApproaching,
+    noBusesActive,
   };
 }

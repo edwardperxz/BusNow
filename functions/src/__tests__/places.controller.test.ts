@@ -13,6 +13,14 @@ jest.mock("../modules/places/places.service", () => ({
 
 jest.mock("../utils/rateLimit", () => ({
   checkRateLimit: (...args: unknown[]) => mockCheckRateLimit(...args),
+  ENFORCE_APP_CHECK: false,
+  resolveRateLimitKey: (req: any) => {
+    if (req?.auth?.uid) return `uid_${req.auth.uid}`;
+    if (req?.app?.appId) return `app_${req.app.appId}`;
+    const deviceKey = typeof req?.data?.userKey === "string" ? req.data.userKey.trim() : "";
+    if (deviceKey) return `guest_${deviceKey}`;
+    return `ip_${req?.rawRequest?.ip || "unknown"}`;
+  },
 }));
 
 // Stub mínimo de firebase-functions para que onCall no falle en tests
@@ -79,18 +87,18 @@ describe("placesAutocomplete", () => {
     });
   });
 
-  it("aplica rate limit cuando hay uid", async () => {
+  it("aplica rate limit por uid cuando hay auth", async () => {
     mockPlacesAutocompleteService.mockResolvedValueOnce([]);
     await (placesAutocomplete as Function)(makeRequest({ query: "David" }, "user-123"));
 
-    expect(mockCheckRateLimit).toHaveBeenCalledWith("user-123", "placesAutocomplete", expect.any(Object));
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("uid_user-123", "placesAutocomplete", expect.any(Object));
   });
 
-  it("no aplica rate limit cuando no hay uid", async () => {
+  it("aplica rate limit a invitados (sin uid) por IP/dispositivo", async () => {
     mockPlacesAutocompleteService.mockResolvedValueOnce([]);
     await (placesAutocomplete as Function)(makeRequest({ query: "David" }));
 
-    expect(mockCheckRateLimit).not.toHaveBeenCalled();
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("ip_unknown", "placesAutocomplete", expect.any(Object));
   });
 
   it("relanza HttpsError del service sin envolver", async () => {
@@ -154,7 +162,7 @@ describe("placeDetails", () => {
     mockPlaceDetailsService.mockResolvedValueOnce({});
     await (placeDetails as Function)(makeRequest({ placeId: "coord:8.4,-82.4" }, "user-456"));
 
-    expect(mockCheckRateLimit).toHaveBeenCalledWith("user-456", "placeDetails", expect.any(Object));
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("uid_user-456", "placeDetails", expect.any(Object));
   });
 
   it("relanza HttpsError del service sin envolver", async () => {
@@ -214,7 +222,7 @@ describe("reversePlaceLookup", () => {
     mockReversePlaceLookupService.mockResolvedValueOnce({});
     await (reversePlaceLookup as Function)(makeRequest({ latitude: 8.4, longitude: -82.4 }, "user-789"));
 
-    expect(mockCheckRateLimit).toHaveBeenCalledWith("user-789", "reversePlaceLookup", expect.any(Object));
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("uid_user-789", "reversePlaceLookup", expect.any(Object));
   });
 
   it("relanza HttpsError del service sin envolver", async () => {

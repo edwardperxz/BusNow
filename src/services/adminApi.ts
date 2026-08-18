@@ -144,12 +144,16 @@ export function callableErrorMessage(error: unknown, fallback: string): string {
   if (!error || typeof error !== 'object') return fallback;
   const code = String((error as Record<string, unknown>).code ?? '');
   const message = String((error as Record<string, unknown>).message ?? '');
-  if (code === 'functions/permission-denied') return 'No tienes permisos de administrador para realizar esta acción.';
-  if (code === 'functions/unauthenticated') return 'Debes iniciar sesión para continuar.';
-  if (code === 'functions/unavailable') return message || 'Servicio no disponible. Intenta más tarde.';
-  if (code === 'functions/invalid-argument') return message || 'Datos inválidos. Revisa los campos del formulario.';
-  if (code === 'functions/not-found') return message || 'El elemento no fue encontrado.';
-  return message || fallback;
+  if (code === 'functions/permission-denied') return 'No tienes permisos para realizar esta acción.';
+  if (code === 'functions/unauthenticated') return 'Tu sesión expiró. Inicia sesión de nuevo.';
+  if (code === 'functions/unavailable') return message || 'El servicio no está disponible. Inténtalo más tarde.';
+  if (code === 'functions/invalid-argument') return message || 'Los datos no son válidos. Revisa los campos.';
+  if (code === 'functions/not-found') return message || 'No se encontró el elemento solicitado.';
+  // Si el mensaje ya es legible (no técnico), usarlo
+  if (message && !message.includes('Firebase') && !message.includes('auth/') && !message.includes('functions/')) {
+    return message;
+  }
+  return fallback;
 }
 
 export async function listUsers(): Promise<AdminUserRecord[]> {

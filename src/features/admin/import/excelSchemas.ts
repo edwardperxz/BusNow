@@ -49,7 +49,7 @@ export const ADMIN_IMPORT_SCHEMAS: Record<AdminImportSection, ImportColumnDefini
     { key: 'role', label: 'Rol', required: true, example: 'driver', description: 'passenger | driver | admin' },
     { key: 'cityId', label: 'Ciudad', required: true, example: 'panama-city', description: 'Debe existir en coleccion cities' },
     { key: 'isActive', label: 'Activo', required: false, example: 'true', description: 'true | false' },
-    { key: 'password', label: 'Contrasena temporal', required: false, example: 'BusNowTemp2026!', description: 'Minimo 8 caracteres para nuevos usuarios' },
+    { key: 'password', label: 'Contrasena temporal', required: false, example: '<contraseña-temporal>', description: 'Minimo 8 caracteres para nuevos usuarios' },
   ],
   buses: [
     { key: 'busId', label: 'ID de bus', required: true, example: 'bus-rn01-01', description: 'Identificador unico de la unidad' },

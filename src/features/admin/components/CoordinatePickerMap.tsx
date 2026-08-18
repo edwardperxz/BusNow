@@ -1,9 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { Modal, View, Text, TouchableOpacity } from 'react-native';
+import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 
 import OpenFreeMapView from '../../map/components/OpenFreeMapView';
 import { CommonStyles, getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
+import {
+  CARD_BORDER_RADIUS,
+  PANEL_BORDER_RADIUS,
+  FLOAT_SHADOW,
+  LOCK_OVERLAY_OPACITY,
+  Z_LAYERS,
+  OVERLAY_BORDER,
+} from '../../../theme/mapOverlayStyles';
 
 type Coordinate = { latitude: number; longitude: number };
 
@@ -39,12 +47,12 @@ export default function CoordinatePickerMap({
 
   return (
     <Modal visible={visible} animationType="slide" transparent>
-      <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' }}>
+      <View style={{ flex: 1, backgroundColor: LOCK_OVERLAY_OPACITY, justifyContent: 'flex-end' }}>
         <View
           style={{
             backgroundColor: colors.white,
-            borderTopLeftRadius: 18,
-            borderTopRightRadius: 18,
+            borderTopLeftRadius: CARD_BORDER_RADIUS,
+            borderTopRightRadius: CARD_BORDER_RADIUS,
             height: '82%',
             overflow: 'hidden',
           }}
@@ -69,13 +77,10 @@ export default function CoordinatePickerMap({
               location={null}
               routeCoordinates={[]}
               etaCoordinates={[]}
-              buses={[]}
-              selectedBusId={null}
               selectedPlace={null}
               routeOrigin={selectedAsPoint}
               routeDestination={null}
               passengerPoint={null}
-              onSelectBus={() => undefined}
               onMapClick={setSelected}
             />
           </View>
@@ -91,27 +96,22 @@ export default function CoordinatePickerMap({
           >
             <TouchableOpacity
               onPress={onClose}
-              style={{
-                flex: 1,
-                borderWidth: 1,
-                borderColor: colors.gray300,
-                borderRadius: 10,
-                paddingVertical: 12,
-                alignItems: 'center',
-              }}
+              style={[
+                styles.actionButton,
+                { borderColor: colors.gray300 },
+              ]}
             >
               <Text style={{ color: colors.gray700, fontWeight: '600' }}>Cancelar</Text>
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => selected && onSelect(selected)}
               disabled={!selected}
-              style={{
-                flex: 1,
-                backgroundColor: selected ? colors.primary : colors.gray300,
-                borderRadius: 10,
-                paddingVertical: 12,
-                alignItems: 'center',
-              }}
+              style={[
+                styles.actionButton,
+                {
+                  backgroundColor: selected ? colors.primary : colors.gray300,
+                },
+              ]}
             >
               <Text style={{ color: colors.white, fontWeight: '700' }}>Usar punto</Text>
             </TouchableOpacity>
@@ -121,3 +121,13 @@ export default function CoordinatePickerMap({
     </Modal>
   );
 }
+
+const styles = StyleSheet.create({
+  actionButton: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: PANEL_BORDER_RADIUS,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+});

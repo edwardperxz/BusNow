@@ -1,7 +1,17 @@
 import { onSnapshot, collection, query } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
-import { db, fn } from './firebaseApp';
-import { DEMO_MODE, DEMO_BUS_ID, DEMO_PATH, DEMO_UPDATE_INTERVAL_MS, DEMO_SPEED_KMH, DEMO_ROUTE_ID } from '../demo/demoConfig';
+import { auth, db, fn } from './firebaseApp';
+import { callCallableWithPolicy } from './callableClient';
+import {
+  ensureDriverAuthReady,
+  isUnauthenticatedError,
+  DRIVER_UNAUTHENTICATED_CODE,
+  type DriverAuthLike,
+} from './driverAuthReady';
+import { DEMO_MODE, DEMO_BUS_ID, DEMO_PATH, DEMO_HEADINGS, DEMO_UPDATE_INTERVAL_MS, DEMO_SPEED_KMH, DEMO_ROUTE_ID, DEMO_CYCLE_LABEL } from '../demo/demoConfig';
+
+// Se re-exportan para no romper los imports existentes desde este módulo.
+export { isUnauthenticatedError, DRIVER_UNAUTHENTICATED_CODE };
 
 export interface BusLocation {
   busId: string;
@@ -25,12 +35,43 @@ interface ActiveBusesOptions {
 class FirebaseBusTrackingService {
   private unsubscribes: Array<() => void> = [];
   private updateDriverLocationFn = httpsCallable(fn, 'updateDriverLocation');
+  // Posición actual del bus demo (actualizada por startLocalSimulation).
+  private demoBusLocation: { latitude: number; longitude: number } | null = null;
+  // Callbacks que escuchan cambios en la posición del bus demo.
+  private demoBusListeners: Array<(loc: { latitude: number; longitude: number } | null) => void> = [];
+
+  /** Devuelve la posición actual del bus demo o null si no está en modo demo. */
+  getDemoBusLocation(): { latitude: number; longitude: number } | null {
+    return this.demoBusLocation;
+  }
+
+  /** Suscribirse a cambios de posición del bus demo. Solo útil en DEMO_MODE. */
+  onDemoBusLocationChange(
+    callback: (loc: { latitude: number; longitude: number } | null) => void
+  ): () => void {
+    this.demoBusListeners.push(callback);
+    // Emitir posición actual inmediatamente
+    callback(this.demoBusLocation);
+    return () => {
+      this.demoBusListeners = this.demoBusListeners.filter(cb => cb !== callback);
+    };
+  }
 
   private startLocalSimulation(callback: (buses: BusLocation[]) => void) {
     let idx = 0;
 
     const emit = () => {
-      const point = DEMO_PATH[idx % DEMO_PATH.length];
+      const totalPoints = DEMO_PATH.length;
+      const point = DEMO_PATH[idx % totalPoints];
+      const heading = DEMO_HEADINGS[idx % totalPoints] ?? 0;
+
+      // Guardar posición para hooks de ETA
+      this.demoBusLocation = { latitude: point.latitude, longitude: point.longitude };
+      // Notificar a listeners de posición demo
+      for (const listener of this.demoBusListeners) {
+        listener(this.demoBusLocation);
+      }
+
       callback([
         {
           busId: DEMO_BUS_ID,
@@ -38,11 +79,11 @@ class FirebaseBusTrackingService {
           driverUid: 'demo-driver',
           latitude: point.latitude,
           longitude: point.longitude,
-          heading: 90,
+          heading,
           speed: DEMO_SPEED_KMH,
           status: 'active',
           isActive: true,
-          busLabel: DEMO_BUS_ID,
+          busLabel: DEMO_CYCLE_LABEL,
           updatedAt: Date.now(),
         },
       ]);
@@ -64,7 +105,12 @@ class FirebaseBusTrackingService {
     longitude: number,
     heading?: number,
     speed?: number,
-    status: 'active' | 'inactive' | 'paused' = 'active'
+    status: 'active' | 'inactive' | 'paused' = 'active',
+    /**
+     * Radio de incertidumbre del fix (m). El backend descarta los fixes imprecisos: sobre el
+     * trazado de la ruta, un error grande desplaza el ETA o hace creer que el bus ya pasó.
+     */
+    accuracy?: number
   ) {
     if (DEMO_MODE) {
       // Demo usa simulación local en memoria vía onActiveBuses/startLocalSimulation.
@@ -72,9 +118,19 @@ class FirebaseBusTrackingService {
       return;
     }
 
+    // La Cloud Function exige `request.auth`. Se garantiza que hay sesión lista (tolerando el
+    // parpadeo transitorio de la persistencia RN) y se pre-calienta el token antes de invocar.
+    await ensureDriverAuthReady(auth as unknown as DriverAuthLike);
+
     // Producción: actualización de posición vía Cloud Function (Admin SDK).
-    // firestore.rules bloquea writes directos desde el cliente.
-    await this.updateDriverLocationFn({ busId, routeId, latitude, longitude, heading, speed, status, busLabel: busId });
+    // firestore.rules bloquea writes directos desde el cliente. Se enruta por la política de
+    // reintentos, que además refresca el token de auth ante `functions/unauthenticated`
+    // (token expirado durante un servicio largo) y reintenta.
+    await callCallableWithPolicy(
+      (data) => this.updateDriverLocationFn(data),
+      { busId, routeId, latitude, longitude, heading, speed, status, busLabel: busId, accuracy },
+      'No se pudo actualizar la ubicación del conductor'
+    );
   }
 
   onActiveBuses(

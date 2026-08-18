@@ -1,6 +1,7 @@
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { logger } from "firebase-functions";
+import { checkRateLimit } from "../../utils/rateLimit";
 
 interface UpdateDriverLocationPayload {
   busId: string;
@@ -11,13 +12,32 @@ interface UpdateDriverLocationPayload {
   speed?: number;
   status?: "active" | "inactive" | "paused";
   busLabel?: string;
+  /** Radio de incertidumbre del fix GPS, en metros (`coords.accuracy` de expo-location). */
+  accuracy?: number;
 }
 
-export const updateDriverLocation = onCall(async (request) => {
+/**
+ * Precisión mínima aceptable de un fix. Un fix con más incertidumbre desplaza el bus decenas de
+ * metros sobre el trazado y hace saltar el ETA (o incluso lo declara rebasado). Se descarta en vez
+ * de guardarlo: es mejor una posición unos segundos vieja que una posición equivocada.
+ */
+const MAX_ACCEPTABLE_ACCURACY_METERS = 100;
+
+// `invoker: "public"` concede a `allUsers` el rol run.invoker en Cloud Run (gen2). Sin él, Cloud
+// Run intenta validar el ID token de Firebase como token IAM, falla y devuelve 401 → el SDK lo
+// reporta como `functions/unauthenticated` AUNQUE la sesión sea válida (causa raíz del auto-apagado
+// del conductor). La autenticación real sigue exigiéndose abajo con `request.auth?.uid`.
+export const updateDriverLocation = onCall({ invoker: "public" }, async (request) => {
   try {
     if (!request.auth?.uid) {
       throw new HttpsError("unauthenticated", "Debes iniciar sesión para actualizar ubicación");
     }
+
+    // Rate limiting: 10 actualizaciones por minuto por driver
+    await checkRateLimit(request.auth.uid, "updateDriverLocation", {
+      maxRequests: 10,
+      windowSeconds: 60,
+    });
 
     const payload = request.data as Partial<UpdateDriverLocationPayload> | null;
     const busId = String(payload?.busId || "").trim();
@@ -41,6 +61,12 @@ export const updateDriverLocation = onCall(async (request) => {
       throw new HttpsError("invalid-argument", "longitude inválida");
     }
 
+    const accuracy = Number(payload?.accuracy);
+    if (Number.isFinite(accuracy) && accuracy > MAX_ACCEPTABLE_ACCURACY_METERS) {
+      // `ok: true` a propósito: no es un error del cliente y el rastreo debe seguir enviando.
+      return { ok: true, busId, routeId, skipped: true, reason: "low-accuracy" };
+    }
+
     const db = getFirestore();
     await db.collection("buses").doc(busId).set(
       {
@@ -51,6 +77,7 @@ export const updateDriverLocation = onCall(async (request) => {
         longitude,
         heading: payload?.heading ?? null,
         speed: payload?.speed ?? null,
+        accuracy: Number.isFinite(accuracy) ? accuracy : null,
         status: payload?.status ?? "active",
         isActive: (payload?.status ?? "active") === "active",
         busLabel: payload?.busLabel ?? busId,

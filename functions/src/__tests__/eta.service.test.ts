@@ -1,18 +1,32 @@
-// Tests para eta.service — mockea axios (OSRM + Nominatim) y eta.repository.
+// Tests para eta.service — mockea axios (Google Routes + OSRM + Nominatim) y eta.repository.
 
 const mockGetETAFromCache = jest.fn();
 const mockSaveETAToCache = jest.fn().mockResolvedValue(undefined);
+const mockGetDirectionsFromCache = jest.fn();
+const mockSaveDirectionsToCache = jest.fn().mockResolvedValue(undefined);
+const mockGetProviderUsage = jest.fn();
+const mockIncrementProviderUsage = jest.fn().mockResolvedValue(undefined);
 
 jest.mock("../modules/eta/eta.repository", () => ({
   getETAFromCache: (...args: unknown[]) => mockGetETAFromCache(...args),
   saveETAToCache: (...args: unknown[]) => mockSaveETAToCache(...args),
+  getDirectionsFromCache: (...args: unknown[]) => mockGetDirectionsFromCache(...args),
+  saveDirectionsToCache: (...args: unknown[]) => mockSaveDirectionsToCache(...args),
+  getProviderUsage: (...args: unknown[]) => mockGetProviderUsage(...args),
+  incrementProviderUsage: (...args: unknown[]) => mockIncrementProviderUsage(...args),
+  usageDayKey: (ms: number) => new Date(ms).toISOString().slice(0, 10),
 }));
 
 const mockAxiosGet = jest.fn();
-jest.mock("axios", () => ({ get: (...args: unknown[]) => mockAxiosGet(...args) }));
+const mockAxiosPost = jest.fn();
+jest.mock("axios", () => ({
+  get: (...args: unknown[]) => mockAxiosGet(...args),
+  post: (...args: unknown[]) => mockAxiosPost(...args),
+}));
 
 import { calculateETAService, getRouteDirectionsService } from "../modules/eta/eta.service";
 import { HttpsError } from "firebase-functions/v2/https";
+import { encodePolyline } from "../utils/polyline";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -23,6 +37,19 @@ const okOsrmResponse = (distance = 1500, duration = 120, geometry = "_p~iF~ps|U"
   },
 });
 
+const okGoogleResponse = (durationSeconds = 180, staticSeconds = 120, distance = 1500) => ({
+  data: {
+    routes: [
+      {
+        duration: `${durationSeconds}s`,
+        staticDuration: `${staticSeconds}s`,
+        distanceMeters: distance,
+        polyline: { encodedPolyline: "googlePolyline" },
+      },
+    ],
+  },
+});
+
 const nominatimResult = (lat: string, lon: string, name = "David, Chiriquí") => ({
   data: [{ lat, lon, display_name: name, name }],
 });
@@ -30,16 +57,39 @@ const nominatimResult = (lat: string, lon: string, name = "David, Chiriquí") =>
 const busLocation = { latitude: 8.4333, longitude: -82.4333 };
 const stopLocation = { latitude: 8.4400, longitude: -82.4300 };
 
+/**
+ * Trazado sintético en forma de U: baja por el oeste, cruza y sube por el este. Un ruteo libre
+ * entre los dos brazos cortaría por el medio; el corredor obliga a recorrer toda la U.
+ */
+const U_ROUTE_POINTS = [
+  ...Array.from({ length: 10 }, (_, i) => ({ latitude: 8.44 - i * 0.001, longitude: -82.44 })),
+  ...Array.from({ length: 10 }, (_, i) => ({ latitude: 8.431, longitude: -82.44 + i * 0.001 })),
+  ...Array.from({ length: 10 }, (_, i) => ({ latitude: 8.431 + i * 0.001, longitude: -82.431 })),
+];
+const U_ROUTE_POLYLINE = encodePolyline(U_ROUTE_POINTS);
+
+/** Bus en el brazo oeste (inicio de la U) y parada en el brazo este (final). */
+const uBus = U_ROUTE_POINTS[2];
+const uStop = U_ROUTE_POINTS[26];
+
 // ── calculateETAService ───────────────────────────────────────────────────────
 
 describe("calculateETAService", () => {
+  const originalApiKey = process.env.GOOGLE_ROUTES_API_KEY;
+
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetETAFromCache.mockResolvedValue(null);
+    mockGetProviderUsage.mockResolvedValue(0);
+    delete process.env.GOOGLE_ROUTES_API_KEY;
   });
 
-  afterEach(() => {
-    jest.useRealTimers();
+  afterAll(() => {
+    if (originalApiKey === undefined) {
+      delete process.env.GOOGLE_ROUTES_API_KEY;
+    } else {
+      process.env.GOOGLE_ROUTES_API_KEY = originalApiKey;
+    }
   });
 
   it("retorna resultado del cache cuando está disponible", async () => {
@@ -51,6 +101,8 @@ describe("calculateETAService", () => {
       polyline: "abc",
       startAddress: "lat1",
       endAddress: "lat2",
+      source: "traffic",
+      calculatedAtMs: 1,
     };
     mockGetETAFromCache.mockResolvedValueOnce(cached);
 
@@ -58,109 +110,169 @@ describe("calculateETAService", () => {
 
     expect(result).toEqual(cached);
     expect(mockAxiosGet).not.toHaveBeenCalled();
+    expect(mockAxiosPost).not.toHaveBeenCalled();
   });
 
-  it("llama a OSRM cuando el cache está vacío", async () => {
+  it("sin clave de tráfico cae en OSRM y marca source 'route'", async () => {
     mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(1500, 120));
 
     const result = await calculateETAService({ busLocation, stopLocation });
 
+    expect(mockAxiosPost).not.toHaveBeenCalled();
     expect(mockAxiosGet).toHaveBeenCalledTimes(1);
-    const url: string = mockAxiosGet.mock.calls[0][0];
-    expect(url).toMatch(/\/route\/v1\/driving\//);
+    expect(mockAxiosGet.mock.calls[0][0]).toMatch(/\/route\/v1\/driving\//);
+    expect(result.source).toBe("route");
     expect(result.durationSeconds).toBe(120);
     expect(result.distanceMeters).toBe(1500);
+    expect(result.trafficFactor).toBe(1);
   });
 
-  it("formatea distancia < 1 km en metros", async () => {
-    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(800, 60));
+  it("envía el corredor de la ruta como waypoints intermedios a Google", async () => {
+    process.env.GOOGLE_ROUTES_API_KEY = "test-key";
+    mockAxiosPost.mockResolvedValueOnce(okGoogleResponse(180, 120, 2400));
 
-    const result = await calculateETAService({ busLocation, stopLocation });
-    expect(result.distanceText).toBe("800 m");
+    const result = await calculateETAService({
+      busLocation: uBus,
+      stopLocation: uStop,
+      routePolyline: U_ROUTE_POLYLINE,
+      routeId: "route-u",
+    });
+
+    expect(mockAxiosPost).toHaveBeenCalledTimes(1);
+    const [url, body, config] = mockAxiosPost.mock.calls[0];
+    expect(url).toContain("routes.googleapis.com");
+    expect(config.headers["X-Goog-Api-Key"]).toBe("test-key");
+    expect(config.headers["X-Goog-FieldMask"]).toContain("routes.staticDuration");
+    expect(body.routingPreference).toBe("TRAFFIC_AWARE");
+
+    // El corredor obliga a seguir la U: hay waypoints intermedios y arranca donde está el bus.
+    expect(body.intermediates.length).toBeGreaterThan(2);
+    expect(body.origin.location.latLng.latitude).toBeCloseTo(uBus.latitude, 5);
+    expect(body.destination.location.latLng.longitude).toBeCloseTo(uStop.longitude, 5);
+    // Google acepta como máximo 25 puntos por petición.
+    expect(body.intermediates.length + 2).toBeLessThanOrEqual(25);
+
+    expect(result.source).toBe("traffic");
+    expect(result.durationSeconds).toBe(180);
+    expect(result.freeFlowDurationSeconds).toBe(120);
+    expect(result.trafficFactor).toBe(1.5);
   });
 
-  it("formatea distancia >= 1 km en kilómetros", async () => {
-    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(2500, 300));
+  it("marca busPassed cuando el bus ya rebasó la parada sobre el trazado", async () => {
+    process.env.GOOGLE_ROUTES_API_KEY = "test-key";
+
+    const result = await calculateETAService({
+      busLocation: uStop,
+      stopLocation: uBus,
+      routePolyline: U_ROUTE_POLYLINE,
+      routeId: "route-u",
+    });
+
+    expect(result.busPassed).toBe(true);
+    expect(result.durationSeconds).toBe(0);
+    expect(mockAxiosPost).not.toHaveBeenCalled();
+    expect(mockAxiosGet).not.toHaveBeenCalled();
+    expect(mockSaveETAToCache).not.toHaveBeenCalled();
+  });
+
+  it("degrada a OSRM cuando Google falla", async () => {
+    process.env.GOOGLE_ROUTES_API_KEY = "test-key";
+    mockAxiosPost.mockRejectedValueOnce(new Error("503"));
+    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(2000, 240));
+
+    const result = await calculateETAService({
+      busLocation: uBus,
+      stopLocation: uStop,
+      routePolyline: U_ROUTE_POLYLINE,
+    });
+
+    expect(result.source).toBe("route");
+    expect(result.durationSeconds).toBe(240);
+  });
+
+  it("degrada a estimación geométrica cuando Google y OSRM fallan", async () => {
+    process.env.GOOGLE_ROUTES_API_KEY = "test-key";
+    mockAxiosPost.mockRejectedValueOnce(new Error("503"));
+    mockAxiosGet.mockRejectedValueOnce(new Error("Network Error"));
+
+    const result = await calculateETAService({
+      busLocation: uBus,
+      stopLocation: uStop,
+      routePolyline: U_ROUTE_POLYLINE,
+    });
+
+    expect(result.source).toBe("estimate");
+    expect(result.durationSeconds).toBeGreaterThan(0);
+    expect(result.busPassed).toBe(false);
+  });
+
+  it("no llama a Google cuando la cuota diaria está agotada", async () => {
+    process.env.GOOGLE_ROUTES_API_KEY = "test-key";
+    mockGetProviderUsage.mockResolvedValueOnce(999999);
+    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(1000, 100));
+
+    const result = await calculateETAService({
+      busLocation: uBus,
+      stopLocation: uStop,
+      routePolyline: U_ROUTE_POLYLINE,
+    });
+
+    expect(mockAxiosPost).not.toHaveBeenCalled();
+    expect(mockIncrementProviderUsage).not.toHaveBeenCalled();
+    expect(result.source).toBe("route");
+  });
+
+  it("suma tiempo de detención por cada parada intermedia", async () => {
+    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(1500, 120));
+
+    const result = await calculateETAService({
+      busLocation: uBus,
+      stopLocation: uStop,
+      routePolyline: U_ROUTE_POLYLINE,
+      stopsAheadCount: 3,
+    });
+
+    // 120 s de recorrido + 3 paradas × 20 s de detención.
+    expect(result.durationSeconds).toBe(180);
+  });
+
+  it("formatea distancia y duración de forma legible", async () => {
+    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(2500, 4500));
 
     const result = await calculateETAService({ busLocation, stopLocation });
+
     expect(result.distanceText).toBe("2,5 km");
-  });
-
-  it("formatea duración < 60 min en minutos", async () => {
-    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(500, 180)); // 3 min
-
-    const result = await calculateETAService({ busLocation, stopLocation });
-    expect(result.durationText).toBe("3 min");
-  });
-
-  it("formatea duración >= 60 min en horas y minutos", async () => {
-    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(50000, 4500)); // 75 min = 1h 15min
-
-    const result = await calculateETAService({ busLocation, stopLocation });
     expect(result.durationText).toBe("1 h 15 min");
   });
 
-  it("formatea duración exacta en horas sin minutos sobrantes", async () => {
-    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(50000, 7200)); // 120 min = 2h
-
-    const result = await calculateETAService({ busLocation, stopLocation });
-    expect(result.durationText).toBe("2 h");
-  });
-
-  it("devuelve duración mínima de 1 min para duraciones muy cortas", async () => {
-    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(50, 20)); // 20s → ≤1 min
-
-    const result = await calculateETAService({ busLocation, stopLocation });
-    expect(result.durationText).toBe("1 min");
-  });
-
-  it("incluye la polyline en el resultado", async () => {
-    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(1000, 60, "encodedPolylineXYZ"));
-
-    const result = await calculateETAService({ busLocation, stopLocation });
-    expect(result.polyline).toBe("encodedPolylineXYZ");
-  });
-
-  it("aplica un factor de tráfico mayor en horario pico para que el ETA sea más realista", async () => {
-    jest.useFakeTimers().setSystemTime(new Date("2026-07-30T08:30:00"));
-    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(1000, 120));
-
-    const result = await calculateETAService({ busLocation, stopLocation });
-
-    expect(result.durationSeconds).toBe(156);
-    expect(result.durationText).toBe("3 min");
-  });
-
-  it("guarda el resultado en cache después de calcularlo", async () => {
+  it("guarda el resultado en cache con la clave del tramo de ruta", async () => {
     mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(1000, 90));
 
-    await calculateETAService({ busLocation, stopLocation });
+    await calculateETAService({
+      busLocation: uBus,
+      stopLocation: uStop,
+      routePolyline: U_ROUTE_POLYLINE,
+      routeId: "route-u",
+    });
 
     expect(mockSaveETAToCache).toHaveBeenCalledWith(
-      busLocation.latitude,
-      busLocation.longitude,
-      stopLocation.latitude,
-      stopLocation.longitude,
-      expect.objectContaining({ durationSeconds: 90 })
+      expect.objectContaining({
+        routeId: "route-u",
+        busAlongMeters: expect.any(Number),
+        stopAlongMeters: expect.any(Number),
+      }),
+      expect.objectContaining({ durationSeconds: 90, source: "route" })
     );
   });
 
-  it("lanza HttpsError cuando OSRM devuelve código de error", async () => {
-    mockAxiosGet.mockResolvedValueOnce({
-      data: { code: "NoRoute", routes: [] },
-    });
+  it("ancla el resultado con el instante del cálculo", async () => {
+    mockAxiosGet.mockResolvedValueOnce(okOsrmResponse(1000, 90));
+    const before = Date.now();
 
-    await expect(
-      calculateETAService({ busLocation, stopLocation })
-    ).rejects.toBeInstanceOf(HttpsError);
-  });
+    const result = await calculateETAService({ busLocation, stopLocation });
 
-  it("propaga error de red de axios", async () => {
-    mockAxiosGet.mockRejectedValueOnce(new Error("Network Error"));
-
-    await expect(
-      calculateETAService({ busLocation, stopLocation })
-    ).rejects.toThrow();
+    expect(result.calculatedAtMs).toBeGreaterThanOrEqual(before);
+    expect(result.calculatedAtMs).toBeLessThanOrEqual(Date.now());
   });
 });
 

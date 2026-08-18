@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { 
+import {
   User,
   onAuthStateChanged,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
   signOut as firebaseSignOut
 } from 'firebase/auth';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
@@ -31,6 +32,7 @@ interface AuthContextType {
   isAnonymous: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, role: PublicUserRole, name?: string, busNumber?: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   continueAsGuest: () => void;
   updateProfile: (name: string) => Promise<void>;
@@ -38,6 +40,15 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+/** Reenvía un error conservando el `code` de Firebase para poder traducirlo en la UI. */
+function rethrowWithCode(error: any, fallbackMessage: string): never {
+  const err = new Error(error?.message || fallbackMessage);
+  if (error?.code) {
+    (err as any).code = error.code;
+  }
+  throw err;
+}
 
 function normalizeUserRole(role: unknown): UserRole {
   if (role === 'user') {
@@ -50,6 +61,19 @@ function normalizeUserRole(role: unknown): UserRole {
 
   return null;
 }
+
+/** Crea un perfil de invitado en memoria (sin persistir). */
+function createGuestProfile(): UserProfile {
+  return {
+    uid: `guest_${Date.now()}`,
+    role: null,
+    isAnonymous: true,
+  };
+}
+
+/** Máximo de veces que un usuario puede editar su perfil (1 cada 14 días). */
+const PROFILE_UPDATE_COOLDOWN_MS = 14 * 24 * 60 * 60 * 1000;
+const LAST_PROFILE_UPDATE_KEY = '@auth_lastProfileUpdate';
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -90,6 +114,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      // Sin sesión Firebase: restaurar el invitado guardado o crear uno nuevo.
+      // Así, al terminar la carga, SIEMPRE hay un perfil coherente (registrado o
+      // invitado) y nunca un estado intermedio "sin usuario" que otra capa tenga
+      // que corregir de forma asíncrona (fuente de parpadeos en el arranque).
       try {
         const anonymousData = await AsyncStorage.getItem('@anonymous_user');
         if (anonymousData) {
@@ -97,16 +125,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(anonProfile);
           setIsAnonymous(true);
         } else {
-          setProfile(null);
-          setIsAnonymous(false);
+          const guestProfile = createGuestProfile();
+          await AsyncStorage.setItem('@anonymous_user', JSON.stringify(guestProfile));
+          setProfile(guestProfile);
+          setIsAnonymous(true);
         }
       } catch (error) {
-        console.error('Error verificando usuario anónimo:', error);
-        setProfile(null);
-        setIsAnonymous(false);
+        console.error('Error inicializando usuario invitado:', error);
+        // Último recurso: invitado solo en memoria, para no dejar la app sin usuario.
+        setProfile(createGuestProfile());
+        setIsAnonymous(true);
+      } finally {
+        setLoading(false);
       }
-
-      setLoading(false);
     });
 
     return () => unsubscribe();
@@ -130,7 +161,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Tu cuenta no tiene un rol válido configurado');
       }
     } catch (error: any) {
-      throw new Error(error.message || 'Error al iniciar sesión');
+      rethrowWithCode(error, 'Error al iniciar sesión');
     }
   };
 
@@ -158,7 +189,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await setDoc(doc(db, 'users', uid), userProfile);
     } catch (error: any) {
-      throw new Error(error.message || 'Error al registrarse');
+      rethrowWithCode(error, 'Error al registrarse');
+    }
+  };
+
+  const resetPassword = async (email: string) => {
+    try {
+      await sendPasswordResetEmail(auth, email);
+    } catch (error: any) {
+      rethrowWithCode(error, 'No se pudo enviar el correo de recuperación');
     }
   };
 
@@ -176,28 +215,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const checkProfileUpdateCooldown = async () => {
+    const raw = await AsyncStorage.getItem(LAST_PROFILE_UPDATE_KEY);
+    if (raw) {
+      const lastUpdate = parseInt(raw, 10);
+      const elapsed = Date.now() - lastUpdate;
+      if (elapsed < PROFILE_UPDATE_COOLDOWN_MS) {
+        const remaining = Math.ceil((PROFILE_UPDATE_COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000));
+        throw new Error(`Podrás volver a editar tu perfil en ${remaining} día${remaining !== 1 ? 's' : ''}.`);
+      }
+    }
+  };
+
+  const recordProfileUpdate = async () => {
+    await AsyncStorage.setItem(LAST_PROFILE_UPDATE_KEY, Date.now().toString());
+  };
+
   const updateProfile = async (name: string) => {
     if (!user?.uid) throw new Error('No hay sesión activa');
     const trimmed = name.trim();
     if (!trimmed) throw new Error('El nombre no puede estar vacío');
+    await checkProfileUpdateCooldown();
     await setDoc(doc(db, 'users', user.uid), { name: trimmed }, { merge: true });
+    await recordProfileUpdate();
     setProfile((prev) => (prev ? { ...prev, name: trimmed } : prev));
   };
 
   const updateUserProfile = async (updates: Partial<UserProfile>) => {
     if (!user?.uid) throw new Error('No hay sesión activa');
+    await checkProfileUpdateCooldown();
     await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
+    await recordProfileUpdate();
     setProfile((prev) => (prev ? { ...prev, ...updates } : prev));
   };
 
   const continueAsGuest = async () => {
     try {
-      const guestProfile: UserProfile = {
-        uid: `guest_${Date.now()}`,
-        role: null,
-        isAnonymous: true
-      };
-      
+      const guestProfile = createGuestProfile();
       await AsyncStorage.setItem('@anonymous_user', JSON.stringify(guestProfile));
       setProfile(guestProfile);
       setIsAnonymous(true);
@@ -214,8 +268,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profile, 
       loading, 
       isAnonymous,
-      signIn, 
-      signUp, 
+      signIn,
+      signUp,
+      resetPassword,
       signOut,
       continueAsGuest,
       updateProfile,

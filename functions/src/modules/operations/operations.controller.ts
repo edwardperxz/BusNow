@@ -3,6 +3,7 @@ import { getAuth } from "firebase-admin/auth";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
+import { checkRateLimit } from "../../utils/rateLimit";
 
 type TicketStatus = "open" | "in_progress" | "resolved" | "closed";
 type TicketPriority = "low" | "medium" | "high" | "urgent";
@@ -240,7 +241,10 @@ export const createUserAdmin = onCall(async (request) => {
     const email = asString(request.data?.email, "email").toLowerCase();
     const name = asString(request.data?.name, "name");
     const role = asString(request.data?.role, "role");
-    const password = asOptionalString(request.data?.password) || "BusNowTemp2026!";
+    const password = asOptionalString(request.data?.password);
+    if (!password) {
+      throw new HttpsError("invalid-argument", "Se requiere una contraseña");
+    }
     const cityId = asOptionalString(request.data?.cityId);
     const isActive = typeof request.data?.isActive === "boolean" ? request.data.isActive : true;
 
@@ -537,6 +541,11 @@ export const detectStopPassage = onCall(async (request) => {
 export const sendNotification = onCall(async (request) => {
   try {
     const actorUid = await assertSignedIn(request.auth?.uid);
+    // Rate limiting para evitar spam de notificaciones: 10 por hora
+    await checkRateLimit(actorUid, "sendNotification", {
+      maxRequests: 10,
+      windowSeconds: 3600,
+    });
     const targetUid = asString(request.data?.targetUid, "targetUid");
     const title = asString(request.data?.title, "title");
     const body = asString(request.data?.body, "body");
@@ -565,6 +574,11 @@ export const sendNotification = onCall(async (request) => {
 export const sendTopicNotification = onCall(async (request) => {
   try {
     const actorUid = await assertSignedIn(request.auth?.uid);
+    // Rate limiting para evitar spam de notificaciones por tópico: 10 por hora
+    await checkRateLimit(actorUid, "sendTopicNotification", {
+      maxRequests: 10,
+      windowSeconds: 3600,
+    });
     const topic = asString(request.data?.topic, "topic");
     const title = asString(request.data?.title, "title");
     const body = asString(request.data?.body, "body");
@@ -727,6 +741,13 @@ export const auditChange = onCall(async (request) => {
 
 export const getRoutesByCity = onCall({ invoker: "public" }, async (request) => {
   try {
+    // Rate limiting para callers sin auth: usa IP o anonymous
+    const callerId = request.auth?.uid || "anonymous";
+    await checkRateLimit(callerId, "getRoutesByCity", {
+      maxRequests: 30,
+      windowSeconds: 60,
+    });
+
     const cityId = asString(request.data?.cityId, "cityId");
     const snap = await getFirestore()
       .collection("routes")
@@ -745,6 +766,13 @@ export const getRoutesByCity = onCall({ invoker: "public" }, async (request) => 
 
 export const getBusesByCity = onCall({ invoker: "public" }, async (request) => {
   try {
+    // Rate limiting para callers sin auth: usa IP o anonymous
+    const callerId = request.auth?.uid || "anonymous";
+    await checkRateLimit(callerId, "getBusesByCity", {
+      maxRequests: 30,
+      windowSeconds: 60,
+    });
+
     const cityId = asString(request.data?.cityId, "cityId");
     const status = asOptionalString(request.data?.status);
     const db = getFirestore();
@@ -779,6 +807,11 @@ export const cleanupOldLogs = onSchedule("0 2 * * *", async () => {
 export const batchImportAdmin = onCall(async (request) => {
   try {
     const actorUid = await assertAdmin(request.auth?.uid);
+    // Rate limiting estricto para operación costosa: 5 imports por 10 minutos
+    await checkRateLimit(actorUid, "batchImportAdmin", {
+      maxRequests: 5,
+      windowSeconds: 600,
+    });
     const section = parseSection(request.data?.section);
     const rows = parseRows(request.data?.rows);
 
@@ -839,7 +872,11 @@ export const batchImportAdmin = onCall(async (request) => {
           let uid = existingAuth?.uid || "";
 
           if (!existingAuth) {
-            const password = (asOptionalString(row.password) || "BusNowTemp2026!").trim();
+            const tempPassword = (asOptionalString(row.password) || "").trim();
+            if (!tempPassword) {
+              throw new HttpsError("invalid-argument", `Falta la contraseña para el usuario ${email}`);
+            }
+            const password = tempPassword;
             const created = await auth.createUser({
               email,
               password,

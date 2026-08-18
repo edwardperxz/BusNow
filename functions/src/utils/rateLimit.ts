@@ -1,5 +1,29 @@
 import { getFirestore, Timestamp, FieldValue } from "firebase-admin/firestore";
-import { HttpsError } from "firebase-functions/v2/https";
+import { CallableRequest, HttpsError } from "firebase-functions/v2/https";
+
+/** App Check solo se exige cuando el cliente ya lo envía (evita romper llamadas al desplegar). */
+export const ENFORCE_APP_CHECK = process.env.ENFORCE_APP_CHECK === "true";
+
+/**
+ * Clave estable para el rate limit de callables públicos. Los invitados (invoker público, sin
+ * auth) antes no tenían tope; ahora se limitan usando —en orden— el appId de App Check, el
+ * deviceId enviado por el cliente y por último la IP. Los autenticados se limitan por uid.
+ */
+export function resolveRateLimitKey(request: CallableRequest): string {
+  if (request.auth?.uid) {
+    return `uid_${request.auth.uid}`;
+  }
+  const appId = request.app?.appId;
+  if (appId) {
+    return `app_${appId}`;
+  }
+  const deviceKey = typeof request.data?.userKey === "string" ? request.data.userKey.trim() : "";
+  if (deviceKey) {
+    return `guest_${deviceKey}`;
+  }
+  const ip = request.rawRequest?.ip || "unknown";
+  return `ip_${ip}`;
+}
 
 interface RateLimitConfig {
   /** Máximo de llamadas permitidas en la ventana */

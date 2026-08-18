@@ -1,16 +1,35 @@
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { defineSecret } from "firebase-functions/params";
 import { logger } from "firebase-functions";
 import { validateCalculateETARequest } from "../../utils/validators";
 import { calculateETAService, getRouteDirectionsService } from "./eta.service";
-import { checkRateLimit } from "../../utils/rateLimit";
+import { ENFORCE_APP_CHECK, checkRateLimit, resolveRateLimitKey } from "../../utils/rateLimit";
 
-const ETA_RATE = { maxRequests: 4, windowSeconds: 60 };
+/**
+ * Clave del proveedor de tráfico (Google Routes API v2). Vive solo en el servidor: nunca debe
+ * exponerse como variable `EXPO_PUBLIC_*`. Sin ella el ETA degrada a OSRM sin tráfico.
+ */
+const GOOGLE_ROUTES_API_KEY = defineSecret("GOOGLE_ROUTES_API_KEY");
 
-export const calculateETA = onCall({ invoker: "public" }, async (request) => {
+/**
+ * El ETA se refresca en vivo mientras el pasajero mira la pantalla, con cadencia adaptativa (hasta
+ * 1 petición cada 20 s cuando el bus está cerca). 4/min dejaba fuera a un solo usuario con dos
+ * rutas abiertas. El gasto real lo contienen el caché por tramo y el tope diario del proveedor,
+ * no este límite, que solo frena abusos.
+ */
+const ETA_RATE = { maxRequests: 20, windowSeconds: 60 };
+
+const DIRECTIONS_RATE = { maxRequests: 10, windowSeconds: 60 };
+
+export const calculateETA = onCall(
+  {
+    invoker: "public",
+    enforceAppCheck: ENFORCE_APP_CHECK,
+    secrets: [GOOGLE_ROUTES_API_KEY],
+  },
+  async (request) => {
   try {
-    if (request.auth?.uid) {
-      await checkRateLimit(request.auth.uid, "calculateETA", ETA_RATE);
-    }
+    await checkRateLimit(resolveRateLimitKey(request), "calculateETA", ETA_RATE);
 
     const payload = validateCalculateETARequest(request.data);
     const eta = await calculateETAService(payload);
@@ -29,13 +48,12 @@ export const calculateETA = onCall({ invoker: "public" }, async (request) => {
 
     throw new HttpsError("internal", "Error calculando ETA");
   }
-});
+  }
+);
 
-export const getRouteDirections = onCall({ invoker: "public" }, async (request) => {
+export const getRouteDirections = onCall({ invoker: "public", enforceAppCheck: ENFORCE_APP_CHECK }, async (request) => {
   try {
-    if (request.auth?.uid) {
-      await checkRateLimit(request.auth.uid, "getRouteDirections", ETA_RATE);
-    }
+    await checkRateLimit(resolveRateLimitKey(request), "getRouteDirections", DIRECTIONS_RATE);
 
     const origin = String(request.data?.origin || "").trim();
     const destination = String(request.data?.destination || "").trim();

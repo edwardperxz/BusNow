@@ -1,194 +1,228 @@
-import React, { useState, useRef } from 'react';
-import { 
-  View, 
-  Text, 
-  TouchableOpacity, 
-  Animated, 
-  Dimensions, 
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Animated,
+  Modal,
   TouchableWithoutFeedback,
   StatusBar,
-  Platform 
+  Platform,
+  useWindowDimensions,
 } from 'react-native';
-import { BusNowColors, CommonStyles, getTheme } from '../../styles/colors';
+import { Ionicons } from '@expo/vector-icons';
+import { getTheme } from '../../styles/colors';
 import { useSettings } from '../../context/SettingsContext';
-import { PRIMARY_NAV_ITEMS } from '../../navigation/appStructure';
-
-interface MenuItem {
-  key: string;
-  label: string;
-  icon: string;
-  color: string;
-}
+import { useAuth } from '../../context/AuthContext';
+import { useGuestUsage } from '../../hooks/useGuestUsage';
+import {
+  PASSENGER_NAV_SECTIONS,
+  DRIVER_NAV_SECTIONS,
+  NavSection,
+  NavItem,
+} from '../../navigation/appStructure';
 
 interface HamburgerMenuProps {
   isOpen: boolean;
   onToggle: () => void;
   onItemPress: (key: string) => void;
   activeItem: string;
-  userProfile?: any;
   isAnonymous?: boolean;
   onLogout?: () => void;
+  driverMode?: string;
+  onExitDriverMode?: () => void;
+  /** Cuando el invitado agotó su cupo, permite ir a la pantalla de registro. */
+  onGoToAuth?: () => void;
 }
 
-const HamburgerMenu: React.FC<HamburgerMenuProps> = ({ 
-  isOpen, 
-  onToggle, 
-  onItemPress, 
+const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
+  isOpen,
+  onToggle,
+  onItemPress,
   activeItem,
-  userProfile,
   isAnonymous = false,
-  onLogout
+  onLogout,
+  driverMode,
+  onExitDriverMode,
+  onGoToAuth,
 }) => {
   const { theme, t } = useSettings();
+  const { profile } = useAuth();
+  const guestUsage = useGuestUsage('eta');
   const colors = getTheme(theme === 'dark');
-  const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const slideAnim = useRef(new Animated.Value(-screenWidth * 0.85)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
-  
-  // Menú más compacto (85% del ancho en lugar de 100%)
-  const menuWidth = screenWidth * 0.85;
-  
-  // Menú dinámico según el estado del usuario
-  const getMenuItems = (): MenuItem[] => {
-    const baseItems: MenuItem[] = PRIMARY_NAV_ITEMS.filter((item) =>
-      item.key === 'map' || item.key === 'routes' || item.key === 'home'
-    ).map((item) => ({
-      key: item.key,
-      label: item.label,
-      icon: item.icon,
-      color: item.color,
-    }));
 
-    // Si es conductor autenticado, agregar Panel Conductor
-    if (userProfile?.role === 'driver') {
-      const driverItem = PRIMARY_NAV_ITEMS.find((item) => item.key === 'driver');
-      if (driverItem) {
-        baseItems.push({
-          key: driverItem.key,
-          label: driverItem.label,
-          icon: driverItem.icon,
-          color: driverItem.color,
-        });
-      }
-    }
+  const isInDriverMode = driverMode === 'driver' && profile?.role === 'driver';
+  const userRole = profile?.role || (isAnonymous ? 'anonymous' : 'passenger');
 
-    if (userProfile?.role === 'admin') {
-      const adminItem = PRIMARY_NAV_ITEMS.find((item) => item.key === 'admin');
-      if (adminItem) {
-        baseItems.push({
-          key: adminItem.key,
-          label: adminItem.label,
-          icon: adminItem.icon,
-          color: adminItem.color,
-        });
-      }
-    }
+  const sections: NavSection[] = isInDriverMode
+    ? DRIVER_NAV_SECTIONS
+    : PASSENGER_NAV_SECTIONS.filter(
+        (section) =>
+          !section.visibleFor || section.visibleFor.includes(userRole as any),
+      );
 
-    // Si está logueado (no anónimo), mostrar Favoritos y Perfil
-    if (!isAnonymous && userProfile) {
-      const extras = ['favorites', 'profile'] as const;
-      extras.forEach((key) => {
-        const found = PRIMARY_NAV_ITEMS.find((item) => item.key === key);
-        if (found) {
-          baseItems.push({ key: found.key, label: found.label, icon: found.icon, color: found.color });
-        }
-      });
-    }
-
-    // Si no está logueado (anónimo), mostrar opción de login
-    if (isAnonymous || !userProfile) {
-      const loginItem = PRIMARY_NAV_ITEMS.find((item) => item.key === 'login');
-      if (loginItem) {
-        baseItems.push({
-          key: loginItem.key,
-          label: loginItem.label,
-          icon: loginItem.icon,
-          color: loginItem.color,
-        });
-      }
+  const handleItemPress = useCallback((item: NavItem) => {
+    if (item.key === 'logout' && onLogout) {
+      onLogout();
+      onToggle();
+    } else if (item.key === 'exit-driver-mode' && onExitDriverMode) {
+      onExitDriverMode();
+      onToggle();
     } else {
-      // Si está logueado, mostrar opción de cerrar sesión
-      const logoutItem = PRIMARY_NAV_ITEMS.find((item) => item.key === 'logout');
-      if (logoutItem) {
-        baseItems.push({
-          key: logoutItem.key,
-          label: logoutItem.label,
-          icon: logoutItem.icon,
-          color: logoutItem.color,
-        });
-      }
+      onItemPress(item.key);
+      onToggle();
     }
+  }, [onLogout, onExitDriverMode, onItemPress, onToggle]);
 
-    return baseItems;
-  };
+  // Cerrar menú con Escape en web
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !isOpen) return;
 
-  const menuItems = getMenuItems();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onToggle();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onToggle]);
 
   const [shouldRender, setShouldRender] = useState(false);
+  const animatingRef = useRef(false);
 
-  React.useEffect(() => {
+  // Animación de apertura/cierre del menú. Se ejecuta solo cuando `isOpen` cambia.
+  // El guard `animatingRef` evita re-inicios si el efecto se dispara de nuevo durante
+  // la animación (p. ej. por re-render del padre que invalida refs de Animated.Value).
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (animatingRef.current) return;
+
     if (isOpen) {
-      // Mostrar el componente antes de animar
       setShouldRender(true);
-      
-      // Resetear valores antes de animar para asegurar animación consistente
-      slideAnim.setValue(-menuWidth);
+      animatingRef.current = true;
+      slideAnim.setValue(-screenWidth * 0.85);
       overlayOpacity.setValue(0);
-      
-      // Animación más suave al abrir
       Animated.parallel([
         Animated.timing(slideAnim, {
           toValue: 0,
           duration: 280,
-          useNativeDriver: false,
+          useNativeDriver: true,
+          isInteraction: false,
         }),
         Animated.timing(overlayOpacity, {
           toValue: 1,
           duration: 280,
           useNativeDriver: false,
+          isInteraction: false,
         }),
-      ]).start();
+      ]).start(({ finished }) => {
+        animatingRef.current = false;
+        if (!finished) {
+          // Animación interrumpida: reintentar
+          if (isOpen) {
+            slideAnim.setValue(-screenWidth * 0.85);
+            overlayOpacity.setValue(0);
+            Animated.parallel([
+              Animated.timing(slideAnim, {
+                toValue: 0,
+                duration: 280,
+                useNativeDriver: true,
+                isInteraction: false,
+              }),
+              Animated.timing(overlayOpacity, {
+                toValue: 1,
+                duration: 280,
+                useNativeDriver: false,
+                isInteraction: false,
+              }),
+            ]).start(() => { animatingRef.current = false; });
+          }
+        }
+      });
     } else if (shouldRender) {
-      // Animación más suave al cerrar
+      animatingRef.current = true;
       Animated.parallel([
         Animated.timing(slideAnim, {
-          toValue: -menuWidth,
+          toValue: -screenWidth * 0.85,
           duration: 250,
-          useNativeDriver: false,
+          useNativeDriver: true,
+          isInteraction: false,
         }),
         Animated.timing(overlayOpacity, {
           toValue: 0,
           duration: 250,
           useNativeDriver: false,
+          isInteraction: false,
         }),
-      ]).start(() => {
-        // Ocultar el componente después de la animación
-        setShouldRender(false);
+      ]).start(({ finished }) => {
+        animatingRef.current = false;
+        if (finished) setShouldRender(false);
       });
     }
-  }, [isOpen, menuWidth, slideAnim, overlayOpacity, shouldRender]);
+  }, [isOpen]);
 
-  const handleItemPress = (key: string) => {
-    if (key === 'logout' && onLogout) {
-      onLogout();
-      onToggle();
-    } else {
-      onItemPress(key);
-      onToggle(); // Cerrar el menú después de seleccionar
+  const headerColor = isInDriverMode ? '#FF9800' : colors.primary;
+  const textColor = '#FFFFFF';
+  const menuWidth = screenWidth * 0.85;
+
+  const getRoleLabel = (): string => {
+    // El menú del conductor solo se abre con el servicio detenido, así que no
+    // afirmamos "En servicio" (sería falso): mostramos el modo activo.
+    if (isInDriverMode) return 'Modo conductor';
+    if (profile?.role === 'driver') return t('auth.driverRole');
+    if (profile?.role === 'admin') return t('auth.adminRole');
+    if (isAnonymous) {
+      if (guestUsage.exhausted) return t('auth.guestTrialExhaustedShort');
+      return `${t('auth.guestTrialBadge')}`;
     }
+    return t('auth.passengerRole');
   };
 
-  const handleClosePress = () => {
-    console.log('Close button pressed'); // Debug
-    onToggle();
+  const getRoleIcon = (): string => {
+    if (isInDriverMode) return 'car';
+    if (profile?.role === 'driver') return 'bus';
+    if (profile?.role === 'admin') return 'shield-checkmark';
+    return 'person';
   };
 
-  // Renderizar cuando debe mostrarse (abierto o cerrándose)
+  const getDisplayName = (): string => {
+    // En modo conductor priorizamos el nombre real; el bus va como subtítulo.
+    if (isInDriverMode) return profile?.name || t('auth.driverRole');
+    return profile?.name || 'BusNow';
+  };
+
+  const getDisplaySubtitle = (): string => {
+    if (isInDriverMode) {
+      return profile?.busNumber
+        ? `${t('driver.busBadgePrefix')}${profile.busNumber}`
+        : 'Bus sin asignar';
+    }
+    if (profile?.role === 'driver') {
+      return `${t('auth.driverRole')} · Bus ${profile?.busNumber || ''}`;
+    }
+    if (profile?.role === 'admin') {
+      return t('auth.adminRole');
+    }
+    if (isAnonymous) {
+      return guestUsage.exhausted
+        ? t('auth.guestLockedTitle')
+        : `${guestUsage.remaining}/${guestUsage.limit} ${t('auth.guestTrialRemainingSuffix')}`;
+    }
+    return profile?.email || 'Tu compañero de viaje';
+  };
+
   if (!shouldRender && !isOpen) return null;
 
-  return (
+  // En web, usar Modal para posicionar el menú al nivel del viewport (escapa de contenedores
+  // con overflow: hidden, SafeAreaProvider, o dimensiones limitadas).
+  const MenuContent = (
     <>
-      {/* Overlay de fondo - toca para cerrar */}
+      {/* Overlay de fondo */}
       <TouchableWithoutFeedback onPress={onToggle}>
         <Animated.View
           style={{
@@ -197,46 +231,51 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
             left: 0,
             right: 0,
             bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.3)',
+            backgroundColor: 'rgba(15, 23, 42, 0.4)',
             opacity: overlayOpacity,
             zIndex: 998,
           }}
         />
       </TouchableWithoutFeedback>
 
-      {/* Drawer Menu - Con animaciones de apertura y cierre */}
+      {/* Drawer Menu */}
       <Animated.View
         style={{
           position: 'absolute',
           top: 0,
-          left: slideAnim,
+          left: 0,
           width: menuWidth,
           height: screenHeight,
           backgroundColor: colors.white,
           zIndex: 999,
-          shadowColor: colors.gray800,
+          shadowColor: '#000',
           shadowOffset: { width: 2, height: 0 },
           shadowOpacity: 0.16,
           shadowRadius: 12,
           elevation: 12,
+          transform: [{ translateX: slideAnim }],
         }}
       >
-        {/* Header del menú - Responsivo */}
-        <View style={{
-          backgroundColor: colors.primary,
-          paddingTop: Platform.OS === 'ios' ? 44 : (StatusBar.currentHeight || 0) + 16,
-          paddingBottom: 20,
-          paddingHorizontal: 18,
-        }}>
-          {/* Fila superior con X */}
-          <View style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 20,
-          }}>
+        {/* Header */}
+        <View
+          style={{
+            backgroundColor: headerColor,
+            paddingTop: Platform.OS === 'web' ? 16 : Platform.OS === 'ios' ? 44 : (StatusBar.currentHeight || 24) + 16,
+            paddingBottom: 20,
+            paddingHorizontal: 20,
+          }}
+        >
+          {/* Fila superior: cerrar + settings */}
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: 20,
+            }}
+          >
             <TouchableOpacity
-              onPress={handleClosePress}
+              onPress={onToggle}
               style={{
                 width: 40,
                 height: 40,
@@ -248,13 +287,9 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
               activeOpacity={0.7}
               hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Text style={{ 
-                fontSize: 16, 
-                color: colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white,
-                fontWeight: '600'
-              }}>×</Text>
+              <Ionicons name="close" size={22} color={textColor} />
             </TouchableOpacity>
-            
+
             <TouchableOpacity
               onPress={() => {
                 onItemPress('settings');
@@ -268,137 +303,230 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
+              activeOpacity={0.7}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
             >
-              <Text style={{ fontSize: 18, color: colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white }}>⚙️</Text>
+              <Ionicons name="settings-outline" size={20} color={textColor} />
             </TouchableOpacity>
           </View>
-          
-          {/* Logo y saludo - Más compacto */}
+
+          {/* Avatar + info */}
           <View style={{ alignItems: 'center' }}>
-            <View style={{
-              backgroundColor: 'rgba(255, 255, 255, 0.2)',
-              width: 60,
-              height: 60,
-              borderRadius: 30,
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: 12,
-            }}>
-              <Text style={{ fontSize: 28, color: colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white }}>
-                {userProfile?.role === 'driver' ? '🚌' : userProfile?.role === 'admin' ? '🛠️' : isAnonymous ? '👤' : '🧑'}
+            <View
+              style={{
+                backgroundColor: 'rgba(255, 255, 255, 0.2)',
+                width: 60,
+                height: 60,
+                borderRadius: 30,
+                alignItems: 'center',
+                justifyContent: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <Ionicons
+                name={getRoleIcon() as any}
+                size={28}
+                color={textColor}
+              />
+            </View>
+
+            <Text
+              style={{
+                fontSize: 20,
+                fontWeight: '700',
+                color: textColor,
+                marginBottom: 4,
+              }}
+            >
+              {getDisplayName()}
+            </Text>
+
+            {/* Role badge */}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                backgroundColor: 'rgba(255, 255, 255, 0.15)',
+                paddingHorizontal: 12,
+                paddingVertical: 4,
+                borderRadius: 12,
+              }}
+            >
+              <Ionicons
+                name={getRoleIcon() as any}
+                size={12}
+                color={textColor}
+                style={{ marginRight: 6 }}
+              />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '500',
+                  color: textColor,
+                }}
+              >
+                {getRoleLabel()}
               </Text>
             </View>
-            
-            <Text style={{
-              fontSize: 22,
-              fontWeight: '700',
-              color: colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white,
-              marginBottom: 4,
-            }}>
-              {userProfile?.name || 'BusNow'}
-            </Text>
-            <Text style={{
-              fontSize: 12,
-              color: 'rgba(255, 255, 255, 0.8)',
-            }}>
-              {userProfile?.role === 'driver' 
-                ? `${t('auth.driverRole')} • Bus ${userProfile?.busNumber || ''}`
-                : userProfile?.role === 'admin'
-                  ? t('auth.adminRole')
-                : isAnonymous 
-                  ? 'Modo Invitado'
-                  : userProfile?.email || 'Tu compañero de viaje'}
+
+            <Text
+              style={{
+                fontSize: 11,
+                color: 'rgba(255, 255, 255, 0.7)',
+                marginTop: 8,
+              }}
+            >
+              {getDisplaySubtitle()}
             </Text>
           </View>
         </View>
 
-        {/* Menu Items - Más compacto y responsivo */}
-        <View style={{ flex: 1, paddingTop: 24, paddingHorizontal: 6 }}>
-          {menuItems.map((item, index) => {
-            const isActive = item.key === activeItem;
-            
-            return (
-              <TouchableOpacity
-                key={item.key}
-                onPress={() => handleItemPress(item.key)}
+        {/* Menu Items agrupados por sección */}
+        <View style={{ flex: 1, paddingTop: 16 }}>
+          {sections.map((section, sIdx) => (
+            <View key={section.title} style={{ marginTop: sIdx > 0 ? 8 : 0 }}>
+              {/* Título de sección */}
+              <Text
                 style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingVertical: 14,
-                  paddingHorizontal: 16,
-                  marginVertical: 2,
-                  marginHorizontal: 6,
-                  borderRadius: 12,
-                  backgroundColor: isActive ? `${item.color}12` : 'transparent',
+                  fontSize: 11,
+                  fontWeight: '600',
+                  color: colors.gray400,
+                  textTransform: 'uppercase',
+                  letterSpacing: 0.8,
+                  paddingHorizontal: 20,
+                  paddingVertical: 8,
                 }}
-                activeOpacity={0.7}
               >
-                {/* Icono más compacto */}
-                <View style={{
-                  width: 42,
-                  height: 42,
-                  borderRadius: 21,
-                  backgroundColor: isActive ? item.color : colors.gray100,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  marginRight: 16,
-                }}>
-                  <Text style={{
-                    fontSize: 18,
-                    color: isActive ? (colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white) : colors.gray600,
-                  }}>
-                    {item.icon}
-                  </Text>
-                </View>
+                {section.title}
+              </Text>
 
-                {/* Texto adaptable */}
-                <View style={{ flex: 1 }}>
-                  <Text style={{
-                    fontSize: 15,
-                    fontWeight: '500',
-                    color: isActive ? item.color : colors.gray800,
-                    marginBottom: 1,
-                  }}>
-                    {item.label}
-                  </Text>
-                  <Text style={{
-                    fontSize: 11,
-                    color: colors.gray500,
-                  }}>
-                    {PRIMARY_NAV_ITEMS.find((entry) => entry.key === item.key)?.hint || 'Herramientas'}
-                  </Text>
-                </View>
+              {/* Items de la sección */}
+              {section.items.map((item) => {
+                const isActive = item.key === activeItem;
 
-                {/* Indicador de flecha */}
-                <Text style={{
-                  fontSize: 14,
-                  color: isActive ? item.color : colors.gray400,
-                  fontWeight: isActive ? '600' : '400',
-                }}>
-                  ›
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
+                return (
+                  <TouchableOpacity
+                    key={item.key}
+                    onPress={() => handleItemPress(item)}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      paddingVertical: 12,
+                      paddingHorizontal: 20,
+                      marginVertical: 1,
+                      borderRadius: 10,
+                      backgroundColor: isActive ? `${item.color}12` : 'transparent',
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    {/* Icono */}
+                    <View
+                      style={{
+                        width: 36,
+                        height: 36,
+                        borderRadius: 18,
+                        backgroundColor: isActive ? item.color : colors.gray100,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginRight: 14,
+                      }}
+                    >
+                      <Ionicons
+                        name={item.icon as any}
+                        size={18}
+                        color={isActive ? '#FFFFFF' : colors.gray500}
+                      />
+                    </View>
+
+                    {/* Label + hint */}
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={{
+                          fontSize: 15,
+                          fontWeight: isActive ? '600' : '500',
+                          color: isActive ? item.color : colors.gray800,
+                        }}
+                      >
+                        {item.label}
+                      </Text>
+                      {item.hint ? (
+                        <Text
+                          style={{
+                            fontSize: 11,
+                            color: colors.gray500,
+                            marginTop: 1,
+                          }}
+                        >
+                          {item.hint}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    {/* Chevron */}
+                    <Ionicons
+                      name="chevron-forward"
+                      size={16}
+                      color={isActive ? item.color : colors.gray300}
+                    />
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ))}
         </View>
 
-        {/* Footer más compacto */}
-        <View style={{
-          paddingHorizontal: 16,
-          paddingVertical: 16,
-          borderTopWidth: 1,
-          borderTopColor: colors.gray200,
-        }}>
-          <Text style={{
-            fontSize: 10,
-            color: colors.gray500,
-            textAlign: 'center',
-          }}>
-            BusNow v1.0.0 • Transporte inteligente
+        {/* Footer */}
+        <View
+          style={{
+            paddingHorizontal: 20,
+            paddingVertical: 14,
+            borderTopWidth: 1,
+            borderTopColor: colors.gray200,
+          }}
+        >
+          {isAnonymous && guestUsage.exhausted && onGoToAuth ? (
+            <TouchableOpacity
+              onPress={onGoToAuth}
+              activeOpacity={0.8}
+              style={{
+                backgroundColor: colors.primary,
+                borderRadius: 12,
+                paddingVertical: 12,
+                paddingHorizontal: 16,
+                alignItems: 'center',
+                marginBottom: 10,
+              }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700' }}>
+                {t('auth.guestLockedCreateAccount')}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          <Text
+            style={{
+              fontSize: 10,
+              color: colors.gray400,
+              textAlign: 'center',
+            }}
+          >
+            BusNow v1.0.0 · Transporte inteligente
           </Text>
         </View>
       </Animated.View>
     </>
+  );
+
+  // Usar Modal en todas las plataformas para aislar el menú de re-renders del padre
+  // y posicionarlo al nivel del viewport (evita overflow: hidden, SafeAreaProvider, etc.).
+  return (
+    <Modal
+      visible={shouldRender || isOpen}
+      transparent
+      animationType="none"
+      statusBarTranslucent
+    >
+      <View style={{ flex: 1 }}>{MenuContent}</View>
+    </Modal>
   );
 };
 

@@ -38,6 +38,10 @@ jest.mock("firebase-admin/firestore", () => ({
   })),
 }));
 
+jest.mock("../utils/rateLimit", () => ({
+  checkRateLimit: jest.fn().mockResolvedValue(undefined),
+}));
+
 jest.mock("firebase-functions/v2/https", () => {
   const HttpsError = class extends Error {
     constructor(public code: string, message: string) {

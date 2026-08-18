@@ -8,6 +8,7 @@ import {
   RouteStopInput,
   RouteUpsertPayload,
 } from "../types/routes";
+import { decodePolyline } from "./polyline";
 
 function isValidCoordinate(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= min && value <= max;
@@ -143,7 +144,39 @@ export function validateCalculateETARequest(payload: unknown): CalculateETAReque
     throw new HttpsError("invalid-argument", "Coordenadas inválidas en la solicitud");
   }
 
-  return data as CalculateETARequest;
+  return {
+    busLocation,
+    stopLocation,
+    routePolyline: sanitizeRoutePolyline(data.routePolyline),
+    stopsAheadCount: Number.isFinite(data.stopsAheadCount)
+      ? Math.max(0, Math.min(MAX_STOPS_AHEAD, Math.round(Number(data.stopsAheadCount))))
+      : undefined,
+    routeId: String(data.routeId ?? "").trim() || undefined,
+  };
+}
+
+/** Tope defensivo del trazado recibido: una ruta urbana real cabe de sobra. */
+const MAX_ROUTE_POLYLINE_LENGTH = 20000;
+
+/** Tope defensivo de paradas intermedias declaradas por el cliente. */
+const MAX_STOPS_AHEAD = 200;
+
+/**
+ * La polilínea de la ruta mejora el cálculo, pero no es obligatoria: si llega ausente, demasiado
+ * larga o ilegible se descarta y el ETA se calcula sin corredor, en vez de rechazar la petición y
+ * dejar al pasajero sin ningún número.
+ */
+function sanitizeRoutePolyline(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+
+  const polyline = value.trim();
+  if (!polyline || polyline.length > MAX_ROUTE_POLYLINE_LENGTH) return undefined;
+
+  try {
+    return decodePolyline(polyline).length >= 2 ? polyline : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function validateRouteId(value: unknown, fieldName = "routeId"): string {
