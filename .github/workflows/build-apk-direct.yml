@@ -61,24 +61,31 @@ jobs:
       - name: expo prebuild
         run: npx expo prebuild --platform ios --clean
 
-      - name: Build IPA (EAS)
+      - name: Build IPA (EAS - wait & download)
         run: |
-          eas build --platform ios --profile preview --non-interactive --no-wait || echo "EAS build queued"
+          BUILD_ID=$(eas build --platform ios --profile preview --non-interactive --json | jq -r '.[0].id')
+          echo "EAS Build ID: $BUILD_ID"
 
-      - name: Build IPA (local simulator)
-        run: |
-          cd ios
-          xcodebuild -workspace BusNow.xcworkspace \
-            -scheme BusNow \
-            -configuration Debug \
-            -sdk iphonesimulator \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            || echo "Simulator build failed"
+          # Poll until build completes
+          while true; do
+            STATUS=$(eas build:view $BUILD_ID --json 2>/dev/null | jq -r '.[0].status' 2>/dev/null || echo "unknown")
+            if [ "$STATUS" = "finished" ]; then
+              echo "Build completed!"
+              break
+            elif [ "$STATUS" = "errored" ] || [ "$STATUS" = "cancelled" ]; then
+              echo "Build failed with status: $STATUS"
+              exit 1
+            fi
+            echo "Build status: $STATUS - waiting 30s..."
+            sleep 30
+          done
 
-      - name: upload IPA
+          # Download the IPA
+          eas build:download --platform ios --latest --non-interactive
+
+      - name: Find and upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: BusNow-iOS
-          path: ios/build/Build/Products/Debug-iphonesimulator/
-          if-no-files-found: ignore
+          name: BusNow-iOS.ipa
+          path: "*.ipa"
+          if-no-files-found: warn
