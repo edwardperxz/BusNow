@@ -7,6 +7,11 @@ on:
         description: 'Build release APK'
         type: boolean
         default: false
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'functions/**'
 
 jobs:
   build-apk:
