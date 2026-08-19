@@ -1,0 +1,61 @@
+name: Build Android APK (Direct)
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Build release APK'
+        type: boolean
+        default: false
+
+jobs:
+  build-apk:
+    name: Build APK with Gradle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate Android project
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build Debug APK
+        if: ${{ !inputs.release }}
+        working-directory: android
+        run: ./gradlew assembleDebug
+
+      - name: Upload Debug APK
+        if: ${{ !inputs.release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: busnow-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Build Release APK
+        if: ${{ inputs.release }}
+        working-directory: android
+        run: ./gradlew assembleRelease
+
+      - name: Upload Release APK
+        if: ${{ inputs.release }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: busnow-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
