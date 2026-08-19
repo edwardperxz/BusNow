@@ -52,5 +52,12 @@ secrets/*
 !secrets/.gitkeep
 !secrets/README.md
 
+# Build tools de generación local — los assets generados (PNGs, WAVs) sí se versionan.
+scripts/generate-brand-assets.js
+scripts/generate-sounds.py
+
+# Brand source files (maestros de diseño, no se versionan — el script los consume localmente)
+assets/brand/source/
+
 # typescript
 *.tsbuildinfo

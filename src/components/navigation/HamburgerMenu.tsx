@@ -9,8 +9,10 @@ import {
   StatusBar,
   Platform,
   useWindowDimensions,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import BrandLogo from '../brand/BrandLogo';
 import { getTheme } from '../../styles/colors';
 import { useSettings } from '../../context/SettingsContext';
 import { useAuth } from '../../context/AuthContext';
@@ -173,7 +175,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
   const getRoleLabel = (): string => {
     // El menú del conductor solo se abre con el servicio detenido, así que no
     // afirmamos "En servicio" (sería falso): mostramos el modo activo.
-    if (isInDriverMode) return 'Modo conductor';
+    if (isInDriverMode) return t('auth.driverRole');
     if (profile?.role === 'driver') return t('auth.driverRole');
     if (profile?.role === 'admin') return t('auth.adminRole');
     if (isAnonymous) {
@@ -200,7 +202,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
     if (isInDriverMode) {
       return profile?.busNumber
         ? `${t('driver.busBadgePrefix')}${profile.busNumber}`
-        : 'Bus sin asignar';
+        : `${t('driver.busUnassigned')}`;
     }
     if (profile?.role === 'driver') {
       return `${t('auth.driverRole')} · Bus ${profile?.busNumber || ''}`;
@@ -213,7 +215,49 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
         ? t('auth.guestLockedTitle')
         : `${guestUsage.remaining}/${guestUsage.limit} ${t('auth.guestTrialRemainingSuffix')}`;
     }
-    return profile?.email || 'Tu compañero de viaje';
+    return profile?.email || `${t('driver.travelCompanion')}`;
+  };
+
+  /** Traducciones para labels del menú, indexadas por item.key. */
+  const menuLabelKey: Record<string, string> = {
+    map: 'menu.items.map.label',
+    routes: 'menu.items.routes.label',
+    login: 'menu.items.login.label',
+    favorites: 'menu.items.favorites.label',
+    'search-history': 'menu.items.history.label',
+    profile: 'menu.items.profile.label',
+    settings: 'menu.items.settings.label',
+    driver: isInDriverMode ? 'menu.items.servicePanel.label' : 'menu.items.activateDriver.label',
+    faq: 'menu.items.faq.label',
+    'exit-driver-mode': 'menu.items.exitDriver.label',
+    logout: 'menu.items.logout.label',
+  };
+  const menuHintKey: Record<string, string> = {
+    map: 'menu.items.map.hint',
+    routes: 'menu.items.routes.hint',
+    login: 'menu.items.login.hint',
+    favorites: 'menu.items.favorites.hint',
+    'search-history': 'menu.items.history.hint',
+    profile: 'menu.items.profile.hint',
+    settings: 'menu.items.settings.hint',
+    driver: isInDriverMode ? 'menu.items.servicePanel.hint' : 'menu.items.activateDriver.hint',
+    faq: 'menu.items.faq.hint',
+    'exit-driver-mode': 'menu.items.exitDriver.hint',
+    logout: 'menu.items.logout.hint',
+  };
+
+  /** Traduce el título de sección del menú. */
+  const sectionTitle = (raw: string): string => {
+    const map: Record<string, string> = {
+      'Navegación': 'menu.sections.navigation',
+      'Sesión': 'menu.sections.session',
+      'Mi Cuenta': 'menu.sections.account',
+      'Conductor': 'menu.sections.driver',
+      'Operación': 'menu.sections.operation',
+      'Cuenta y ayuda': 'menu.sections.accountHelp',
+    };
+    const key = map[raw];
+    return key ? t(key) : raw;
   };
 
   if (!shouldRender && !isOpen) return null;
@@ -382,7 +426,11 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
         </View>
 
         {/* Menu Items agrupados por sección */}
-        <View style={{ flex: 1, paddingTop: 16 }}>
+        <ScrollView
+          style={{ flex: 1 }}
+          contentContainerStyle={{ paddingTop: 16, paddingBottom: 8 }}
+          showsVerticalScrollIndicator={false}
+        >
           {sections.map((section, sIdx) => (
             <View key={section.title} style={{ marginTop: sIdx > 0 ? 8 : 0 }}>
               {/* Título de sección */}
@@ -397,7 +445,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
                   paddingVertical: 8,
                 }}
               >
-                {section.title}
+                {sectionTitle(section.title)}
               </Text>
 
               {/* Items de la sección */}
@@ -447,9 +495,9 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
                           color: isActive ? item.color : colors.gray800,
                         }}
                       >
-                        {item.label}
+                        {t(menuLabelKey[item.key] || '') || item.label}
                       </Text>
-                      {item.hint ? (
+                      {menuHintKey[item.key] ? (
                         <Text
                           style={{
                             fontSize: 11,
@@ -457,7 +505,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
                             marginTop: 1,
                           }}
                         >
-                          {item.hint}
+                          {t(menuHintKey[item.key])}
                         </Text>
                       ) : null}
                     </View>
@@ -473,7 +521,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
               })}
             </View>
           ))}
-        </View>
+        </ScrollView>
 
         {/* Footer */}
         <View
@@ -502,6 +550,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
               </Text>
             </TouchableOpacity>
           ) : null}
+          <BrandLogo width={84} style={{ alignSelf: 'center' }} />
           <Text
             style={{
               fontSize: 10,
@@ -509,7 +558,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
               textAlign: 'center',
             }}
           >
-            BusNow v1.0.0 · Transporte inteligente
+            v1.0.0 · Transporte inteligente
           </Text>
         </View>
       </Animated.View>

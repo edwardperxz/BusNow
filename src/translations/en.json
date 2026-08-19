@@ -445,6 +445,68 @@
     "incidentAccidentDesc": "Recorded: Accident on your route.",
     "incidentReported": "Incident reported",
     "incidentNoLocation": "You need location active to report an incident.",
-    "incidentReportFailed": "Could not save the incident. Check your connection."
+    "incidentReportFailed": "Could not save the incident. Check your connection.",
+    "busUnassigned": "Unassigned bus",
+    "travelCompanion": "Your travel companion"
+  },
+  "menu": {
+    "sections": {
+      "navigation": "Navigation",
+      "session": "Session",
+      "account": "My Account",
+      "driver": "Driver",
+      "operation": "Operation",
+      "accountHelp": "Account & Help"
+    },
+    "items": {
+      "map": {
+        "label": "Real-time Map",
+        "hint": "Live GPS tracking"
+      },
+      "routes": {
+        "label": "Bus Routes",
+        "hint": "All available lines"
+      },
+      "login": {
+        "label": "Sign In",
+        "hint": "Access your account"
+      },
+      "favorites": {
+        "label": "Favorites",
+        "hint": "Saved routes"
+      },
+      "history": {
+        "label": "History",
+        "hint": "Recent searches"
+      },
+      "profile": {
+        "label": "My Profile",
+        "hint": "Account & preferences"
+      },
+      "settings": {
+        "label": "Settings",
+        "hint": "Language, theme & notifications"
+      },
+      "activateDriver": {
+        "label": "Activate Driver Mode",
+        "hint": "Start tracking service"
+      },
+      "servicePanel": {
+        "label": "Service Panel",
+        "hint": "Start or stop your service"
+      },
+      "faq": {
+        "label": "Frequently Asked Questions",
+        "hint": "Resolve your doubts"
+      },
+      "exitDriver": {
+        "label": "Exit Driver Mode",
+        "hint": "Return to passenger view"
+      },
+      "logout": {
+        "label": "Sign Out",
+        "hint": "End your session"
+      }
+    }
   }
 }

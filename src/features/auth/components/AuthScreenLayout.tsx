@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -8,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import BrandLogo from '../../../components/brand/BrandLogo';
 import { getTheme } from '../../../styles/colors';
 import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
 
@@ -40,15 +40,8 @@ export default function AuthScreenLayout({
         },
       ]}
     >
-      <View style={[styles.brandBadge, { backgroundColor: `${colors.primary}12` }]}>
-        <Image
-          source={require('../../../../assets/icon.png')}
-          style={styles.brandImage}
-          resizeMode="contain"
-          accessibilityRole="image"
-          accessibilityLabel="BusNow"
-        />
-      </View>
+      {/* El fondo de esta pantalla es siempre `colors.white`, así que el logo va en su versión oscura. */}
+      <BrandLogo surface="light" width={isSmallPhone ? 132 : 156} style={styles.brand} />
       <Text style={[styles.title, { color: colors.gray900, fontSize: titleSize }]}>{title}</Text>
       <Text style={[styles.subtitle, { color: colors.gray600, fontSize: subtitleSize, marginBottom: isSmallPhone ? 20 : 24 }]}>{subtitle}</Text>
       {children}
@@ -82,21 +75,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingVertical: 32,
   },
-  brandBadge: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
+  brand: {
     alignSelf: 'center',
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(15, 83, 164, 0.14)',
-  },
-  brandImage: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
+    marginBottom: 12,
   },
   title: {
     fontWeight: '700',

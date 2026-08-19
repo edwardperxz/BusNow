@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../../../styles/colors';
 
 interface HomeHeroProps {
@@ -37,7 +38,8 @@ export default function HomeHero({ colors, title, subtitle, statusLabel }: HomeH
             marginRight: CommonStyles.spacing.sm,
           }}
         >
-          <Text style={{ fontSize: 22 }}>🚌</Text>
+          {/* Icono, no logo: a 48 px el lockup no se lee, y el emoji cambia de forma en cada sistema. */}
+          <Ionicons name="bus" size={24} color="#FFFFFF" />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '700', textTransform: 'uppercase', opacity: 0.9 }}>

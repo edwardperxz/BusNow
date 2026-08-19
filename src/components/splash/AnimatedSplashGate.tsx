@@ -9,80 +9,81 @@ import {
 } from 'react-native';
 import MaskedView from '@react-native-masked-view/masked-view';
 import * as SplashScreen from 'expo-splash-screen';
+import { Audio } from 'expo-av';
 
+import { BRAND_LOCKUP, BRAND_LOCKUP_ASPECT_RATIO } from '../brand/BrandLogo';
 import { useAuth } from '../../context/AuthContext';
 import { useGuestUsage } from '../../hooks/useGuestUsage';
 
-/**
- * Logo usado como máscara del efecto "ojo de cerradura".
- * Reemplaza este asset por el logo real de BusNow (PNG con transparencia).
- */
-const LOGO = require('../../../assets/splash-icon.png');
+/** Logo del splash: versión blanca, sobre el fondo negro. */
+const LOGO = BRAND_LOCKUP.dark;
 
-/** Tamaño base del logo centrado (px) antes de la expansión. */
-const LOGO_SIZE = 140;
-/** Fondo negro absoluto del splash, según el diseño solicitado. */
+/** Sonidos de la animación. */
+const HORN_SOUND = require('../../../assets/sounds/bus-horn.wav');
+const ENGINE_SOUND = require('../../../assets/sounds/bus-engine.wav');
+
+/** Ancho base del logo centrado (px). */
+const LOGO_WIDTH = 190;
+/** Alto correspondiente, respetando la proporción del lockup. */
+const LOGO_HEIGHT = Math.round(LOGO_WIDTH / BRAND_LOCKUP_ASPECT_RATIO);
+/** Fondo negro. */
 const SPLASH_BACKGROUND = '#000000';
 
-/** Duración del pop-in del logo al aparecer, en ms. */
+/** Duración del pop-in, en ms. */
 const ENTRANCE_DURATION = 480;
-/** Tiempo mínimo que el logo permanece visible antes de la explosión, en ms. */
+/** Tiempo mínimo visible antes de la salida, en ms. */
 const MIN_VISIBLE_MS = 1200;
-/** Duración de la explosión de zoom, en ms. */
-const REVEAL_DURATION = 820;
+/** Duración del efecto "pito" (honk), en ms. */
+const HONK_DURATION = 280;
+/** Duración del desplazamiento de salida, más suave. */
+const DRIVE_DURATION = 900;
 
-const { width, height } = Dimensions.get('window');
-/** Diagonal de la pantalla: referencia para escalar el logo más allá de sus límites. */
-const SCREEN_DIAGONAL = Math.sqrt(width * width + height * height);
-/**
- * Escala final del logo: lo bastante grande para que su silueta (y el relleno
- * final) desborde por completo la pantalla y revele la interfaz que hay detrás.
- */
-const MAX_SCALE = (SCREEN_DIAGONAL / LOGO_SIZE) * 2.6;
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
+/** Distancia total para que el logo salga completamente de pantalla por la izquierda. */
+const DRIVE_DISTANCE = -(SCREEN_WIDTH + LOGO_WIDTH * 1.5);
 
-type SplashPhase = 'holding' | 'revealing' | 'done';
+type SplashPhase = 'holding' | 'honking' | 'driving' | 'done';
 
 interface AnimatedSplashGateProps {
   children: React.ReactNode;
 }
 
 /**
- * Envuelve el árbol de la app y muestra una pantalla de carga a pantalla completa
- * con fondo negro y el logotipo centrado. El logo entra con un pop-in y late
- * suavemente mientras la app carga. Cuando la carga interna inicial termina
- * (`AuthContext.loading === false`) y se cumple el tiempo mínimo visible, el logo
- * se expande —con una pequeña anticipación y una curva easeInCubic que acelera de
- * forma perceptible— actuando como máscara: la interfaz real, renderizada como hijo
- * del `MaskedView`, se revela por dentro de la silueta del logo (efecto tipo "ojo
- * de cerradura"). Toda la animación corre en el hilo nativo (`useNativeDriver`).
- * Al terminar, el overlay se desmonta y la app queda plenamente interactiva.
+ * Splash animado: el logo entra, "pita" con sonido de claxon, y se desplaza
+ * hacia la derecha jalando el fondo negro en parallax con sonido de motor.
  *
- * Debe montarse dentro de `AuthProvider` porque consume `useAuth()`.
+ * Debe montarse dentro de `AuthProvider`.
  */
 const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => {
   const { loading: authLoading } = useAuth();
-  // Para invitados esperamos también el estado local del cupo de prueba (lectura
-  // instantánea, sin red): así el mapa se revela ya sabiendo si el cupo está
-  // agotado y no hay parpadeo mapa→banner. Para usuarios registrados `guestLoading`
-  // es siempre false y el splash solo depende de la autenticación.
   const { loading: guestLoading } = useGuestUsage('eta');
   const loading = authLoading || guestLoading;
   const [phase, setPhase] = useState<SplashPhase>('holding');
   const [minHoldElapsed, setMinHoldElapsed] = useState(false);
 
-  const intro = useRef(new Animated.Value(0)).current; // 0 → 1: entrada del logo
-  const pulse = useRef(new Animated.Value(0)).current; // latido mientras carga
-  const reveal = useRef(new Animated.Value(0)).current; // 0 → 1: explosión
+  const intro = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
+  const honk = useRef(new Animated.Value(0)).current;
+  const drive = useRef(new Animated.Value(0)).current;
 
   const started = useRef(false);
   const reduceMotion = useRef(false);
   const pulseLoop = useRef<Animated.CompositeAnimation | null>(null);
 
-  // Al montar: ocultar splash nativo, animar la entrada y arrancar el latido.
+  // Pre-cargar los sonidos al montar
+  const hornSound = useRef<Audio.Sound | null>(null);
+  const engineSound = useRef<Audio.Sound | null>(null);
+
   useEffect(() => {
-    SplashScreen.hideAsync().catch(() => {
-      // Ignorar: si ya estaba oculto, no es un error relevante.
-    });
+    SplashScreen.hideAsync().catch(() => {});
+
+    // Cargar sonidos en background
+    Audio.Sound.createAsync(HORN_SOUND, { shouldPlay: false, isLooping: false })
+      .then(({ sound }) => { hornSound.current = sound; })
+      .catch(() => {});
+    Audio.Sound.createAsync(ENGINE_SOUND, { shouldPlay: false, isLooping: false })
+      .then(({ sound }) => { engineSound.current = sound; })
+      .catch(() => {});
 
     let cancelled = false;
     AccessibilityInfo.isReduceMotionEnabled()
@@ -92,18 +93,15 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
           intro.setValue(1);
         }
       })
-      .catch(() => {
-        // Ignorar: mantener la animación por defecto si la consulta falla.
-      });
+      .catch(() => {});
 
     Animated.timing(intro, {
       toValue: 1,
       duration: ENTRANCE_DURATION,
-      easing: Easing.out(Easing.back(1.5)), // pop-in con leve rebote
+      easing: Easing.out(Easing.back(1.5)),
       useNativeDriver: true,
     }).start(({ finished }) => {
-      if (finished && !cancelled && !started.current && !reduceMotion.current) {
-        // Latido sutil "vivo" hasta que empiece el revelado.
+      if (finished && !cancelled && !reduceMotion.current) {
         pulseLoop.current = Animated.loop(
           Animated.sequence([
             Animated.timing(pulse, {
@@ -134,10 +132,12 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
       cancelled = true;
       clearTimeout(timer);
       pulseLoop.current?.stop();
+      hornSound.current?.unloadAsync().catch(() => {});
+      engineSound.current?.unloadAsync().catch(() => {});
     };
-  }, [intro, pulse]);
+  }, [intro]);
 
-  // Disparar la explosión cuando la carga terminó Y se cumplió el tiempo mínimo.
+  // Secuencia honk → drive con sonidos
   useEffect(() => {
     if (loading || !minHoldElapsed || started.current) {
       return;
@@ -146,31 +146,63 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
     pulseLoop.current?.stop();
 
     if (reduceMotion.current) {
-      // Respetar "reducir movimiento": revelar sin animación.
       setPhase('done');
       return;
     }
 
-    setPhase('revealing');
-    const animation = Animated.timing(reveal, {
-      toValue: 1,
-      duration: REVEAL_DURATION,
-      // easeInCubic: aceleración perceptible de principio a fin, fuerte al final.
-      easing: Easing.in(Easing.cubic),
-      useNativeDriver: true,
-    });
-    animation.start(({ finished }) => {
+    setPhase('honking');
+
+    // Reproducir claxon al iniciar el pito
+    hornSound.current?.playFromPositionAsync(0).catch(() => {});
+
+    const honkAnim = Animated.sequence([
+      Animated.timing(honk, {
+        toValue: 1,
+        duration: 80,
+        easing: Easing.out(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(honk, {
+        toValue: 0,
+        duration: 80,
+        easing: Easing.in(Easing.quad),
+        useNativeDriver: true,
+      }),
+      Animated.timing(honk, {
+        toValue: 0,
+        duration: 120,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+
+    honkAnim.start(({ finished }) => {
       if (finished) {
-        setPhase('done');
+        setPhase('driving');
+
+        // Reproducir sonido de motor al iniciar el desplazamiento
+        engineSound.current?.playFromPositionAsync(0).catch(() => {});
+
+        const driveAnim = Animated.timing(drive, {
+          toValue: 1,
+          duration: DRIVE_DURATION,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        });
+
+        driveAnim.start(({ finished: driveFinished }) => {
+          if (driveFinished) {
+            setPhase('done');
+          }
+        });
       }
     });
 
     return () => {
-      animation.stop();
+      honkAnim.stop();
     };
-  }, [loading, minHoldElapsed, reveal]);
+  }, [loading, minHoldElapsed, honk, drive]);
 
-  // Overlay desmontado: la app queda plenamente interactiva.
   if (phase === 'done') {
     return <>{children}</>;
   }
@@ -183,18 +215,46 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
     inputRange: [0, 1],
     outputRange: [1, 1.06],
   });
-  // Anticipación: leve compresión antes de estallar hacia MAX_SCALE.
-  const revealScale = reveal.interpolate({
-    inputRange: [0, 0.14, 1],
-    outputRange: [1, 0.9, MAX_SCALE],
+  // Rebote de escala del "pito" — más suave
+  const honkScale = honk.interpolate({
+    inputRange: [0, 0.3, 0.6, 1],
+    outputRange: [1.0, 1.10, 0.95, 1.0],
   });
-
-  // En el tramo final, un relleno opaco completa la máscara para que la interfaz
-  // se revele por completo sin importar la forma (huecos) del logo.
-  const fillOpacity = reveal.interpolate({
-    inputRange: [0, 0.8, 1],
+  // Micro-vibración horizontal durante el pito
+  const honkShake = honk.interpolate({
+    inputRange: [0, 0.2, 0.4, 0.6, 0.8, 1],
+    outputRange: [0, 3, -3, 2, -1, 0],
+  });
+  // Desplazamiento hacia la izquierda
+  const driveTranslateX = drive.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, DRIVE_DISTANCE],
+  });
+  // Escala sutil de perspectiva durante el drive-off
+  const driveScale = drive.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.92],
+  });
+  // Fill blanco para completar la máscara al final
+  const fillOpacity = drive.interpolate({
+    inputRange: [0, 0.7, 1],
     outputRange: [0, 0, 1],
   });
+  // Opacidad de la capa de marca
+  const brandOpacity = drive.interpolate({
+    inputRange: [0, 0.5, 1],
+    outputRange: [1, 0.2, 0],
+  });
+
+  // Transformaciones en orden: entrada → latido → pito → desplazamiento
+  const logoTransform = [
+    { scale: introScale },
+    { scale: pulseScale },
+    { scale: honkScale },
+    { translateX: honkShake },
+    { translateX: driveTranslateX },
+    { scale: driveScale },
+  ];
 
   return (
     <View style={styles.container}>
@@ -209,23 +269,24 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
             <Animated.Image
               source={LOGO}
               resizeMode="contain"
-              style={[
-                styles.logo,
-                {
-                  opacity: intro,
-                  transform: [
-                    { scale: introScale },
-                    { scale: pulseScale },
-                    { scale: revealScale },
-                  ],
-                },
-              ]}
+              style={[styles.logo, { opacity: intro, transform: logoTransform }]}
             />
           </View>
         }
       >
         {children}
       </MaskedView>
+
+      <Animated.View
+        pointerEvents="none"
+        style={[styles.brandLayer, { opacity: brandOpacity }]}
+      >
+        <Animated.Image
+          source={LOGO}
+          resizeMode="contain"
+          style={[styles.logo, { opacity: intro, transform: logoTransform }]}
+        />
+      </Animated.View>
     </View>
   );
 };
@@ -245,9 +306,14 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     backgroundColor: '#ffffff',
   },
+  brandLayer: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   logo: {
-    width: LOGO_SIZE,
-    height: LOGO_SIZE,
+    width: LOGO_WIDTH,
+    height: LOGO_HEIGHT,
   },
 });
 

@@ -445,6 +445,68 @@
     "incidentAccidentDesc": "Se ha registrado: Accidente en tu ruta.",
     "incidentReported": "Incidente reportado",
     "incidentNoLocation": "Necesitas tener la ubicación activa para reportar un incidente.",
-    "incidentReportFailed": "No se pudo guardar el incidente. Verifica tu conexión."
+    "incidentReportFailed": "No se pudo guardar el incidente. Verifica tu conexión.",
+    "busUnassigned": "Bus sin asignar",
+    "travelCompanion": "Tu compañero de viaje"
+  },
+  "menu": {
+    "sections": {
+      "navigation": "Navegación",
+      "session": "Sesión",
+      "account": "Mi Cuenta",
+      "driver": "Conductor",
+      "operation": "Operación",
+      "accountHelp": "Cuenta y ayuda"
+    },
+    "items": {
+      "map": {
+        "label": "Mapa en Tiempo Real",
+        "hint": "Seguimiento GPS en vivo"
+      },
+      "routes": {
+        "label": "Rutas de Buses",
+        "hint": "Todas las líneas disponibles"
+      },
+      "login": {
+        "label": "Iniciar sesión",
+        "hint": "Accede a tu cuenta"
+      },
+      "favorites": {
+        "label": "Favoritos",
+        "hint": "Rutas guardadas"
+      },
+      "history": {
+        "label": "Historial",
+        "hint": "Búsquedas recientes"
+      },
+      "profile": {
+        "label": "Mi Perfil",
+        "hint": "Cuenta y preferencias"
+      },
+      "settings": {
+        "label": "Configuración",
+        "hint": "Idioma, tema y notificaciones"
+      },
+      "activateDriver": {
+        "label": "Activar Modo Conductor",
+        "hint": "Inicia el servicio de rastreo"
+      },
+      "servicePanel": {
+        "label": "Panel de Servicio",
+        "hint": "Inicia o detén tu servicio"
+      },
+      "faq": {
+        "label": "Preguntas frecuentes",
+        "hint": "Resuelve tus dudas"
+      },
+      "exitDriver": {
+        "label": "Salir de Modo Conductor",
+        "hint": "Volver a la vista de pasajero"
+      },
+      "logout": {
+        "label": "Cerrar Sesión",
+        "hint": "Finalizar tu sesión"
+      }
+    }
   }
 }

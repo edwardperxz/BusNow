@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, Alert, Linking, Platform, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
-import { Ionicons } from '@expo/vector-icons';
+import BrandLogo from '../components/brand/BrandLogo';
 import { CommonStyles } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
 import type { PreferenceMode } from '../context/SettingsContext';
@@ -268,10 +268,8 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
 
         {/* ACERCA DE */}
         <View style={styles.about}>
-          <View style={[styles.aboutIcon, { backgroundColor: colors.primary }]}>
-            <Ionicons name="bus" size={24} color="#FFFFFF" />
-          </View>
-          <Text style={[styles.aboutName, { color: colors.gray800 }]}>BusNow</Text>
+          {/* El logo ya contiene el nombre, así que aquí no se repite en texto. */}
+          <BrandLogo width={140} style={styles.aboutLogo} />
           <Text style={[styles.aboutMeta, { color: colors.gray500 }]}>
             {`v${APP_VERSION}`}
           </Text>
@@ -290,17 +288,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: CommonStyles.spacing.lg,
   },
-  aboutIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: CommonStyles.spacing.sm,
-  },
-  aboutName: {
-    fontSize: 16,
-    fontWeight: '700',
+  aboutLogo: {
+    marginBottom: CommonStyles.spacing.xs,
   },
   aboutMeta: {
     fontSize: 12,
