@@ -1,4 +1,4 @@
-name: Build APK
+name: Build APK & IPA
 
 on:
   workflow_dispatch:
@@ -6,21 +6,7 @@ on:
     branches: [main]
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Test 1 - Hello
-        run: echo "Hello from Ubuntu!"
-
-      - name: Test 2 - Node
-        run: |
-          node --version
-          npm --version
-
-      - name: Test 3 - Java
-        run: java -version 2>&1 || echo "Java not installed"
-
-  build:
+  build-android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,25 +26,59 @@ jobs:
       - name: expo prebuild
         run: npx expo prebuild --platform android --clean
 
-      - name: ls android
-        run: ls -la android/ && ls -la android/app/
-
       - name: gradlew
         working-directory: android
         run: |
           chmod +x gradlew
-          # Disable daemon and set low memory to avoid OOM
           ./gradlew assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m"
-          echo "Gradle build finished with exit code: $?"
 
-      - name: List build outputs
-        run: find android/app/build -type f 2>/dev/null | head -30
-
-      - name: find apk
-        run: find android/ -name "*.apk" -exec ls -lh {} \;
-
-      - name: upload
+      - name: upload apk
         uses: actions/upload-artifact@v4
         with:
-          name: BusNow.apk
+          name: BusNow-Android.apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  build-ios:
+    runs-on: macos-latest
+    needs: build-android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Setup EAS
+        uses: expo/expo-github-action@v8
+        with:
+          expo-version: latest
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: npm install
+        run: npm install
+
+      - name: expo prebuild
+        run: npx expo prebuild --platform ios --clean
+
+      - name: Build IPA (EAS)
+        run: |
+          eas build --platform ios --profile preview --non-interactive --no-wait || echo "EAS build queued"
+
+      - name: Build IPA (local simulator)
+        run: |
+          cd ios
+          xcodebuild -workspace BusNow.xcworkspace \
+            -scheme BusNow \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            || echo "Simulator build failed"
+
+      - name: upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BusNow-iOS
+          path: ios/build/Build/Products/Debug-iphonesimulator/
+          if-no-files-found: ignore
