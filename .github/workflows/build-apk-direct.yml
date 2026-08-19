@@ -45,7 +45,14 @@ jobs:
 
       - name: gradlew
         working-directory: android
-        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon -Dorg.gradle.jvmargs=-Xmx1g
+        run: |
+          chmod +x gradlew
+          # Disable daemon and set low memory to avoid OOM
+          ./gradlew assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx1536m"
+          echo "Gradle build finished with exit code: $?"
+
+      - name: List build outputs
+        run: find android/app/build -type f 2>/dev/null | head -30
 
       - name: find apk
         run: find android/ -name "*.apk" -exec ls -lh {} \;
