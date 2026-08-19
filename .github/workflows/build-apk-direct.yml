@@ -48,7 +48,16 @@ jobs:
       - name: Build Debug APK
         if: ${{ !inputs.release }}
         working-directory: android
-        run: ./gradlew assembleDebug --info --stacktrace
+        run: |
+          ./gradlew assembleDebug --info --stacktrace 2>&1 | tee build.log
+          echo "EXIT_CODE=$?" >> $GITHUB_ENV
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: android/build.log
 
       - name: Upload Debug APK
         if: ${{ !inputs.release }}
