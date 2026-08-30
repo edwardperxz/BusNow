@@ -3,14 +3,23 @@ import { StyleSheet, Text, View } from 'react-native';
 import MapView, { Callout, Marker, Polyline, Region } from 'react-native-maps';
 
 import { useSettings } from '../../../context/SettingsContext';
-import { OpenFreeMapHandle, OpenFreeMapViewProps } from './OpenFreeMapView.types';
+import type { OpenFreeMapHandle, OpenFreeMapViewProps, TripMapSegment } from './OpenFreeMapView.types';
+import { polylineMidpoint, isRenderableCoordinate, sanitizeCoordinates } from '../../../utils/geo';
+import { getTheme } from '../../../styles/colors';
+import { withAlpha } from '../utils/colorAlpha';
 import {
   ROUTE_POLYLINE_VISIBLE_WIDTH,
   ROUTE_POLYLINE_HIT_AREA_WIDTH,
+  ROUTE_POLYLINE_SELECTED_WIDTH,
+  ROUTE_POLYLINE_CASING_COLOR,
+  ROUTE_POLYLINE_CASING_EXTRA_WIDTH,
+  SEGMENT_DIMMED_OPACITY,
+  WALK_LINE_WIDTH,
+  WALK_LINE_SELECTED_WIDTH,
+  WALK_DASH_NATIVE,
   MAP_MIN_ZOOM,
   MAP_MAX_ZOOM,
   DARK_MAP_STYLE,
-  TRIP_SEGMENT_COLORS,
 } from '../constants';
 
 const MAP_DELTA = {
@@ -31,20 +40,41 @@ const MAP_EDGE_PADDING = {
   left: 60,
 };
 
+// Referencia estable para los props opcionales de coordenadas: evita que un `[]` nuevo en cada
+// render reinicie los efectos de encuadre.
+const EMPTY_COORDINATES: never[] = [];
+
+/** Respiro para agrupar las llegadas escalonadas de geometría antes de encuadrar (ms). */
+const BOUNDS_SETTLE_MS = 180;
+
+/**
+ * Última línea de defensa antes del mapa NATIVO. `fitToCoordinates` y `animateToRegion` con una
+ * coordenada fuera del planeta no lanzan un error de JavaScript en iOS: lanzan una excepción de
+ * Objective-C y la app se cierra de golpe. El origen se sanea en `supabaseTransport`, pero esto
+ * cuesta nada y convierte una caída en, como mucho, un encuadre menos.
+ */
+function safeFit(
+  map: MapView | null,
+  coordinates: Array<{ latitude: number; longitude: number }>,
+  options: { edgePadding: { top: number; right: number; bottom: number; left: number }; animated: boolean }
+): void {
+  const clean = sanitizeCoordinates(coordinates);
+  if (!map || clean.length === 0) {
+    return;
+  }
+  map.fitToCoordinates(clean, options);
+}
+
 const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
   (
     {
       initialCenter,
       initialFocus,
       location,
-      routeCoordinates,
-      etaCoordinates,
-      transferRouteCoordinates,
-      secondTransferRouteCoordinates,
-      originWalkCoordinates,
-      transferWalkCoordinates,
-      legLabels,
-      tripSegmentMarkers,
+      routeCoordinates = EMPTY_COORDINATES,
+      segments,
+      selectedSegmentId,
+      onSegmentPress,
       boundsCoordinates,
       stops,
       focusedStop,
@@ -68,6 +98,10 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
   ) => {
     const { t, mapType, theme } = useSettings();
     const isDark = theme === 'dark';
+    const colors = getTheme(isDark);
+    // Hay algo trazado en el mapa: el viaje por tramos o el trazado simple de una ruta. Mientras lo
+    // haya, los encuadres automáticos de "centrar en el usuario"/"centrar en el lugar" ceden el paso.
+    const hasActiveTrace = (segments?.length ?? 0) > 0 || routeCoordinates.length >= 2;
     // El estilo oscuro (customMapStyle) solo aplica al mapa Estándar (Google Maps): en híbrido
     // (satélite) no tiene efecto. En Apple Maps (iOS) el aspecto lo controla userInterfaceStyle.
     const customMapStyle = isDark && mapType === 'standard' ? DARK_MAP_STYLE : undefined;
@@ -97,10 +131,10 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     // Centra el mapa en la ubicación del usuario una sola vez, al resolver el GPS al arrancar.
     // No interfiere si ya hay un lugar/ruta activos (esos tienen su propio encuadre).
     useEffect(() => {
-      if (!location || !mapRef.current || hasCenteredOnUserRef.current) {
+      if (!location || !mapRef.current || hasCenteredOnUserRef.current || !isRenderableCoordinate(location)) {
         return;
       }
-      if (selectedPlace || routeCoordinates.length >= 2) {
+      if (selectedPlace || hasActiveTrace) {
         hasCenteredOnUserRef.current = true;
         return;
       }
@@ -109,11 +143,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
         { latitude: location.latitude, longitude: location.longitude, ...MAP_DELTA },
         600
       );
-    }, [location, selectedPlace, routeCoordinates]);
+    }, [location, selectedPlace, hasActiveTrace]);
 
     useImperativeHandle(ref, () => ({
       centerOnUser: () => {
-        if (!location || !mapRef.current) {
+        if (!location || !mapRef.current || !isRenderableCoordinate(location)) {
           return;
         }
 
@@ -126,15 +160,22 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           600
         );
       },
+      fitToCoordinates: (coordinates, options) => {
+        const padding = options?.padding ?? 90;
+        safeFit(mapRef.current, coordinates, {
+          edgePadding: { top: padding, right: padding, bottom: padding, left: padding },
+          animated: true,
+        });
+      },
     }));
 
     useEffect(() => {
-      if (!selectedPlace || !mapRef.current) {
+      if (!selectedPlace || !mapRef.current || !isRenderableCoordinate(selectedPlace)) {
         return;
       }
 
       // Si hay una ruta trazada, el encuadre de la ruta tiene prioridad sobre centrar el lugar.
-      if (routeCoordinates.length >= 2) {
+      if (hasActiveTrace) {
         return;
       }
 
@@ -146,7 +187,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
         },
         700
       );
-    }, [selectedPlace, routeCoordinates]);
+    }, [selectedPlace, hasActiveTrace]);
 
     // Encuadra el viaje completo: ruta de bus + destino seleccionado. Usa `boundsCoordinates`
     // (trazado COMPLETO, sin recortar por la animación de dibujado progresivo) cuando se provee,
@@ -154,47 +195,147 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     // en el comportamiento anterior (usar directamente las coordenadas de render).
     // Con enfoque fijo (detalle de ruta) se omite: el mapa se queda en la primera parada.
     const routeBoundsPoints = useMemo(
-      () =>
-        boundsCoordinates ?? [
-          ...(originWalkCoordinates ?? []),
-          ...routeCoordinates,
-          ...(transferRouteCoordinates ?? []),
-          ...(secondTransferRouteCoordinates ?? []),
-          ...(transferWalkCoordinates ?? []).flat(),
-        ],
-      [
-        boundsCoordinates,
-        originWalkCoordinates,
-        routeCoordinates,
-        transferRouteCoordinates,
-        secondTransferRouteCoordinates,
-        transferWalkCoordinates,
-      ]
+      () => boundsCoordinates ?? routeCoordinates,
+      [boundsCoordinates, routeCoordinates]
     );
+
+    // Tramos dibujables, con el SELECCIONADO al final: en Android `Polyline.zIndex` no se respeta,
+    // así que el resalte depende del orden de render.
+    const orderedSegments = useMemo(() => {
+      const drawable = (segments ?? [])
+        .map((segment) => {
+          const coordinates = sanitizeCoordinates(segment.coordinates);
+          return coordinates === segment.coordinates ? segment : { ...segment, coordinates };
+        })
+        .filter((segment) => segment.coordinates.length >= 2);
+      if (!selectedSegmentId) {
+        return drawable;
+      }
+      return [
+        ...drawable.filter((segment) => segment.id !== selectedSegmentId),
+        ...drawable.filter((segment) => segment.id === selectedSegmentId),
+      ];
+    }, [segments, selectedSegmentId]);
+
+    // Número de orden y extremos de cada tramo: se posicionan con las coordenadas COMPLETAS para
+    // que no se desplacen mientras la línea se dibuja.
+    //
+    // El memo se ancla a una CLAVE del trazado completo, no al array `segments`: durante el dibujado
+    // progresivo llega un `segments` nuevo en cada paso, pero las coordenadas completas no cambian.
+    // Sin la clave, todos estos marcadores se remontaban decenas de veces por segundo — que es lo
+    // más caro que se puede hacer en un mapa nativo.
+    const annotationsKey = (segments ?? [])
+      .map((segment) => {
+        const points = segment.fullCoordinates ?? segment.coordinates;
+        return `${segment.id}:${segment.color}:${segment.order}:${points.length}`;
+      })
+      .join('|');
+
+    const segmentAnnotations = useMemo(
+      () =>
+        (segments ?? [])
+          .map((segment) => {
+            const points = segment.fullCoordinates ?? segment.coordinates;
+            if (points.length < 2) {
+              return null;
+            }
+            const midpoint = polylineMidpoint(points);
+            return {
+              id: segment.id,
+              color: segment.color,
+              order: segment.order,
+              midpoint,
+              start: points[0],
+              end: points[points.length - 1],
+            };
+          })
+          .filter((annotation): annotation is NonNullable<typeof annotation> => annotation !== null),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [annotationsKey]
+    );
+
+    const renderSegment = (segment: TripMapSegment) => {
+      const isSelected = selectedSegmentId === segment.id;
+      const isDimmed = Boolean(selectedSegmentId) && !isSelected;
+      const strokeColor = isDimmed ? withAlpha(segment.color, SEGMENT_DIMMED_OPACITY) : segment.color;
+      const isBus = segment.kind === 'bus';
+      // El trazo aún se está dibujando: sus coordenadas son un recorte del trazado completo. La
+      // capa transparente de toque se omite mientras tanto — es invisible, no se puede tocar un
+      // tramo a medio dibujar y duplicaba los puntos enviados al mapa en cada paso.
+      const isDrawing = Boolean(segment.fullCoordinates) && segment.coordinates !== segment.fullCoordinates;
+      const width = isBus
+        ? isSelected
+          ? ROUTE_POLYLINE_SELECTED_WIDTH
+          : ROUTE_POLYLINE_VISIBLE_WIDTH
+        : isSelected
+        ? WALK_LINE_SELECTED_WIDTH
+        : WALK_LINE_WIDTH;
+
+      return (
+        <React.Fragment key={`segment-${segment.id}`}>
+          {onSegmentPress && !isDrawing ? (
+            <Polyline
+              coordinates={segment.coordinates}
+              strokeColor="transparent"
+              strokeWidth={ROUTE_POLYLINE_HIT_AREA_WIDTH}
+              lineCap="round"
+              lineJoin="round"
+              tappable
+              onPress={() => onSegmentPress(segment.id)}
+            />
+          ) : null}
+          {isBus ? (
+            <Polyline
+              coordinates={segment.coordinates}
+              strokeColor={
+                isDimmed ? withAlpha(ROUTE_POLYLINE_CASING_COLOR, SEGMENT_DIMMED_OPACITY) : ROUTE_POLYLINE_CASING_COLOR
+              }
+              strokeWidth={width + ROUTE_POLYLINE_CASING_EXTRA_WIDTH}
+              lineCap="round"
+              lineJoin="round"
+            />
+          ) : null}
+          <Polyline
+            coordinates={segment.coordinates}
+            strokeColor={strokeColor}
+            strokeWidth={width}
+            lineCap="round"
+            lineJoin="round"
+            lineDashPattern={isBus ? undefined : WALK_DASH_NATIVE}
+          />
+        </React.Fragment>
+      );
+    };
+    // Encuadre agrupado. Los tramos del viaje resuelven su geometría uno a uno (cada uno con su
+    // petición a OSRM), así que los límites cambian varias veces seguidas en el primer segundo. Sin
+    // agrupar, cada llegada lanzaba su propio `fitToCoordinates` animado y el mapa se pasaba ese
+    // segundo saltando de encuadre en encuadre. Con un respiro corto se hace UN solo encuadre, ya
+    // con todos los tramos resueltos.
     useEffect(() => {
       if (!mapRef.current || routeBoundsPoints.length < 2 || initialFocus) {
         return;
       }
 
-      const focusPoints = [
-        ...routeBoundsPoints,
-        // El indicador "bájate aquí" (parada real, no el fin del trazo dibujado) SIEMPRE debe
-        // quedar dentro del encuadre: sin esto, cuando la parada real cae unos metros fuera del
-        // trazo (por la proyección sobre la carretera), el mapa se ajusta tan de cerca que el
-        // marcador queda fuera de vista y hay que alejar el zoom a mano para verlo.
-        ...(routeDestination ? [routeDestination] : []),
-        ...(passengerPoint ? [passengerPoint] : []),
-      ];
-      mapRef.current.fitToCoordinates(focusPoints, {
-        edgePadding: MAP_EDGE_PADDING,
-        animated: true,
-      });
+      const timer = setTimeout(() => {
+        const focusPoints = [
+          ...routeBoundsPoints,
+          // El indicador "bájate aquí" (parada real, no el fin del trazo dibujado) SIEMPRE debe
+          // quedar dentro del encuadre: sin esto, cuando la parada real cae unos metros fuera del
+          // trazo (por la proyección sobre la carretera), el mapa se ajusta tan de cerca que el
+          // marcador queda fuera de vista y hay que alejar el zoom a mano para verlo.
+          ...(routeDestination ? [routeDestination] : []),
+          ...(passengerPoint ? [passengerPoint] : []),
+        ];
+        safeFit(mapRef.current, focusPoints, { edgePadding: MAP_EDGE_PADDING, animated: true });
+      }, BOUNDS_SETTLE_MS);
+
+      return () => clearTimeout(timer);
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [routeBoundsPoints, routeDestination, passengerPoint, initialFocus]);
 
     // Centra el mapa en la parada seleccionada (p. ej. al tocarla en la lista de paradas).
     useEffect(() => {
-      if (focusedStop && mapRef.current) {
+      if (focusedStop && mapRef.current && isRenderableCoordinate(focusedStop)) {
         mapRef.current.animateToRegion(
           { latitude: focusedStop.latitude, longitude: focusedStop.longitude, ...STOP_FOCUS_DELTA },
           500
@@ -210,8 +351,10 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
         return;
       }
 
-      const coordinates = [manualOrigin, manualDestination].filter(
-        (coordinate): coordinate is { latitude: number; longitude: number } => Boolean(coordinate)
+      const coordinates = sanitizeCoordinates(
+        [manualOrigin, manualDestination].filter(
+          (coordinate): coordinate is { latitude: number; longitude: number } => Boolean(coordinate)
+        )
       );
 
       if (coordinates.length === 0) {
@@ -230,10 +373,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
         return;
       }
 
-      mapRef.current.fitToCoordinates(coordinates, {
-        edgePadding: MAP_EDGE_PADDING,
-        animated: true,
-      });
+      safeFit(mapRef.current, coordinates, { edgePadding: MAP_EDGE_PADDING, animated: true });
     }, [manualOrigin, manualDestination]);
 
     return (
@@ -270,7 +410,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             }
           }}
         >
-          {routeCoordinates.length > 0 && (
+          {/* Trazado del viaje: un tramo por polilínea, con identidad y color propios. */}
+          {orderedSegments.map(renderSegment)}
+
+          {/* Trazado simple de UNA ruta (exploración/detalle): solo cuando no hay viaje activo. */}
+          {orderedSegments.length === 0 && routeCoordinates.length > 0 && (
             <>
               {enablePolylineHitArea && (
                 <Polyline
@@ -292,25 +436,24 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
                   trazado sobre el mapa base (patrón Rome2Rio/Citymapper). */}
               <Polyline
                 coordinates={routeCoordinates}
-                strokeColor="rgba(15, 23, 42, 0.35)"
-                strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH + 5}
+                strokeColor={ROUTE_POLYLINE_CASING_COLOR}
+                strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH + ROUTE_POLYLINE_CASING_EXTRA_WIDTH}
                 lineCap="round"
               />
               <Polyline
                 coordinates={routeCoordinates}
-                strokeColor={TRIP_SEGMENT_COLORS.bus1}
+                strokeColor={colors.primary}
                 strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH}
                 lineCap="round"
-                lineDashPattern={[]}
               />
             </>
           )}
 
-          {routeOrigin && (
+          {isRenderableCoordinate(routeOrigin) && routeOrigin && (
             <Marker coordinate={routeOrigin} pinColor="#22C55E" title={routeOrigin.address || t('map.markerOrigin')} />
           )}
 
-          {routeDestination && (
+          {isRenderableCoordinate(routeDestination) && routeDestination && (
             <Marker
               coordinate={routeDestination}
               // Cuando este punto es la parada de BAJADA de un viaje activo (routeDestinationLabel
@@ -323,77 +466,10 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             />
           )}
 
-          {transferRouteCoordinates && transferRouteCoordinates.length > 0 && (
-            <>
-              <Polyline
-                coordinates={transferRouteCoordinates}
-                strokeColor="rgba(15, 23, 42, 0.35)"
-                strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH + 5}
-                lineCap="round"
-              />
-              <Polyline
-                coordinates={transferRouteCoordinates}
-                strokeColor={TRIP_SEGMENT_COLORS.bus2}
-                strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH}
-                lineCap="round"
-                lineDashPattern={[]}
-              />
-            </>
-          )}
-
-          {secondTransferRouteCoordinates && secondTransferRouteCoordinates.length > 0 && (
-            <>
-              <Polyline
-                coordinates={secondTransferRouteCoordinates}
-                strokeColor="rgba(15, 23, 42, 0.35)"
-                strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH + 5}
-                lineCap="round"
-              />
-              <Polyline
-                coordinates={secondTransferRouteCoordinates}
-                strokeColor={TRIP_SEGMENT_COLORS.bus3}
-                strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH}
-                lineCap="round"
-                lineDashPattern={[]}
-              />
-            </>
-          )}
-
-          {(transferWalkCoordinates ?? []).map((coordinates, index) =>
-            coordinates.length > 0 ? (
-              <Polyline
-                key={`transfer-walk-${index}`}
-                coordinates={coordinates}
-                strokeColor={index === 0 ? TRIP_SEGMENT_COLORS.transferWalk1 : TRIP_SEGMENT_COLORS.transferWalk2}
-                strokeWidth={3}
-                lineDashPattern={[2, 4]}
-              />
-            ) : null
-          )}
-
-          {etaCoordinates.length > 0 && (
-            // Hoy este slot se usa como la caminata final (parada de bajada → destino real).
-            <Polyline
-              coordinates={etaCoordinates}
-              strokeColor={TRIP_SEGMENT_COLORS.finalWalk}
-              strokeWidth={3}
-              lineDashPattern={[2, 4]}
-            />
-          )}
-
-          {originWalkCoordinates && originWalkCoordinates.length > 0 && (
-            <Polyline
-              coordinates={originWalkCoordinates}
-              strokeColor={TRIP_SEGMENT_COLORS.originWalk}
-              strokeWidth={3}
-              lineDashPattern={[2, 4]}
-            />
-          )}
-
           {/* Indicador de inicio/fin de cada tramo del viaje activo (mismo estilo visual que las
               paradas públicas: círculo blanco con borde de color), coloreado con el color propio
               de ESE tramo — permite ver de un vistazo dónde empieza y termina cada tramo. */}
-          {(tripSegmentMarkers ?? []).flatMap((segment) => [
+          {segmentAnnotations.flatMap((segment) => [
             { key: `${segment.id}-start`, coordinate: segment.start, color: segment.color },
             { key: `${segment.id}-end`, coordinate: segment.end, color: segment.color },
           ]).map((point) => (
@@ -410,7 +486,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           ))}
 
           {/* Paradas públicas: puntos fijos con su nombre (dónde subir/bajar). No es el bus. */}
-          {(stops ?? []).map((stop) => {
+          {(stops ?? []).filter((stop) => isRenderableCoordinate(stop)).map((stop) => {
             const isSelected = focusedStop?.id === stop.id;
             const isAlightStop = alightStopId === stop.id;
             const wasSelected = previousFocusedStopIdRef.current === stop.id;
@@ -460,28 +536,33 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             );
           })}
 
-          {(legLabels ?? []).map((label) => (
-            <Marker
-              key={`leg-${label.order}`}
-              coordinate={{ latitude: label.latitude, longitude: label.longitude }}
-              anchor={{ x: 0.5, y: 0.5 }}
-              tracksViewChanges={false}
-            >
-              <View style={styles.legBadge}>
-                <Text style={styles.legBadgeText}>{label.order}</Text>
-              </View>
-            </Marker>
-          ))}
+          {/* Número de orden en el centro de cada tramo, con su color: relaciona el trazo con la
+              fila correspondiente del itinerario. Al tocarlo se selecciona ese tramo. */}
+          {segmentAnnotations.map((segment) =>
+            segment.midpoint ? (
+              <Marker
+                key={`leg-${segment.id}`}
+                coordinate={{ latitude: segment.midpoint.latitude, longitude: segment.midpoint.longitude }}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
+                onPress={() => onSegmentPress?.(segment.id)}
+              >
+                <View style={[styles.legBadge, { backgroundColor: segment.color }]}>
+                  <Text style={styles.legBadgeText}>{segment.order}</Text>
+                </View>
+              </Marker>
+            ) : null
+          )}
 
-          {location && (
+          {location && isRenderableCoordinate(location) && (
             <Marker coordinate={location} pinColor="#0EA5E9" title={t('map.markerYourLocation')} />
           )}
 
-          {manualOrigin && (
+          {isRenderableCoordinate(manualOrigin) && manualOrigin && (
             <Marker coordinate={manualOrigin} pinColor="#F59E0B" title={t('map.markerPinnedOrigin')} />
           )}
 
-          {manualDestination && (
+          {isRenderableCoordinate(manualDestination) && manualDestination && (
             <Marker coordinate={manualDestination} pinColor="#E65100" title={t('map.markerPinnedDestination')} />
           )}
 
@@ -493,6 +574,14 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
 );
 
 OpenFreeMapView.displayName = 'OpenFreeMapView';
+
+/**
+ * Memorizado: la pantalla del mapa se re-renderiza en cada paso del dibujado progresivo del viaje.
+ * Con `React.memo`, los pasos en los que ninguna prop del mapa cambia (los que solo mueven estado
+ * de los paneles) no llegan siquiera a tocar el mapa nativo.
+ */
+const MemoizedOpenFreeMapView = React.memo(OpenFreeMapView);
+MemoizedOpenFreeMapView.displayName = 'OpenFreeMapView';
 
 const styles = StyleSheet.create({
   container: {
@@ -570,4 +659,4 @@ const styles = StyleSheet.create({
   },
 });
 
-export default OpenFreeMapView;
+export default MemoizedOpenFreeMapView;

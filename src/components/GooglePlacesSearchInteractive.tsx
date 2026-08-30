@@ -26,6 +26,7 @@ import { useSearchController } from '../features/map/hooks/useSearchController';
 import { useAuth } from '../context/AuthContext';
 import { getDeviceId } from '../utils/deviceId';
 import { SAME_STREET_RADIUS_METERS, DESTINATION_RADIUS_METERS } from '../features/map/constants';
+import { getSearchSheetPartialHeight, getSearchSheetPeekHeight } from './searchSheetMetrics';
 
 interface Place {
   place_id: string;
@@ -222,14 +223,11 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   // el borde de la pantalla y siga siendo cómodo de arrastrar.
   const expandedTopGap = Math.max(insets.top + 24, isLandscape ? 32 : 88);
   const sheetHeight = Math.max(260, Math.floor(windowHeight - expandedTopGap));
-  const partialVisibleHeight = isDesktop
-    ? 260
-    : isLandscape
-      ? (isSmallPhone ? 150 : 168)
-      : isSmallPhone
-        ? 196
-        : 210;
-  const hiddenPeekHeight = isLandscape ? 56 : 64;
+  // Las alturas visibles viven en `searchSheetMetrics` porque los overlays del mapa se anclan
+  // encima del sheet y necesitan exactamente estas cifras.
+  const sheetLayout = { isDesktop, isLandscape, isSmallPhone };
+  const partialVisibleHeight = getSearchSheetPartialHeight(sheetLayout);
+  const hiddenPeekHeight = getSearchSheetPeekHeight(sheetLayout);
 
   const snapPoints = useMemo(
     () => getSnapPoints(sheetHeight, partialVisibleHeight, hiddenPeekHeight),

@@ -3,20 +3,35 @@ import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import maplibregl from 'maplibre-gl';
 
 import { useSettings } from '../../../context/SettingsContext';
-import { OpenFreeMapHandle, OpenFreeMapViewProps } from './OpenFreeMapView.types';
+import type { OpenFreeMapHandle, OpenFreeMapViewProps, TripMapSegment } from './OpenFreeMapView.types';
+import { getTheme } from '../../../styles/colors';
+import { polylineMidpoint, isRenderableCoordinate, sanitizeCoordinates } from '../../../utils/geo';
 import {
   ROUTE_POLYLINE_VISIBLE_WIDTH,
   ROUTE_POLYLINE_HIT_AREA_WIDTH,
+  ROUTE_POLYLINE_SELECTED_WIDTH,
+  ROUTE_POLYLINE_CASING_COLOR,
+  ROUTE_POLYLINE_CASING_EXTRA_WIDTH,
+  SEGMENT_DIMMED_OPACITY,
+  WALK_LINE_WIDTH,
+  WALK_LINE_SELECTED_WIDTH,
+  WALK_DASH_WEB,
   MAP_MIN_ZOOM,
   MAP_MAX_ZOOM,
   CHIRIQUI_BOUNDS,
   OPENFREEMAP_STYLE_URL_LIGHT,
   OPENFREEMAP_STYLE_URL_DARK,
-  TRIP_SEGMENT_COLORS,
 } from '../constants';
 
 // Nivel de zoom calle usado al centrar una parada seleccionada, más cercano que el encuadre normal.
 const STOP_FOCUS_ZOOM = 17;
+
+// Referencia estable para los props opcionales de coordenadas.
+const EMPTY_COORDINATES: never[] = [];
+
+// Respiro antes de encuadrar: los tramos del viaje resuelven su geometría uno por uno, así que sin
+// esta espera el mapa encadenaría varias animaciones de cámara seguidas al trazar un destino.
+const BOUNDS_SETTLE_MS = 180;
 
 function ensureMapLibreCss() {
   if (typeof document === 'undefined') {
@@ -35,7 +50,10 @@ function ensureMapLibreCss() {
   document.head.appendChild(link);
 }
 
-function toFeatureCollection(points: Array<{ latitude: number; longitude: number }>) {
+function toFeatureCollection(rawPoints: Array<{ latitude: number; longitude: number }>) {
+  // Misma defensa que en la variante nativa: un punto fuera del planeta (una longitud guardada sin
+  // punto decimal, por ejemplo) descuadra el encuadre entero del mapa.
+  const points = sanitizeCoordinates(rawPoints);
   return {
     type: 'FeatureCollection' as const,
     features: points.length
@@ -53,18 +71,39 @@ function toFeatureCollection(points: Array<{ latitude: number; longitude: number
   };
 }
 
-function toMultiLineFeatureCollection(lines: Array<Array<{ latitude: number; longitude: number }>>) {
+/**
+ * Tramos del viaje como una sola fuente GeoJSON: cada tramo lleva su color, tipo y estado de
+ * selección en `properties`, de modo que las capas pintan y atenúan por dato (`['get', ...]`) sin
+ * necesitar una fuente por tramo.
+ */
+function toSegmentFeatureCollection(segments: TripMapSegment[], selectedSegmentId: string | null | undefined) {
+  const hasSelection = Boolean(selectedSegmentId);
   return {
     type: 'FeatureCollection' as const,
-    features: lines
-      .filter((points) => points.length >= 2)
-      .map((points) => ({
+    features: segments
+      .map((segment) => {
+        const coordinates = sanitizeCoordinates(segment.coordinates);
+        return coordinates === segment.coordinates ? segment : { ...segment, coordinates };
+      })
+      .filter((segment) => segment.coordinates.length >= 2)
+      // El tramo seleccionado va al final: dentro de una capa, MapLibre dibuja las features en el
+      // orden de la fuente, así que el resaltado queda por encima de los tramos atenuados.
+      .slice()
+      .sort((a, b) => Number(a.id === selectedSegmentId) - Number(b.id === selectedSegmentId))
+      .map((segment) => ({
         type: 'Feature' as const,
         geometry: {
           type: 'LineString' as const,
-          coordinates: points.map((point) => [point.longitude, point.latitude]),
+          coordinates: segment.coordinates.map((point) => [point.longitude, point.latitude]),
         },
-        properties: {},
+        properties: {
+          segmentId: segment.id,
+          kind: segment.kind,
+          color: segment.color,
+          order: segment.order,
+          selected: hasSelection && selectedSegmentId === segment.id,
+          dimmed: hasSelection && selectedSegmentId !== segment.id,
+        },
       })),
   };
 }
@@ -84,14 +123,10 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       initialCenter,
       initialFocus,
       location,
-      routeCoordinates,
-      etaCoordinates,
-      transferRouteCoordinates,
-      secondTransferRouteCoordinates,
-      originWalkCoordinates,
-      transferWalkCoordinates,
-      legLabels,
-      tripSegmentMarkers,
+      routeCoordinates = EMPTY_COORDINATES,
+      segments,
+      selectedSegmentId,
+      onSegmentPress,
       boundsCoordinates,
       stops,
       focusedStop,
@@ -114,6 +149,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     const { t, theme } = useSettings();
     // El mapa Estándar alterna entre estilo claro y oscuro según el tema elegido en Ajustes.
     const styleUrl = theme === 'dark' ? OPENFREEMAP_STYLE_URL_DARK : OPENFREEMAP_STYLE_URL_LIGHT;
+    const colors = getTheme(theme === 'dark');
     const { width, height } = useWindowDimensions();
     const isLandscape = width > height;
     const webMinHeight = isLandscape ? 260 : 320;
@@ -145,21 +181,45 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     // Los listeners del área de toque de la ruta se registran una sola vez: en MapLibre las
     // suscripciones por capa persisten aunque la capa se recree tras un setStyle (cambio de tema).
     const hitAreaBoundRef = useRef(false);
+    // Ídem para los listeners de los tramos del viaje (`trip-segment-hit-area`).
+    const tripSegmentsBoundRef = useRef(false);
 
     // Callbacks del padre guardados en un ref: el mapa se crea una sola vez (al montar) y los
     // handlers leen siempre la última versión, sin recrear el mapa cuando cambian (evita el
     // teardown/rebuild completo del mapa en cada interacción → arranque y uso más fluidos).
-    const callbacksRef = useRef({ onRegionChange, onMapClick, onInteractionStart, onInteractionEnd, onPolylineTap });
-    callbacksRef.current = { onRegionChange, onMapClick, onInteractionStart, onInteractionEnd, onPolylineTap };
+    const callbacksRef = useRef({
+      onRegionChange,
+      onMapClick,
+      onInteractionStart,
+      onInteractionEnd,
+      onPolylineTap,
+      onSegmentPress,
+    });
+    callbacksRef.current = {
+      onRegionChange,
+      onMapClick,
+      onInteractionStart,
+      onInteractionEnd,
+      onPolylineTap,
+      onSegmentPress,
+    };
 
     useImperativeHandle(ref, () => ({
       centerOnUser: () => {
-        if (!mapRef.current || !location) return;
+        if (!mapRef.current || !location || !isRenderableCoordinate(location)) return;
         mapRef.current.easeTo({
           center: [location.longitude, location.latitude],
           zoom: 15,
           duration: 600,
         });
+      },
+      fitToCoordinates: (coordinates, options) => {
+        const map = mapRef.current;
+        const clean = sanitizeCoordinates(coordinates);
+        if (!map || clean.length === 0) return;
+        const bounds = new maplibregl.LngLatBounds();
+        clean.forEach((point) => bounds.extend([point.longitude, point.latitude]));
+        map.fitBounds(bounds, { padding: options?.padding ?? 90, maxZoom: 16, duration: 600 });
       },
     }));
 
@@ -244,37 +304,98 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     const mapData = useMemo(
       () => ({
         routeData: toFeatureCollection(routeCoordinates),
-        etaData: toFeatureCollection(etaCoordinates),
-        transferRouteData: toFeatureCollection(transferRouteCoordinates ?? []),
-        secondTransferRouteData: toFeatureCollection(secondTransferRouteCoordinates ?? []),
-        originWalkData: toFeatureCollection(originWalkCoordinates ?? []),
-        transferWalkData1: toFeatureCollection((transferWalkCoordinates ?? [])[0] ?? []),
-        transferWalkData2: toFeatureCollection((transferWalkCoordinates ?? [])[1] ?? []),
+        tripSegmentsData: toSegmentFeatureCollection(segments ?? [], selectedSegmentId),
       }),
-      [
-        routeCoordinates,
-        etaCoordinates,
-        transferRouteCoordinates,
-        secondTransferRouteCoordinates,
-        originWalkCoordinates,
-        transferWalkCoordinates,
-      ]
+      [routeCoordinates, segments, selectedSegmentId]
     );
 
-    // Reaplica fuentes/capas/marcadores. Se llama al cargar el mapa, al cambiar los datos y
-    // tras un setStyle (cambio de tema), que borra las capas personalizadas del estilo anterior.
-    const applyData = useCallback(() => {
-      const map = mapRef.current;
-      if (!map) return;
+    // Número de orden y extremos de cada tramo: se posicionan con las coordenadas COMPLETAS para
+    // que no se desplacen mientras la línea se dibuja progresivamente.
+    //
+    // El memo se ancla a una CLAVE del trazado completo, no al array `segments`: durante el dibujado
+    // progresivo llega un `segments` nuevo en cada paso, pero las coordenadas completas no cambian.
+    const annotationsKey = (segments ?? [])
+      .map((segment) => {
+        const points = segment.fullCoordinates ?? segment.coordinates;
+        return `${segment.id}:${segment.color}:${segment.order}:${points.length}`;
+      })
+      .join('|');
 
-      {
+    const segmentAnnotations = useMemo(
+      () =>
+        (segments ?? [])
+          .map((segment) => {
+            const points = segment.fullCoordinates ?? segment.coordinates;
+            const midpoint = polylineMidpoint(points);
+            if (points.length < 2 || !midpoint) {
+              return null;
+            }
+            return {
+              id: segment.id,
+              color: segment.color,
+              order: segment.order,
+              midpoint,
+              start: points[0],
+              end: points[points.length - 1],
+            };
+          })
+          .filter((annotation): annotation is NonNullable<typeof annotation> => annotation !== null),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      [annotationsKey]
+    );
+
+    /**
+     * Ejecuta `action` en cuanto el estilo del mapa esté listo (las capas lo necesitan). Mientras el
+     * estilo carga solo se guarda la ÚLTIMA acción pendiente y se suscribe un único `load`: si no,
+     * cada cambio de datos previo a la carga apilaba un listener y al abrir el mapa se rehacía la
+     * geometría tantas veces como actualizaciones hubieran llegado.
+     */
+    const pendingStyleActionRef = useRef<((map: maplibregl.Map) => void) | null>(null);
+    const styleWaiterBoundRef = useRef(false);
+
+    const whenStyleReady = useCallback((action: (map: maplibregl.Map) => void) => {
+      const map = mapRef.current;
+      if (!map) {
+        return;
+      }
+      if (map.isStyleLoaded()) {
+        action(map);
+        return;
+      }
+
+      pendingStyleActionRef.current = action;
+      if (styleWaiterBoundRef.current) {
+        return;
+      }
+      styleWaiterBoundRef.current = true;
+      map.once('load', () => {
+        styleWaiterBoundRef.current = false;
+        const pending = pendingStyleActionRef.current;
+        pendingStyleActionRef.current = null;
+        if (pending && mapRef.current) {
+          pending(mapRef.current);
+        }
+      });
+    }, []);
+
+    // El trabajo del mapa está partido en pasos independientes (geometría, marcadores simples,
+    // anotaciones de tramo, paradas, encuadre) y cada uno se reaplica SOLO cuando cambian sus
+    // propios datos. Antes era un único bloque: cada paso del dibujado progresivo del viaje
+    // destruía y recreaba todos los marcadores del mapa —números, extremos y una parada por punto
+    // de la ruta— decenas de veces por segundo, y de ahí venía el tirón al trazar un destino.
+
+    /**
+     * Fuentes y capas del trazado. Actualizar la geometría es solo un `setData` sobre una fuente ya
+     * existente, así que este paso sí puede correr en cada frame del dibujado sin coste apreciable.
+     */
+    const applyGeometry = useCallback(() => {
+      whenStyleReady((map) => {
         ensureGeoJsonSource(map, 'route-source', mapData.routeData as unknown as GeoJSON.FeatureCollection);
-        ensureGeoJsonSource(map, 'eta-source', mapData.etaData as unknown as GeoJSON.FeatureCollection);
-        ensureGeoJsonSource(map, 'transfer-route-source', mapData.transferRouteData as unknown as GeoJSON.FeatureCollection);
-        ensureGeoJsonSource(map, 'second-transfer-route-source', mapData.secondTransferRouteData as unknown as GeoJSON.FeatureCollection);
-        ensureGeoJsonSource(map, 'origin-walk-source', mapData.originWalkData as unknown as GeoJSON.FeatureCollection);
-        ensureGeoJsonSource(map, 'transfer-walk-source-1', mapData.transferWalkData1 as unknown as GeoJSON.FeatureCollection);
-        ensureGeoJsonSource(map, 'transfer-walk-source-2', mapData.transferWalkData2 as unknown as GeoJSON.FeatureCollection);
+        ensureGeoJsonSource(
+          map,
+          'trip-segments-source',
+          mapData.tripSegmentsData as unknown as GeoJSON.FeatureCollection
+        );
 
         // Capa invisible de detección de toques (debajo de la línea visible).
         if (enablePolylineHitArea && !map.getLayer('route-hit-area')) {
@@ -330,126 +451,120 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             type: 'line',
             source: 'route-source',
             paint: {
-              'line-color': TRIP_SEGMENT_COLORS.bus1,
+              'line-color': colors.primary,
               'line-width': ROUTE_POLYLINE_VISIBLE_WIDTH,
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
           });
         }
 
-        if (!map.getLayer('transfer-route-line-casing')) {
+        // --- Tramos del viaje ---------------------------------------------------------------
+        // Bus y caminata van en capas separadas porque MapLibre NO admite `line-dasharray`
+        // data-driven: el patrón punteado de la caminata no puede salir de `properties`.
+        if (!map.getLayer('trip-segment-casing')) {
           map.addLayer({
-            id: 'transfer-route-line-casing',
+            id: 'trip-segment-casing',
             type: 'line',
-            source: 'transfer-route-source',
+            source: 'trip-segments-source',
+            filter: ['==', ['get', 'kind'], 'bus'],
             paint: {
-              'line-color': 'rgba(15, 23, 42, 0.35)',
-              'line-width': ROUTE_POLYLINE_VISIBLE_WIDTH + 5,
+              'line-color': ROUTE_POLYLINE_CASING_COLOR,
+              'line-width': [
+                'case',
+                ['get', 'selected'],
+                ROUTE_POLYLINE_SELECTED_WIDTH + ROUTE_POLYLINE_CASING_EXTRA_WIDTH,
+                ROUTE_POLYLINE_VISIBLE_WIDTH + ROUTE_POLYLINE_CASING_EXTRA_WIDTH,
+              ],
+              'line-opacity': ['case', ['get', 'dimmed'], SEGMENT_DIMMED_OPACITY, 1],
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
           });
         }
 
-        if (!map.getLayer('transfer-route-line')) {
+        if (!map.getLayer('trip-segment-bus')) {
           map.addLayer({
-            id: 'transfer-route-line',
+            id: 'trip-segment-bus',
             type: 'line',
-            source: 'transfer-route-source',
+            source: 'trip-segments-source',
+            filter: ['==', ['get', 'kind'], 'bus'],
             paint: {
-              'line-color': TRIP_SEGMENT_COLORS.bus2,
-              'line-width': ROUTE_POLYLINE_VISIBLE_WIDTH,
+              'line-color': ['get', 'color'],
+              'line-width': [
+                'case',
+                ['get', 'selected'],
+                ROUTE_POLYLINE_SELECTED_WIDTH,
+                ROUTE_POLYLINE_VISIBLE_WIDTH,
+              ],
+              'line-opacity': ['case', ['get', 'dimmed'], SEGMENT_DIMMED_OPACITY, 1],
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
           });
         }
 
-        if (!map.getLayer('second-transfer-route-line-casing')) {
+        if (!map.getLayer('trip-segment-walk')) {
           map.addLayer({
-            id: 'second-transfer-route-line-casing',
+            id: 'trip-segment-walk',
             type: 'line',
-            source: 'second-transfer-route-source',
+            source: 'trip-segments-source',
+            filter: ['==', ['get', 'kind'], 'walk'],
             paint: {
-              'line-color': 'rgba(15, 23, 42, 0.35)',
-              'line-width': ROUTE_POLYLINE_VISIBLE_WIDTH + 5,
+              'line-color': ['get', 'color'],
+              'line-width': ['case', ['get', 'selected'], WALK_LINE_SELECTED_WIDTH, WALK_LINE_WIDTH],
+              'line-opacity': ['case', ['get', 'dimmed'], SEGMENT_DIMMED_OPACITY, 1],
+              'line-dasharray': [...WALK_DASH_WEB],
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
           });
         }
 
-        if (!map.getLayer('second-transfer-route-line')) {
+        // Área de toque transparente, por ENCIMA de las líneas visibles: capta el clic aunque el
+        // usuario no acierte los 8 px de la línea.
+        if (!map.getLayer('trip-segment-hit-area')) {
           map.addLayer({
-            id: 'second-transfer-route-line',
+            id: 'trip-segment-hit-area',
             type: 'line',
-            source: 'second-transfer-route-source',
+            source: 'trip-segments-source',
             paint: {
-              'line-color': TRIP_SEGMENT_COLORS.bus3,
-              'line-width': ROUTE_POLYLINE_VISIBLE_WIDTH,
+              'line-color': 'transparent',
+              'line-width': ROUTE_POLYLINE_HIT_AREA_WIDTH,
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
           });
         }
 
-        if (!map.getLayer('transfer-walk-line-1')) {
-          map.addLayer({
-            id: 'transfer-walk-line-1',
-            type: 'line',
-            source: 'transfer-walk-source-1',
-            paint: {
-              'line-color': TRIP_SEGMENT_COLORS.transferWalk1,
-              'line-width': 3,
-              'line-dasharray': [1, 2],
-            },
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
+        // Listeners por capa: se registran UNA sola vez. Un `setStyle` (cambio de tema) borra las
+        // capas pero conserva las suscripciones, así que volver a registrarlas las duplicaría.
+        if (!tripSegmentsBoundRef.current) {
+          tripSegmentsBoundRef.current = true;
+          map.on('click', 'trip-segment-hit-area', (event) => {
+            const segmentId = event.features?.[0]?.properties?.segmentId;
+            if (typeof segmentId === 'string') {
+              // Evita que el clic llegue también al `click` general del mapa (fijar origen manual).
+              event.originalEvent?.stopPropagation();
+              callbacksRef.current.onSegmentPress?.(segmentId);
+            }
           });
-        }
-
-        if (!map.getLayer('transfer-walk-line-2')) {
-          map.addLayer({
-            id: 'transfer-walk-line-2',
-            type: 'line',
-            source: 'transfer-walk-source-2',
-            paint: {
-              'line-color': TRIP_SEGMENT_COLORS.transferWalk2,
-              'line-width': 3,
-              'line-dasharray': [1, 2],
-            },
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
+          map.on('mouseenter', 'trip-segment-hit-area', () => {
+            map.getCanvas().style.cursor = 'pointer';
           });
-        }
-
-        if (!map.getLayer('eta-line')) {
-          // Hoy este slot se usa como la caminata final (parada de bajada → destino real). Se
-          // pinta en rosa punteado, igual que el resto de tramos a pie finales, para no confundirse
-          // con el azul sólido del trazado de bus que termina justo antes de este tramo.
-          map.addLayer({
-            id: 'eta-line',
-            type: 'line',
-            source: 'eta-source',
-            paint: {
-              'line-color': TRIP_SEGMENT_COLORS.finalWalk,
-              'line-width': 3,
-              'line-dasharray': [1, 2],
-            },
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
-          });
-        }
-
-        if (!map.getLayer('origin-walk-line')) {
-          map.addLayer({
-            id: 'origin-walk-line',
-            type: 'line',
-            source: 'origin-walk-source',
-            paint: {
-              'line-color': TRIP_SEGMENT_COLORS.originWalk,
-              'line-width': 3,
-              'line-dasharray': [1, 2],
-            },
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
+          map.on('mouseleave', 'trip-segment-hit-area', () => {
+            map.getCanvas().style.cursor = '';
           });
         }
 
         // La ubicación del bus no se dibuja: solo se usa internamente para el ETA.
+      });
+    }, [whenStyleReady, mapData, colors.primary, enablePolylineHitArea]);
 
+    /**
+     * Marcadores fijos (usuario, lugar buscado, origen, destino, origen manual). Se reutilizan
+     * moviéndolos; solo se recrean si cambia su color, que `maplibregl.Marker` no deja modificar.
+     */
+    const applySimpleMarkers = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      {
         const markerConfigs: Array<{
           key: keyof typeof markersRef.current;
           point: { latitude: number; longitude: number } | null;
@@ -488,7 +603,8 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
 
         markerConfigs.forEach(({ key, point, color }) => {
           let current = markersRef.current[key];
-          if (!point) {
+          // Un punto fuera del planeta se trata igual que la ausencia de punto: no se pinta.
+          if (!point || !isRenderableCoordinate(point)) {
             if (current) {
               current.remove();
               markersRef.current[key] = null;
@@ -512,18 +628,30 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             current.setLngLat(lngLat);
           }
         });
+      }
+    }, [t, location, selectedPlace, routeOrigin, routeDestination, routeDestinationLabel, manualOrigin]);
 
+    /**
+     * Números de orden y extremos de cada tramo del viaje. Dependen del trazado COMPLETO, no del
+     * recorte que va revelando la animación: se recrean una vez por viaje, no una vez por frame.
+     */
+    const applySegmentAnnotationMarkers = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      {
         // Números de orden en el centro de cada tramo: se recrean los marcadores en cada cambio.
         legMarkersRef.current.forEach((marker) => marker.remove());
         legMarkersRef.current = [];
-        (legLabels ?? []).forEach((label) => {
+        segmentAnnotations.forEach((annotation) => {
           const element = document.createElement('div');
-          element.textContent = String(label.order);
+          element.textContent = String(annotation.order);
           Object.assign(element.style, {
             width: '24px',
             height: '24px',
             borderRadius: '12px',
-            background: '#475569',
+            // El número lleva el color del tramo: es el vínculo visual con la fila del itinerario.
+            background: annotation.color,
             color: '#FFFFFF',
             fontSize: '13px',
             fontWeight: '700',
@@ -532,47 +660,17 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             justifyContent: 'center',
             border: '2px solid #FFFFFF',
             boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
-          } as Partial<CSSStyleDeclaration>);
-
-          const marker = new maplibregl.Marker({ element })
-            .setLngLat([label.longitude, label.latitude])
-            .addTo(map);
-          legMarkersRef.current.push(marker);
-        });
-
-        // Paradas públicas: un punto por parada con su nombre en popup (dónde subir/bajar).
-        stopMarkersRef.current.forEach((marker) => marker.remove());
-        stopMarkersRef.current = [];
-        (stops ?? []).forEach((stop) => {
-          const isSelected = focusedStop?.id === stop.id;
-          // La parada de BAJADA usa el mismo tamaño que el resto (visible a cualquier zoom, igual
-          // que las demás), solo con color propio (naranja) para distinguirla; se recrea cada vez
-          // que `alightStopId` cambia (las paradas se recrean por completo en cada `applyData`).
-          const isAlightStop = alightStopId === stop.id;
-          const element = document.createElement('div');
-          Object.assign(element.style, {
-            width: isSelected ? '20px' : '14px',
-            height: isSelected ? '20px' : '14px',
-            borderRadius: '50%',
-            background: isAlightStop ? '#FFF7ED' : isSelected ? '#FEF2F2' : '#FFFFFF',
-            border: isAlightStop ? '3px solid #EA580C' : isSelected ? '3px solid #EF4444' : '3px solid #0EA5E9',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
             cursor: 'pointer',
           } as Partial<CSSStyleDeclaration>);
-
-          const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setText(
-            isAlightStop ? t('map.markerAlightStop') : stop.name
-          );
-          const marker = new maplibregl.Marker({ element })
-            .setLngLat([stop.longitude, stop.latitude])
-            .setPopup(popup)
-            .addTo(map);
-          // Al tocar la parada, el mapa se centra en ella (con más zoom) y se avisa para sincronizar la lista.
-          element.addEventListener('click', () => {
-            map.flyTo({ center: [stop.longitude, stop.latitude], zoom: STOP_FOCUS_ZOOM, essential: true });
-            onStopPress?.(stop.id);
+          element.addEventListener('click', (event) => {
+            event.stopPropagation();
+            callbacksRef.current.onSegmentPress?.(annotation.id);
           });
-          stopMarkersRef.current.push(marker);
+
+          const marker = new maplibregl.Marker({ element })
+            .setLngLat([annotation.midpoint.longitude, annotation.midpoint.latitude])
+            .addTo(map);
+          legMarkersRef.current.push(marker);
         });
 
         // Indicadores de inicio/fin de cada tramo del viaje activo: mismo estilo que el marcador
@@ -580,11 +678,8 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
         // ESE tramo para distinguir de un vistazo dónde empieza y termina cada parte del viaje.
         tripSegmentMarkersRef.current.forEach((marker) => marker.remove());
         tripSegmentMarkersRef.current = [];
-        (tripSegmentMarkers ?? []).forEach((segment) => {
-          [
-            { key: `${segment.id}-start`, coordinate: segment.start },
-            { key: `${segment.id}-end`, coordinate: segment.end },
-          ].forEach(({ key, coordinate }) => {
+        segmentAnnotations.forEach((segment) => {
+          [segment.start, segment.end].forEach((coordinate) => {
             const element = document.createElement('div');
             Object.assign(element.style, {
               width: '14px',
@@ -615,34 +710,92 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             tripSegmentMarkersRef.current.push(marker);
           });
         });
+      }
+    }, [segmentAnnotations]);
 
-        // Encuadra el viaje completo (caminata + ruta + destino) una sola vez por cambio, no al
-        // mover buses ni en cada frame del dibujado progresivo. `boundsCoordinates` (trazado
-        // COMPLETO del viaje, sin recortar por la animación) tiene prioridad cuando se provee, así
-        // el zoom no vibra mientras el trazo se dibuja tramo por tramo; si no se provee, cae en el
-        // comportamiento anterior (armar los puntos a partir de las coordenadas de render).
+    /**
+     * Paradas públicas: un punto por parada con su nombre en popup (dónde subir/bajar). Se recrean
+     * solo cuando cambia la lista, la parada enfocada o la de bajada — nunca al dibujar el trazado.
+     */
+    const applyStopMarkers = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      stopMarkersRef.current.forEach((marker) => marker.remove());
+      stopMarkersRef.current = [];
+      (stops ?? []).filter((stop) => isRenderableCoordinate(stop)).forEach((stop) => {
+        const isSelected = focusedStop?.id === stop.id;
+        // La parada de BAJADA usa el mismo tamaño que el resto (visible a cualquier zoom, igual
+        // que las demás), solo con color propio (naranja) para distinguirla.
+        const isAlightStop = alightStopId === stop.id;
+        const element = document.createElement('div');
+        Object.assign(element.style, {
+          width: isSelected ? '20px' : '14px',
+          height: isSelected ? '20px' : '14px',
+          borderRadius: '50%',
+          background: isAlightStop ? '#FFF7ED' : isSelected ? '#FEF2F2' : '#FFFFFF',
+          border: isAlightStop ? '3px solid #EA580C' : isSelected ? '3px solid #EF4444' : '3px solid #0EA5E9',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+          cursor: 'pointer',
+        } as Partial<CSSStyleDeclaration>);
+
+        const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setText(
+          isAlightStop ? t('map.markerAlightStop') : stop.name
+        );
+        const marker = new maplibregl.Marker({ element })
+          .setLngLat([stop.longitude, stop.latitude])
+          .setPopup(popup)
+          .addTo(map);
+        // Al tocar la parada, el mapa se centra en ella (con más zoom) y se avisa para sincronizar la lista.
+        element.addEventListener('click', () => {
+          map.flyTo({ center: [stop.longitude, stop.latitude], zoom: STOP_FOCUS_ZOOM, essential: true });
+          onStopPress?.(stop.id);
+        });
+        stopMarkersRef.current.push(marker);
+      });
+    }, [t, stops, focusedStop?.id, alightStopId, onStopPress]);
+
+    /**
+     * Encuadre del viaje. Solo se mueve la cámara cuando cambia de verdad el conjunto a encuadrar
+     * (`centerKey`), nunca por el avance del dibujado ni por el movimiento de los buses.
+     */
+    const applyBounds = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      {
+        // `boundsCoordinates` (trazado COMPLETO del viaje, sin recortar por la animación) tiene
+        // prioridad cuando se provee, así el zoom no vibra mientras el trazo se dibuja tramo por
+        // tramo; si no se provee, se arman los puntos a partir de las coordenadas de render.
         const routePoints = routeCoordinates.length >= 2 ? routeCoordinates : [];
-        const boundsRoutePoints = boundsCoordinates && boundsCoordinates.length >= 2 ? boundsCoordinates : routePoints;
-        const transferRoutePoints = transferRouteCoordinates && transferRouteCoordinates.length >= 2 ? transferRouteCoordinates : [];
-        const secondTransferRoutePoints =
-          secondTransferRouteCoordinates && secondTransferRouteCoordinates.length >= 2 ? secondTransferRouteCoordinates : [];
-        const originWalkPoints = originWalkCoordinates && originWalkCoordinates.length >= 2 ? originWalkCoordinates : [];
-        const transferWalkPoints = (transferWalkCoordinates ?? []).flat();
-        const focusPoints = boundsCoordinates
-          ? [...boundsCoordinates]
-          : [
-              ...originWalkPoints,
-              ...routePoints,
-              ...transferRoutePoints,
-              ...secondTransferRoutePoints,
-              ...transferWalkPoints,
-            ];
+        // El respaldo a partir de los tramos se calcula SOLO si hace falta: copiar el trazado
+        // completo en cada llamada, para luego descartarlo porque ya venían límites dados, era
+        // trabajo puro de más justo mientras el mapa se mueve.
+        let boundsRoutePoints: Array<{ latitude: number; longitude: number }>;
+        if (boundsCoordinates && boundsCoordinates.length >= 2) {
+          boundsRoutePoints = boundsCoordinates;
+        } else {
+          const segmentPoints = (segments ?? []).flatMap(
+            (segment) => segment.fullCoordinates ?? segment.coordinates
+          );
+          boundsRoutePoints = segmentPoints.length >= 2 ? segmentPoints : routePoints;
+        }
+        // Se limpia justo antes de calcular los límites: un solo punto imposible arrastraría el
+        // encuadre medio planeta y dejaría el viaje como un pixel.
+        // Se limpia justo antes de calcular los límites: un solo punto imposible arrastraría el
+        // encuadre medio planeta y dejaría el viaje reducido a un pixel.
+        const cleanRoutePoints = sanitizeCoordinates(boundsRoutePoints);
+        const focusPoints = [...cleanRoutePoints];
         focusPoints.push(
           // El indicador "bájate aquí" (parada real) SIEMPRE debe quedar dentro del encuadre: sin
           // esto, cuando la parada real cae unos metros fuera del trazo dibujado, el mapa se ajusta
           // tan de cerca que el marcador queda fuera de vista.
-          ...(routeDestination ? [{ latitude: routeDestination.latitude, longitude: routeDestination.longitude }] : []),
-          ...(selectedPlace ? [{ latitude: selectedPlace.latitude, longitude: selectedPlace.longitude }] : [])
+          ...(routeDestination && isRenderableCoordinate(routeDestination)
+            ? [{ latitude: routeDestination.latitude, longitude: routeDestination.longitude }]
+            : []),
+          ...(selectedPlace && isRenderableCoordinate(selectedPlace)
+            ? [{ latitude: selectedPlace.latitude, longitude: selectedPlace.longitude }]
+            : [])
         );
 
         const centerKey = focusPoints.length
@@ -654,11 +807,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
         if (!initialFocus && centerKey && centerKey !== lastCenterRef.current) {
           lastCenterRef.current = centerKey;
 
-          if (boundsRoutePoints.length >= 2) {
+          if (cleanRoutePoints.length >= 2) {
             const bounds = new maplibregl.LngLatBounds();
             focusPoints.forEach((point) => bounds.extend([point.longitude, point.latitude]));
             map.fitBounds(bounds, { padding: 80, maxZoom: 15, duration: 700 });
-          } else if (selectedPlace) {
+          } else if (selectedPlace && isRenderableCoordinate(selectedPlace)) {
             map.flyTo({
               center: [selectedPlace.longitude, selectedPlace.latitude],
               zoom: 14,
@@ -667,59 +820,44 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           }
         }
       }
-    }, [
-      t,
-      location,
-      mapData,
-      legLabels,
-      boundsCoordinates,
-      stops,
-      focusedStop,
-      alightStopId,
-      onStopPress,
-      originWalkCoordinates,
-      routeCoordinates,
-      transferRouteCoordinates,
-      secondTransferRouteCoordinates,
-      transferWalkCoordinates,
-      routeDestination,
-      routeDestinationLabel,
-      routeOrigin,
-      selectedPlace,
-      manualOrigin,
-      enablePolylineHitArea,
-      initialFocus,
-      tripSegmentMarkers,
-    ]);
+    }, [segments, boundsCoordinates, routeCoordinates, routeDestination, selectedPlace, initialFocus]);
 
+    // Cada paso se reaplica por su cuenta, con sus propias dependencias.
+    useEffect(applyGeometry, [applyGeometry]);
+    useEffect(applySimpleMarkers, [applySimpleMarkers]);
+    useEffect(applySegmentAnnotationMarkers, [applySegmentAnnotationMarkers]);
+    useEffect(applyStopMarkers, [applyStopMarkers]);
+
+    // El encuadre se agrupa: los tramos del viaje resuelven su geometría uno a uno (una petición a
+    // OSRM cada uno), así que los límites cambian varias veces en el primer segundo. Con un respiro
+    // corto se hace UN solo `fitBounds`, ya con todos los tramos resueltos, en vez de encadenar
+    // varias animaciones de cámara peleando entre sí.
     useEffect(() => {
-      const map = mapRef.current;
-      if (!map) return;
-
-      if (map.isStyleLoaded()) {
-        applyData();
-      } else {
-        map.once('load', applyData);
-      }
-    }, [applyData]);
+      const timer = setTimeout(applyBounds, BOUNDS_SETTLE_MS);
+      return () => clearTimeout(timer);
+    }, [applyBounds]);
 
     // Centra el mapa en la parada seleccionada (p. ej. al tocarla en la lista de paradas).
     useEffect(() => {
       const map = mapRef.current;
-      if (!map || !focusedStop) return;
+      if (!map || !focusedStop || !isRenderableCoordinate(focusedStop)) return;
       map.flyTo({ center: [focusedStop.longitude, focusedStop.latitude], zoom: STOP_FOCUS_ZOOM, essential: true });
     }, [focusedStop]);
 
-    // Cambia el estilo del mapa (claro/oscuro) al cambiar el tema. setStyle descarta las fuentes
-    // y capas propias del estilo anterior, así que se reaplican cuando el nuevo estilo termina de cargar.
+    // Cambia el estilo del mapa (claro/oscuro) al cambiar el tema. setStyle descarta las fuentes y
+    // capas propias del estilo anterior (los marcadores son DOM y sobreviven), así que solo hay que
+    // rehacer la geometría cuando el nuevo estilo termina de cargar.
+    const applyGeometryRef = useRef(applyGeometry);
+    applyGeometryRef.current = applyGeometry;
+
     useEffect(() => {
       const map = mapRef.current;
       if (!map || appliedStyleRef.current === styleUrl) return;
 
       appliedStyleRef.current = styleUrl;
       map.setStyle(styleUrl);
-      map.once('styledata', () => applyData());
-    }, [styleUrl, applyData]);
+      map.once('styledata', () => applyGeometryRef.current());
+    }, [styleUrl]);
 
     useEffect(() => {
       if (!mapRef.current) {
@@ -750,4 +888,11 @@ const styles = {
   } as React.CSSProperties,
 };
 
-export default OpenFreeMapView;
+/**
+ * Memorizado: durante el dibujado progresivo del viaje el padre se repinta varias veces por
+ * segundo. Sin esto, el mapa entero se reconciliaba en cada uno de esos repintados.
+ */
+const MemoizedOpenFreeMapView = React.memo(OpenFreeMapView);
+MemoizedOpenFreeMapView.displayName = 'OpenFreeMapView';
+
+export default MemoizedOpenFreeMapView;

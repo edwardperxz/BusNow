@@ -41,8 +41,8 @@ export const EDGE_MARGIN_PHONE = 16;
 /** Margen mínimo para phones pequeños */
 export const EDGE_MARGIN_SMALL_PHONE = 12;
 
-/** Gap entre elementos flotantes */
-export const ELEMENT_GAP = 8;
+/** Gap entre elementos flotantes (definido en `overlayMetrics` para poder testear el layout). */
+export { ELEMENT_GAP, MAP_BADGE_HEIGHT } from './overlayMetrics';
 
 // ============================================================================
 // Sombras consistentes

@@ -20,7 +20,7 @@ interface GuestTrialBannerProps {
 /**
  * Banner compacto que muestra cuántos usos de prueba le quedan al invitado.
  * Cuando no quedan usos, muestra un mensaje de bloqueo con enlace a crear cuenta.
- * Se usa dentro de MapEtaCard, ETAPanel y otras superficies con mapa/ETA.
+ * Se usa dentro de la tarjeta de viaje del mapa, ETAPanel y otras superficies con mapa/ETA.
  */
 export default function GuestTrialBanner({
   remaining,

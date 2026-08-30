@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, Text, TouchableOpacity } from 'react-native';
+import { View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSearch } from '../context/SearchContext';
 import { useSettings } from '../context/SettingsContext';
@@ -12,44 +11,44 @@ import { useDynamicETA } from '../hooks/useDynamicETA';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { useMapOverlayState } from '../hooks/useMapOverlayState';
-import MapEtaCard from '../features/map/components/MapEtaCard';
 import MapControlsPanel from '../features/map/components/MapControlsPanel';
 import { useMapScreenState } from '../features/map/hooks/useMapScreenState';
 import { SelectedPlace } from '../features/map/types';
-import { decodePolyline, encodePolyline } from '../utils/polyline';
+import { encodePolyline } from '../utils/polyline';
 import OpenFreeMapView from '../features/map/components/OpenFreeMapView';
-import { OpenFreeMapHandle } from '../features/map/components/OpenFreeMapView.types';
+import type { OpenFreeMapHandle, TripMapSegment } from '../features/map/components/OpenFreeMapView.types';
 import ScreenShell from '../components/layout/ScreenShell';
 import OpenSourcePlacesSearch from '../features/map/components/OpenSourcePlacesSearch';
 import { MapCoordinate, RoutePoint } from '../features/map/types';
-import { SAME_STREET_RADIUS_METERS, DESTINATION_RADIUS_METERS, TRIP_SEGMENT_COLORS } from '../features/map/constants';
-import { RouteSearchResult, DestinationRouteSuggestion, RouteLeg, suggestRoutesForDestination, TransportCoordinate, MAX_ALIGHT_WALK_METERS } from '../services/supabaseTransport';
-import { getRoadDirections, reversePlaceLookup } from '../services/mapProviders';
+import { RouteSearchResult, DestinationRouteSuggestion, suggestRoutesForDestination, TransportCoordinate } from '../services/supabaseTransport';
+import { reversePlaceLookup } from '../services/mapProviders';
 import { consumeMapUsage } from '../services/mapUsageService';
-import { formatDuration, haversineDistanceMeters, polylineMidpoint } from '../utils/geo';
-import { selectBusTowardStop, countStopsBetween } from '../features/map/utils/selectBus';
-import { buildBusTrace } from '../features/map/utils/busTrace';
+import { formatDuration } from '../utils/geo';
+import { countStopsBetween } from '../features/map/utils/selectBus';
 import { useRoadRouteCoordinates } from '../features/map/hooks/useRoadRouteCoordinates';
 import { useAnimatedRouteDrawing, AnimatedRouteSegmentInput } from '../features/map/hooks/useAnimatedRouteDrawing';
+import { buildTripPlan } from '../features/map/trip/buildTripPlan';
+import { useTripPlanGeometry } from '../features/map/trip/useTripPlanGeometry';
+import { isBusLeg } from '../features/map/trip/types';
+import type { TripPlan } from '../features/map/trip/types';
+import { getWalkSegmentColor } from '../features/map/utils/segmentColors';
+import {
+  buildMapSegments,
+  EMPTY_SEGMENTS,
+  EMPTY_COORDINATES,
+} from '../features/map/utils/buildMapSegments';
+import { buildTripLegViews, buildTripSummaryView } from '../features/map/trip/tripLegLabels';
+import TripSheetCard from '../features/map/components/TripSheetCard';
 import NoRouteModal from '../components/NoRouteModal';
-import GuestTrialBanner from '../components/GuestTrialBanner';
+import { getEdgeMargin, getControlButtonSize, ELEMENT_GAP, MAP_BADGE_HEIGHT } from '../theme/mapOverlayStyles';
+import { computeMapOverlayLayout } from '../features/map/utils/mapOverlayLayout';
+import type { SearchSheetPublicState } from '../components/searchSheetMetrics';
 import {
-  getEdgeMargin,
-  getControlButtonSize,
-  FLOAT_SHADOW,
-  PANEL_BORDER_RADIUS,
-  Z_LAYERS,
-  OVERLAY_BORDER,
-} from '../theme/mapOverlayStyles';
-import { MapControlButton, MapOverlayContainer } from '../components/map/MapOverlay';
-import { MapBadge, MapFloatingPanel } from '../components/map/MapOverlay';
-import { getTheme } from '../styles/colors';
-import {
-  calculateWalkingSegmentToStop,
-  calculateWalkingSegmentFromStop,
-  isUserAtStop,
-  isStopInDirection,
-} from '../services/routePlanning';
+  MapBadge,
+  MapControlButton,
+  MapOverlayContainer,
+} from '../components/map/MapOverlay';
+import { isStopInDirection } from '../services/routePlanning';
 
 interface MapSectionProps {
   /**
@@ -62,27 +61,6 @@ interface MapSectionProps {
    * Solo aplica a invitados.
    */
   guestUsageRemaining?: number;
-}
-
-// Paradas por las que se debe trazar el tramo de bus de UN leg del viaje (una sola ruta).
-// Cuando el leg es el ÚLTIMO del viaje se incluye una parada extra más allá de la bajada: la
-// bajada es la más cercana al destino en línea recta, pero el punto donde la ruta pasa realmente
-// más cerca del destino puede caer en el segmento siguiente; esa parada extra garantiza que el
-// trazado la cubra (luego `buildBusTrace` recorta el trazo en la proyección exacta). Un leg
-// intermedio (antes de un trasbordo) SÍ debe cortar justo en la parada de trasbordo, sin buffer.
-function buildLegTraceCoordinates(leg: RouteLeg, isLastLeg: boolean): MapCoordinate[] {
-  const originIndex = leg.routeStops.findIndex((item) => item.stopId === leg.originStop.id);
-  const destIndex = leg.routeStops.findIndex((item) => item.stopId === leg.destinationStop.id);
-  const endIndex = isLastLeg ? Math.min(destIndex + 2, leg.routeStops.length) : destIndex + 1;
-
-  const traceStops =
-    originIndex >= 0 && destIndex >= 0
-      ? leg.routeStops.slice(originIndex, endIndex).map((item) => item.stop)
-      : leg.stopsOnPath;
-
-  return traceStops
-    .filter((stop) => Number.isFinite(Number(stop.lat)) && Number.isFinite(Number(stop.lng)))
-    .map((stop) => ({ latitude: Number(stop.lat), longitude: Number(stop.lng) }));
 }
 
 function buildRoutePointsFromStops(
@@ -106,6 +84,7 @@ function buildRoutePointsFromStops(
   };
 }
 
+
 /**
  * Mapa interactivo completo de BusNow: búsqueda dual (destino/rutas), buses en tiempo real,
  * paradas, trazado de ruta y tarjeta de ETA. Se usa a pantalla completa (Modo mapa) y dentro de un
@@ -114,8 +93,7 @@ function buildRoutePointsFromStops(
 export default function MapSection({ onClose, guestUsageRemaining }: MapSectionProps) {
   const { colors } = useAppTheme();
   const { t } = useSettings();
-  const insets = useSafeAreaInsets();
-  const { isSmallPhone, isTablet, isDesktop, isLandscape } = useResponsiveLayout();
+  const { height: windowHeight, isSmallPhone, isTablet, isDesktop, isLandscape } = useResponsiveLayout();
   const overlayState = useMapOverlayState();
   const { setSearchState } = useSearch();
   const { profile, isAnonymous } = useAuth();
@@ -149,32 +127,50 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   } = useMapScreenState();
   const [searchRouteOrigin, setSearchRouteOrigin] = useState<RoutePoint | null>(null);
   const [searchRouteDestination, setSearchRouteDestination] = useState<RoutePoint | null>(null);
-  const [walkingRouteCoordinates, setWalkingRouteCoordinates] = useState<MapCoordinate[]>([]);
-  // Tramo a pie desde la ubicación actual del pasajero hasta la parada de abordaje.
-  const [originWalkCoordinates, setOriginWalkCoordinates] = useState<MapCoordinate[]>([]);
   const [selectionTarget, setSelectionTarget] = useState<'origin' | 'destination'>('destination');
   const [manualOrigin, setManualOrigin] = useState<{ latitude: number; longitude: number } | null>(null);
-  // Petición de trazado de la ruta de bus: paradas del tramo sugerido o polyline almacenada de la ruta.
+  // Trazado de UNA ruta completa en el modo exploración (el usuario elige una ruta, sin destino).
+  // Los tramos de un viaje puerta a puerta NO pasan por aquí: los resuelve `useTripPlanGeometry`.
   const [searchRouteRequest, setSearchRouteRequest] = useState<{ stops: MapCoordinate[]; encodedPolyline?: string | null } | null>(null);
-  // Segundo tramo de bus: se puebla cuando el viaje sugerido tiene 1 o 2 trasbordos.
-  const [secondSearchRouteRequest, setSecondSearchRouteRequest] = useState<{ stops: MapCoordinate[]; encodedPolyline?: string | null } | null>(null);
-  // Tercer tramo de bus: solo se puebla cuando el viaje sugerido tiene 2 trasbordos.
-  const [thirdSearchRouteRequest, setThirdSearchRouteRequest] = useState<{ stops: MapCoordinate[]; encodedPolyline?: string | null } | null>(null);
+  // Tramo del viaje seleccionado (desde el mapa o desde el itinerario); `null` = ninguno.
+  const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
+  // Estado del bottom sheet del buscador: sube y baja, así que los overlays del mapa se apoyan
+  // sobre su altura visible en lugar de sobre el borde inferior de la pantalla.
+  const [searchSheetState, setSearchSheetState] = useState<SearchSheetPublicState>('neutral');
+  // Alto REAL (medido con onLayout) de la columna de controles.
+  const [controlsHeight, setControlsHeight] = useState(0);
+  // Alto REAL del área de mapa. No es el de la ventana: `ScreenShell` monta un `SafeAreaView`, que
+  // en iOS descuenta el notch y la barra de gestos (~93 px en un iPhone). Los overlays se posicionan
+  // dentro de ese contenedor, así que repartir la ventana entera hacía que el itinerario —anclado
+  // abajo— subiera casi cien píxeles de más y se pintara encima de la tarjeta de ETA.
+  const [mapAreaHeight, setMapAreaHeight] = useState(0);
+  const handleMapAreaLayout = useCallback((event: LayoutChangeEvent) => {
+    const height = event.nativeEvent.layout.height;
+    setMapAreaHeight((current) => (current === height ? current : height));
+  }, []);
+  const handleControlsHeightChange = useCallback((height: number) => {
+    setControlsHeight((current) => (current === height ? current : height));
+  }, []);
+  // Tarjeta de viaje desplegada (línea de tiempo) o colapsada (solo la cabecera con el ETA).
+  const [itineraryExpanded, setItineraryExpanded] = useState(true);
   // Último destino final resuelto: permite recalcular la ruta cuando cambia el origen.
   const [finalDestinationPlace, setFinalDestinationPlace] = useState<SelectedPlace | null>(null);
-  // Aviso contextual sobre el mapa (p. ej. "no hay ruta hasta ese lugar").
-  const [mapNotice, setMapNotice] = useState<string | null>(null);
   // Dirección del punto tocado como origen (Modo 2): se muestra en el subtítulo del buscador.
   const [originLabel, setOriginLabel] = useState<string | null>(null);
-  // Rutas alternativas (mejor primero) para el destino actual; se muestran en la tarjeta de ETA.
+  // Rutas alternativas (mejor primero) para el destino actual; se listan en la tarjeta de viaje.
   const [alternativeSuggestions, setAlternativeSuggestions] = useState<DestinationRouteSuggestion[]>([]);
   // El usuario está arrastrando el mapa: colapsa el buscador (auto-hide estilo Waze).
   const [isMapInteracting, setIsMapInteracting] = useState(false);
   // Modal de aviso cuando no hay ruta de bus al destino seleccionado.
   const [noRouteModalVisible, setNoRouteModalVisible] = useState(false);
+  // Origen CONGELADO con el que se calculó el viaje activo. El GPS actualiza `location` cada pocos
+  // segundos; si el itinerario se derivara de él en vivo, cada tick reconstruiría el plan, relanzaría
+  // el trazado y reiniciaría la animación — el mapa no dejaría de moverse. El viaje se recalcula solo
+  // cuando el usuario pide otro destino o fija otro origen.
+  const [tripOrigin, setTripOrigin] = useState<MapCoordinate | null>(null);
 
   const openNoRouteModal = useCallback(() => {
-    openNoRouteModal();
+    setNoRouteModalVisible(true);
     overlayState.openModal('noRoute');
   }, [overlayState]);
 
@@ -205,22 +201,134 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     });
   }, [isAnonymous, deviceId, passengerId]);
 
-  // Trazado de la ruta de bus siguiendo las carreteras (polyline almacenada válida u OSRM).
+  // Origen del pasajero para calcular la ruta: punto fijado manualmente o GPS actual.
+  const getPassengerOrigin = useCallback((): TransportCoordinate => {
+    if (manualOrigin) {
+      return manualOrigin;
+    }
+    if (location) {
+      return { latitude: location.coords.latitude, longitude: location.coords.longitude };
+    }
+    return { latitude: defaultCoordinates.latitude, longitude: defaultCoordinates.longitude };
+  }, [manualOrigin, location, defaultCoordinates]);
+
+  // --- Itinerario puerta a puerta -------------------------------------------------------------
+  // Modelo ÚNICO del viaje: caminata al abordaje → bus(es) con sus caminatas de trasbordo →
+  // caminata al destino. De aquí salen el trazado, el encuadre, la numeración y el panel.
+  const tripPlan = useMemo<TripPlan | null>(() => {
+    if (!activeSuggestion || !finalDestinationPlace || !tripOrigin) {
+      return null;
+    }
+    return buildTripPlan({
+      suggestion: activeSuggestion,
+      origin: tripOrigin,
+      destination: {
+        latitude: Number(finalDestinationPlace.latitude),
+        longitude: Number(finalDestinationPlace.longitude),
+      },
+      labels: {
+        origin: t('map.currentLocationShort'),
+        destination: finalDestinationPlace.structured_formatting.main_text,
+        alightPoint: t('map.markerAlightStop'),
+      },
+    });
+  }, [activeSuggestion, finalDestinationPlace, tripOrigin, t]);
+
+  const tripGeometry = useTripPlanGeometry(tripPlan);
+
+  // Tramos en orden de recorrido para el dibujado progresivo (~700 ms por tramo).
+  const animatedSegmentInputs = useMemo<AnimatedRouteSegmentInput[]>(
+    () =>
+      (tripPlan?.legs ?? []).map((leg) => ({
+        id: leg.id,
+        coordinates: tripGeometry[leg.id]?.coordinates ?? [],
+      })),
+    [tripPlan, tripGeometry]
+  );
+
+  const routeAnimation = useAnimatedRouteDrawing(tripPlan?.id ?? null, animatedSegmentInputs);
+
+  const walkSegmentColor = useMemo(() => getWalkSegmentColor(colors), [colors]);
+
+  // Último resultado, para reutilizar por identidad los tramos que no se han movido en este paso.
+  const previousSegmentsRef = useRef<TripMapSegment[]>(EMPTY_SEGMENTS);
+  const tripSegments = useMemo(() => {
+    const next = buildMapSegments({
+      plan: tripPlan,
+      geometry: tripGeometry,
+      visibleById: routeAnimation.visibleById,
+      isAnimating: routeAnimation.isAnimating,
+      walkColor: walkSegmentColor,
+      previous: previousSegmentsRef.current,
+    });
+    previousSegmentsRef.current = next;
+    return next;
+  }, [tripPlan, tripGeometry, routeAnimation.visibleById, routeAnimation.isAnimating, walkSegmentColor]);
+
+  // Coordenadas COMPLETAS del viaje (sin recortar por la animación): el encuadre no debe vibrar
+  // mientras el trazo se dibuja tramo por tramo. Se derivan del plan y de la geometría, NO de
+  // `tripSegments`: así este array no se rehace en cada paso del dibujado (era un flatMap de miles
+  // de puntos por frame, y además re-disparaba el `fitToCoordinates` del mapa una y otra vez).
+  //
+  // Además se entregan solo las DOS esquinas del rectángulo que envuelve el viaje, no los miles de
+  // puntos: para encuadrar basta con los extremos, y copiar el trazado entero solo para calcularlos
+  // costaba una tarea larga (~70 ms) justo cuando el mapa empieza a moverse.
+  const tripBoundsCoordinates = useMemo(() => {
+    if (!tripPlan) {
+      return EMPTY_COORDINATES;
+    }
+    let minLat = Number.POSITIVE_INFINITY;
+    let minLng = Number.POSITIVE_INFINITY;
+    let maxLat = Number.NEGATIVE_INFINITY;
+    let maxLng = Number.NEGATIVE_INFINITY;
+
+    tripPlan.legs.forEach((leg) => {
+      const coordinates = tripGeometry[leg.id]?.coordinates;
+      if (!coordinates || coordinates.length < 2) {
+        return;
+      }
+      coordinates.forEach((point) => {
+        if (point.latitude < minLat) minLat = point.latitude;
+        if (point.latitude > maxLat) maxLat = point.latitude;
+        if (point.longitude < minLng) minLng = point.longitude;
+        if (point.longitude > maxLng) maxLng = point.longitude;
+      });
+    });
+
+    if (!Number.isFinite(minLat) || !Number.isFinite(minLng)) {
+      return EMPTY_COORDINATES;
+    }
+    return [
+      { latitude: minLat, longitude: minLng },
+      { latitude: maxLat, longitude: maxLng },
+    ];
+  }, [tripPlan, tripGeometry]);
+
+  // Filas del itinerario y resumen de cabecera, con los textos ya traducidos.
+  const tripLegViews = useMemo(
+    () =>
+      tripPlan
+        ? buildTripLegViews({ plan: tripPlan, geometry: tripGeometry, t, walkColor: walkSegmentColor })
+        : [],
+    [tripPlan, tripGeometry, t, walkSegmentColor]
+  );
+
+  const tripSummaryView = useMemo(
+    () => (tripPlan ? buildTripSummaryView({ plan: tripPlan, geometry: tripGeometry, t }) : null),
+    [tripPlan, tripGeometry, t]
+  );
+
+  // La selección de tramo pertenece a UN viaje: al cambiar de viaje, se reinicia (y la tarjeta
+  // vuelve a abrirse con el itinerario nuevo a la vista).
+  useEffect(() => {
+    setSelectedLegId(null);
+    setItineraryExpanded(true);
+  }, [tripPlan?.id]);
+
+  // Trazado de UNA ruta completa en el modo exploración (polyline almacenada válida u OSRM).
   const searchRouteCoordinates = useRoadRouteCoordinates({
     stops: searchRouteRequest?.stops ?? [],
     encodedPolyline: searchRouteRequest?.encodedPolyline ?? null,
-  });
-
-  // Trazado del segundo y tercer tramo de bus (viaje con 1 o 2 trasbordos). Se llaman siempre
-  // (reglas de hooks, cantidad fija); cuando el viaje no llega a ese tramo, la petición es null y
-  // esto devuelve un arreglo vacío.
-  const secondSearchRouteCoordinates = useRoadRouteCoordinates({
-    stops: secondSearchRouteRequest?.stops ?? [],
-    encodedPolyline: secondSearchRouteRequest?.encodedPolyline ?? null,
-  });
-  const thirdSearchRouteCoordinates = useRoadRouteCoordinates({
-    stops: thirdSearchRouteRequest?.stops ?? [],
-    encodedPolyline: thirdSearchRouteRequest?.encodedPolyline ?? null,
   });
 
   // El ETA mide el tiempo del bus hasta la parada de abordaje (no hasta el destino final).
@@ -228,9 +336,19 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   const etaStopLocation = boardingStop ?? passengerPoint;
 
   // Trazado por el que el bus está obligado a circular. Se envía al backend para que el ETA siga la
-  // ruta real y no el atajo que devolvería un ruteo libre bus→parada.
+  // ruta real y no el atajo que devolvería un ruteo libre bus→parada. Con un viaje activo es el
+  // trazo del PRIMER tramo de bus (el que el pasajero está esperando).
+  const firstBusLegGeometry = useMemo(() => {
+    const firstBusLeg = tripPlan?.legs.find(isBusLeg);
+    return firstBusLeg ? tripGeometry[firstBusLeg.id]?.coordinates ?? [] : [];
+  }, [tripPlan, tripGeometry]);
+
   const etaRouteCoordinates =
-    searchRouteCoordinates.length >= 2 ? searchRouteCoordinates : routeCoordinates;
+    firstBusLegGeometry.length >= 2
+      ? firstBusLegGeometry
+      : searchRouteCoordinates.length >= 2
+        ? searchRouteCoordinates
+        : routeCoordinates;
   const etaRoutePolyline = useMemo(
     () => (etaRouteCoordinates.length >= 2 ? encodePolyline(etaRouteCoordinates) : undefined),
     [etaRouteCoordinates]
@@ -263,11 +381,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     skipUsageConsumption: true,
   });
 
-  const etaCoordinates = useMemo(
-    () => (eta?.polyline ? decodePolyline(eta.polyline) : []),
-    [eta?.polyline]
-  );
-
   const handlePlaceSelect = (place: SelectedPlace) => {
     // NO tocamos el estado del mapa aquí. El centro y los marcadores se aplican
     // solo cuando se confirma que hay ruta (handleDestinationResolved).
@@ -275,20 +388,13 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     setFinalDestinationPlace(place);
   };
 
-  // Origen del pasajero para calcular la ruta: punto fijado manualmente o GPS actual.
-  const getPassengerOrigin = useCallback((): TransportCoordinate => {
-    if (manualOrigin) {
-      return manualOrigin;
-    }
-    if (location) {
-      return { latitude: location.coords.latitude, longitude: location.coords.longitude };
-    }
-    return { latitude: defaultCoordinates.latitude, longitude: defaultCoordinates.longitude };
-  }, [manualOrigin, location, defaultCoordinates]);
-
   // Aplica una sugerencia de ruta (parada de abordaje → bajada) al mapa. Lógica común entre
   // el buscador y el tap en el mapa.
-  const applyDestinationSuggestion = useCallback((place: SelectedPlace, suggestion: DestinationRouteSuggestion) => {
+  const applyDestinationSuggestion = useCallback((
+    place: SelectedPlace,
+    suggestion: DestinationRouteSuggestion,
+    originOverride?: TransportCoordinate
+  ) => {
     // Destino REAL elegido por el usuario.
     const realDestination: MapCoordinate = {
       latitude: Number(place.latitude),
@@ -299,7 +405,9 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     consumeGuestTrial();
 
     // Verificar que la parada de abordaje esté en dirección al destino desde la ubicación del pasajero
-    const passengerOrigin = getPassengerOrigin();
+    const passengerOrigin = originOverride ?? getPassengerOrigin();
+    // Punto de partida del itinerario, congelado aquí: el mismo con el que se resolvió la ruta.
+    setTripOrigin(passengerOrigin);
     const destCoord: TransportCoordinate = {
       latitude: Number(place.latitude),
       longitude: Number(place.longitude),
@@ -320,7 +428,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       console.warn('[Map] La parada de abordaje no está en dirección al destino:', suggestion.originStop.name);
     }
 
-    setMapNotice(null);
     // El punto destino en el mapa es el lugar real buscado.
     setSelectedPlace(place);
     setFinalDestinationPlace(place);
@@ -353,20 +460,10 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           }
     );
 
-    // El trazado del bus sigue las carreteras (OSRM) a través de las paradas de CADA tramo. El
-    // número de tramos de bus depende de `suggestion.legs`: 1 en un viaje directo, hasta 3 con dos
-    // trasbordos. El bus NUNCA se desvía hacia el destino: el último tramo termina exactamente
-    // donde la ruta toca el radio del destino (proyección, ver `busTraceCoordinates`); si el
-    // destino queda lejos de ahí, se dibuja un tramo a pie. Se itera TODOS los tramos (no solo el
-    // primero y el último) para no perder de vista un tramo intermedio con 2 trasbordos.
-    const legSetters = [setSearchRouteRequest, setSecondSearchRouteRequest, setThirdSearchRouteRequest];
-    suggestion.legs.forEach((leg, index) => {
-      const isLastLeg = index === suggestion.legs.length - 1;
-      legSetters[index]?.({ stops: buildLegTraceCoordinates(leg, isLastLeg) });
-    });
-    for (let index = suggestion.legs.length; index < legSetters.length; index += 1) {
-      legSetters[index]?.(null);
-    }
+    // El trazado del viaje (caminatas + tramos de bus, sin techo de 3 buses) lo derivan
+    // `buildTripPlan` + `useTripPlanGeometry` a partir de la sugerencia: aquí no se reparte nada en
+    // slots. El trazado de exploración de una ruta suelta sí se descarta.
+    setSearchRouteRequest(null);
   }, [setSelectedPlace, setPassengerPoint, lockRoute, setActiveSuggestion, consumeGuestTrial, getPassengerOrigin, t]);
 
   const handleDestinationResolved = useCallback((payload: {
@@ -390,16 +487,13 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       setActiveSuggestion(null);
       setAlternativeSuggestions([]);
       setSearchRouteRequest(null);
-      setSecondSearchRouteRequest(null);
-      setThirdSearchRouteRequest(null);
       setSearchRouteOrigin(null);
       setSearchRouteDestination(null);
-      setWalkingRouteCoordinates([]);
-      setOriginWalkCoordinates([]);
       setFinalDestinationPlace(null);
+      setTripOrigin(null);
       openNoRouteModal();
     }
-  }, [applyDestinationSuggestion, getPassengerOrigin]);
+  }, [applyDestinationSuggestion, getPassengerOrigin, setActiveSuggestion, openNoRouteModal]);
 
   // Resuelve y aplica la ruta para un lugar (destino). Mismo pipeline que el buscador; se usa al
   // tocar el mapa o al recalcular cuando cambia el origen. Devuelve true si encontró ruta.
@@ -411,7 +505,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       const suggestions = await suggestRoutesForDestination(origin, destination);
       const suggestion = suggestions[0] ?? null;
       if (suggestion) {
-        applyDestinationSuggestion(place, suggestion);
+        applyDestinationSuggestion(place, suggestion, origin);
         setAlternativeSuggestions(suggestions);
         return true;
       }
@@ -439,461 +533,105 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     lockRoute(route.route.id);
     setActiveSuggestion(null);
     setFinalDestinationPlace(null);
+    setTripOrigin(null);
     setAlternativeSuggestions([]);
-    setMapNotice(null);
     setSelectedPlace(null);
     setPassengerPoint(null);
     setSearchRouteOrigin(built.origin);
     setSearchRouteDestination(built.destination);
     setSearchRouteRequest({ stops: built.coordinates, encodedPolyline: route.route.polyline });
-    setSecondSearchRouteRequest(null);
-    setThirdSearchRouteRequest(null);
   }, [lockRoute, setSelectedPlace, setPassengerPoint]);
 
-  const handleSearchStateChange = (state: 'hidden' | 'neutral' | 'expanded') => {
+  const handleSearchStateChange = useCallback((state: SearchSheetPublicState) => {
     setSearchState(state);
-  };
+    setSearchSheetState(state);
+  }, [setSearchState]);
 
   const handleSelectionTargetChange = useCallback((target: 'origin' | 'destination') => {
     setSelectionTarget(target);
   }, []);
 
-  const centerOnUser = () => {
-    if (location && mapRef.current) {
+  const centerOnUser = useCallback(() => {
+    if (mapRef.current) {
       mapRef.current.centerOnUser();
     }
-  };
+  }, []);
 
-  const effectiveRouteCoordinates = searchRouteCoordinates.length > 0 ? searchRouteCoordinates : routeCoordinates;
-  const effectiveRouteOrigin = searchRouteOrigin ?? routeOrigin;
-  const baseRouteDestination = searchRouteDestination ?? routeDestination;
-
-  // Trazado del bus tal como se dibuja. Regla central: los buses SOLO paran en paradas, así que el
-  // trazo se ENGANCHA siempre hasta la parada de bajada que eligió el servicio
-  // (`activeSuggestion.destinationStop`), proyectada sobre el trazado. Nunca se corta en un punto
-  // suelto a mitad de vía. Desde esa parada arranca la caminata final hacia el destino real.
-  // `applyDestinationSuggestion` traza hasta una parada más allá de la de bajada (`destIndex + 2`),
-  // por lo que la proyección de la parada siempre cae dentro de `effectiveRouteCoordinates`.
-  // Lógica pura y probada en `features/map/utils/__tests__/busTrace.test.ts`.
-  // Sin trasbordo, el trazo se recorta en la parada de bajada del (único) tramo. Con trasbordo, cada
-  // tramo intermedio se corta exactamente en su parada de trasbordo (no en el destino: ahí solo se
-  // cambia de bus); la caminata final sale del ÚLTIMO tramo.
-  const legCount = activeSuggestion?.legs.length ?? 0;
-  const hasTransfer = legCount > 1;
-  // Punto real de bajada en un viaje DIRECTO (sin trasbordo): si la ruta pasa cerca del destino sin
-  // parada formal ahí, `alightPoint` (sobre el trazado) reemplaza a la parada lejana más cercana.
-  // Solo aplica a viajes directos (`buildTransferCandidatesFromGraph` no calcula `alightPoint`).
-  const finalAlightAnchor =
-    legCount <= 1 && activeSuggestion?.alightPoint
-      ? { lat: activeSuggestion.alightPoint.latitude, lng: activeSuggestion.alightPoint.longitude }
-      : activeSuggestion?.destinationStop;
-  const busTraceCoordinates = useMemo(
+  // Coordenada del usuario para el mapa. Se memoriza por VALOR: `location` es un objeto nuevo en
+  // cada lectura del GPS aunque las coordenadas no hayan cambiado, y sin esto el mapa recibiría
+  // props nuevas continuamente.
+  const userCoordinate = useMemo(
     () =>
-      buildBusTrace(
-        effectiveRouteCoordinates,
-        passengerPoint,
-        legCount > 1 ? activeSuggestion?.legs[0].destinationStop : finalAlightAnchor,
-        MAX_ALIGHT_WALK_METERS
-      ),
-    [effectiveRouteCoordinates, passengerPoint, activeSuggestion, legCount, finalAlightAnchor]
+      location
+        ? { latitude: location.coords.latitude, longitude: location.coords.longitude }
+        : null,
+    [location?.coords.latitude, location?.coords.longitude]
   );
 
-  // Segundo tramo de bus (1 o 2 trasbordos): desde la primera parada de trasbordo hasta la
-  // siguiente bajada (final si hay 1 trasbordo, de trasbordo si hay 2).
-  const busTraceCoordinates2 = useMemo(() => {
-    if (legCount < 2) {
-      return [] as MapCoordinate[];
-    }
-    return buildBusTrace(
-      secondSearchRouteCoordinates,
-      passengerPoint,
-      legCount > 2 ? activeSuggestion?.legs[1].destinationStop : activeSuggestion?.destinationStop,
-      MAX_ALIGHT_WALK_METERS
-    );
-  }, [legCount, secondSearchRouteCoordinates, passengerPoint, activeSuggestion]);
-
-  // Tercer tramo de bus (solo con 2 trasbordos): desde la segunda parada de trasbordo hasta la
-  // bajada final.
-  const busTraceCoordinates3 = useMemo(() => {
-    if (legCount < 3) {
-      return [] as MapCoordinate[];
-    }
-    return buildBusTrace(
-      thirdSearchRouteCoordinates,
-      passengerPoint,
-      activeSuggestion?.destinationStop,
-      MAX_ALIGHT_WALK_METERS
-    );
-  }, [legCount, thirdSearchRouteCoordinates, passengerPoint, activeSuggestion]);
-
-  // Trazo del ÚLTIMO tramo de bus del viaje, sea cual sea el número de trasbordos (0, 1 o 2).
-  const lastBusTraceCoordinates =
-    legCount > 2 ? busTraceCoordinates3 : legCount > 1 ? busTraceCoordinates2 : busTraceCoordinates;
-
-  // El marcador de "bájate aquí" se ubica EXACTAMENTE en la parada de bajada real (la parada más
-  // cercana al destino elegida por el servicio), no en el fin del trazo dibujado: ese punto es una
-  // proyección sobre la carretera que puede quedar unos metros desviada de la parada, y el
-  // indicador debe coincidir con la parada real para no confundir. El trazo del bus (línea) sigue
-  // dibujándose hasta esa proyección; solo el MARCADOR usa la coordenada real de la parada.
-  // Sin una sugerencia activa (p. ej. explorando una ruta manualmente) se usa el fin del trazo,
-  // como antes.
-  const effectiveRouteDestination = useMemo(() => {
-    if (legCount <= 1 && activeSuggestion?.alightPoint) {
-      return {
-        latitude: activeSuggestion.alightPoint.latitude,
-        longitude: activeSuggestion.alightPoint.longitude,
-        address: baseRouteDestination?.address ?? t('map.markerAlightStop'),
-      };
-    }
-    if (activeSuggestion?.destinationStop.lat != null && activeSuggestion?.destinationStop.lng != null) {
-      return {
-        latitude: Number(activeSuggestion.destinationStop.lat),
-        longitude: Number(activeSuggestion.destinationStop.lng),
-        address: baseRouteDestination?.address ?? activeSuggestion.destinationStop.name,
-      };
-    }
-    if (passengerPoint && lastBusTraceCoordinates.length > 0) {
-      const end = lastBusTraceCoordinates[lastBusTraceCoordinates.length - 1];
-      return { latitude: end.latitude, longitude: end.longitude, address: baseRouteDestination?.address ?? '' };
-    }
-    return baseRouteDestination;
-  }, [activeSuggestion, passengerPoint, lastBusTraceCoordinates, baseRouteDestination, legCount, t]);
-
-  // Tramo a pie: desde donde TERMINA el trazo del bus (la parada de bajada) hasta el destino real.
-  // Anclar la caminata al fin del trazo garantiza que arranque exactamente donde el bus deja al
-  // pasajero, nunca en un punto suelto a mitad de ruta. Solo se dibuja si esa bajada no está ya
-  // sobre el destino (fuera del radio de destino).
-  useEffect(() => {
-    let cancelled = false;
-
-    if (!passengerPoint || lastBusTraceCoordinates.length < 1) {
-      setWalkingRouteCoordinates([]);
-      return;
-    }
-
-    const traceEnd = lastBusTraceCoordinates[lastBusTraceCoordinates.length - 1];
-    const walkStart: TransportCoordinate = { latitude: traceEnd.latitude, longitude: traceEnd.longitude };
-
-    // Distancia real ya calculada por el servicio entre la parada de bajada y el destino (sin
-    // depender de la proyección del trazo vial, que puede quedar unos metros desviada de la parada
-    // por cómo se dibuja la carretera). Si esa distancia real ya dice "al lado de la parada", se
-    // confía en ella aunque el fin del trazo dibujado marque unos metros más por ese desfase.
-    const knownStopDistance = activeSuggestion?.destinationStopDistanceMeters;
-
-    // Si el bus deja al pasajero prácticamente sobre el destino, no hace falta caminar.
-    if (
-      haversineDistanceMeters(walkStart, passengerPoint) <= DESTINATION_RADIUS_METERS ||
-      (typeof knownStopDistance === 'number' && knownStopDistance <= DESTINATION_RADIUS_METERS)
-    ) {
-      setWalkingRouteCoordinates([]);
-      return;
-    }
-
-    const buildWalkingRoute = async () => {
-      try {
-        const walkingDirections = await getRoadDirections({
-          origin: walkStart,
-          destination: passengerPoint,
-          profile: 'foot',
-        });
-
-        if (!cancelled) {
-          setWalkingRouteCoordinates(decodePolyline(walkingDirections.polyline));
-        }
-      } catch (error) {
-        console.warn('[Map] No se pudo construir la caminata. Usando línea directa.', error);
-        if (!cancelled) {
-          setWalkingRouteCoordinates([walkStart, passengerPoint]);
-        }
-      }
-    };
-
-    void buildWalkingRoute();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [lastBusTraceCoordinates, passengerPoint, activeSuggestion]);
-
-  // Caminatas de trasbordo (a pie, entre la bajada de un tramo y el abordaje del siguiente, cuando
-  // las rutas no comparten la misma parada): hasta 2, una por trasbordo. Se llaman siempre (reglas
-  // de hooks, cantidad fija); cuando el tramo no trae `transferWalkFromPreviousLeg` (trasbordo en la
-  // misma parada, o no hay ese trasbordo), el resultado es un arreglo vacío.
-  const [transferWalkCoordinates1, setTransferWalkCoordinates1] = useState<MapCoordinate[]>([]);
-  const [transferWalkCoordinates2, setTransferWalkCoordinates2] = useState<MapCoordinate[]>([]);
-
-  const buildTransferWalkEffect = useCallback(
-    (setter: (coords: MapCoordinate[]) => void, walk: { fromStop: { lat: number | null; lng: number | null }; toStop: { lat: number | null; lng: number | null } } | null | undefined) => {
-      let cancelled = false;
-      if (!walk || walk.fromStop.lat === null || walk.fromStop.lng === null || walk.toStop.lat === null || walk.toStop.lng === null) {
-        setter([]);
-        return () => {
-          cancelled = true;
-        };
-      }
-      const start: TransportCoordinate = { latitude: Number(walk.fromStop.lat), longitude: Number(walk.fromStop.lng) };
-      const end: TransportCoordinate = { latitude: Number(walk.toStop.lat), longitude: Number(walk.toStop.lng) };
-      void (async () => {
-        try {
-          const walkDirections = await getRoadDirections({ origin: start, destination: end, profile: 'foot' });
-          if (!cancelled) {
-            setter(decodePolyline(walkDirections.polyline));
-          }
-        } catch (error) {
-          console.warn('[Map] No se pudo trazar la caminata de trasbordo. Usando línea directa.', error);
-          if (!cancelled) {
-            setter([start, end]);
-          }
-        }
-      })();
-      return () => {
-        cancelled = true;
-      };
-    },
+  const initialCenter = useMemo(
+    () => ({ latitude: region.latitude, longitude: region.longitude }),
+    // El centro inicial solo se lee al montar el mapa; seguir a `region` provocaría un prop nuevo
+    // en cada gesto de arrastre.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     []
   );
 
-  useEffect(
-    () => buildTransferWalkEffect(setTransferWalkCoordinates1, activeSuggestion?.legs[1]?.transferWalkFromPreviousLeg),
-    [activeSuggestion, buildTransferWalkEffect]
-  );
-  useEffect(
-    () => buildTransferWalkEffect(setTransferWalkCoordinates2, activeSuggestion?.legs[2]?.transferWalkFromPreviousLeg),
-    [activeSuggestion, buildTransferWalkEffect]
-  );
+  const searchLocationParam = useMemo(() => {
+    const coordinate = userCoordinate ?? defaultCoordinates;
+    return `${coordinate.latitude},${coordinate.longitude}`;
+  }, [userCoordinate, defaultCoordinates]);
 
-  // Tramo 1 (a pie): desde la ubicación actual del pasajero hasta la parada donde aborda el bus.
-  // Solo aplica cuando hay un destino buscado con una parada de abordaje sugerida.
-  // Usa la nueva lógica de routePlanning para verificar si la caminata es necesaria.
-  useEffect(() => {
-    let cancelled = false;
+  const effectiveRouteOrigin = searchRouteOrigin ?? routeOrigin;
+  const baseRouteDestination = searchRouteDestination ?? routeDestination;
 
-    const boardingStopPoint = searchRouteOrigin;
-    if (!location || !boardingStopPoint || !passengerPoint) {
-      setOriginWalkCoordinates([]);
-      return;
+  // Trazado de exploración (una ruta suelta, sin destino). Con un viaje activo el mapa dibuja
+  // SOLO los tramos del itinerario, así que este slot queda vacío para no superponer dos trazados.
+  const explorationRouteCoordinates = useMemo(() => {
+    if (tripPlan) {
+      return [] as MapCoordinate[];
     }
+    return searchRouteCoordinates.length > 0 ? searchRouteCoordinates : routeCoordinates;
+  }, [tripPlan, searchRouteCoordinates, routeCoordinates]);
 
-    const start: TransportCoordinate = { latitude: location.coords.latitude, longitude: location.coords.longitude };
-    const boarding: TransportCoordinate = { latitude: boardingStopPoint.latitude, longitude: boardingStopPoint.longitude };
+  const lastBusLeg = useMemo(() => {
+    const busLegs = (tripPlan?.legs ?? []).filter(isBusLeg);
+    return busLegs.length > 0 ? busLegs[busLegs.length - 1] : null;
+  }, [tripPlan]);
 
-    // Usar la nueva función de routePlanning para verificar si el usuario ya está en la parada
-    const userAtStop = isUserAtStop(start, boarding, SAME_STREET_RADIUS_METERS);
-    if (userAtStop) {
-      setOriginWalkCoordinates([]);
-      return;
+  // El marcador "bájate aquí" se ubica en el punto REAL de bajada del último bus: el punto sobre el
+  // trazado cuando la ruta pasa junto al destino sin parada formal (`alightPoint`), y la parada de
+  // bajada en cualquier otro caso. Nunca en el fin del trazo dibujado, que es una proyección sobre
+  // la carretera y puede quedar unos metros desviada de la parada.
+  const effectiveRouteDestination = useMemo(() => {
+    if (!lastBusLeg) {
+      return baseRouteDestination;
     }
+    return {
+      latitude: lastBusLeg.to.coordinate.latitude,
+      longitude: lastBusLeg.to.coordinate.longitude,
+      address: baseRouteDestination?.address ?? lastBusLeg.to.label,
+    };
+  }, [lastBusLeg, baseRouteDestination]);
 
-    // Verificar que la parada esté en dirección al destino
-    const stopInDirection = !activeSuggestion || (
-      activeSuggestion.originStop.lat !== null &&
-      activeSuggestion.originStop.lng !== null
-    );
-
-    if (!stopInDirection) {
-      setOriginWalkCoordinates([]);
-      return;
-    }
-
-    const buildOriginWalk = async () => {
-      try {
-        const walk = await getRoadDirections({ origin: start, destination: boarding, profile: 'foot' });
-        if (!cancelled) {
-          setOriginWalkCoordinates(decodePolyline(walk.polyline));
+  // Toque sobre un tramo: lo selecciona y encuadra; el segundo toque sobre el mismo tramo
+  // deselecciona y devuelve el encuadre al viaje completo.
+  const handleSegmentPress = useCallback(
+    (segmentId: string) => {
+      setSelectedLegId((current) => {
+        const next = current === segmentId ? null : segmentId;
+        const target =
+          next === null
+            ? tripBoundsCoordinates
+            : tripSegments.find((segment) => segment.id === next)?.fullCoordinates ?? [];
+        if (target.length >= 2) {
+          mapRef.current?.fitToCoordinates(target, { padding: 90 });
         }
-      } catch (error) {
-        console.warn('[Map] No se pudo trazar la caminata al abordaje. Usando línea directa.', error);
-        if (!cancelled) {
-          setOriginWalkCoordinates([start, boarding]);
-        }
-      }
-    };
-
-    void buildOriginWalk();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [location, searchRouteOrigin, passengerPoint, activeSuggestion]);
-
-  // Números de orden en el centro de cada tramo trazado: caminata → bus → caminata final.
-  // Se numeran solo cuando hay un viaje a un destino (parada de abordaje + destino puntual).
-  const legLabels = useMemo(() => {
-    const labels: Array<{ latitude: number; longitude: number; order: number }> = [];
-    if (!passengerPoint || !searchRouteOrigin) {
-      return labels;
-    }
-
-    let order = 1;
-    const addLeg = (coordinates: MapCoordinate[]) => {
-      if (coordinates.length < 2) {
-        return;
-      }
-      const midpoint = polylineMidpoint(coordinates);
-      if (midpoint) {
-        labels.push({ latitude: midpoint.latitude, longitude: midpoint.longitude, order });
-        order += 1;
-      }
-    };
-
-    addLeg(originWalkCoordinates); // caminata al abordaje
-    addLeg(busTraceCoordinates); // recorrido en el primer (o único) bus
-    addLeg(transferWalkCoordinates1); // caminata del primer trasbordo, si no es en la misma parada
-    addLeg(busTraceCoordinates2); // recorrido en el segundo bus, si hay 1 o 2 trasbordos
-    addLeg(transferWalkCoordinates2); // caminata del segundo trasbordo, si no es en la misma parada
-    addLeg(busTraceCoordinates3); // recorrido en el tercer bus, solo si hay 2 trasbordos
-    addLeg(walkingRouteCoordinates); // caminata final al destino
-
-    return labels;
-  }, [
-    originWalkCoordinates,
-    busTraceCoordinates,
-    transferWalkCoordinates1,
-    busTraceCoordinates2,
-    transferWalkCoordinates2,
-    busTraceCoordinates3,
-    walkingRouteCoordinates,
-    passengerPoint,
-    searchRouteOrigin,
-  ]);
-
-  // Identifica el viaje seleccionado actualmente (sugerencia de destino o ruta elegida a mano): al
-  // cambiar, se reinicia el dibujado animado del trazado desde cero. No se recalcula por cada
-  // resolución async de un tramo (OSRM), solo cuando el usuario elige otro viaje.
-  const routeTripKey = useMemo(() => {
-    if (activeSuggestion) {
-      return `sugg:${activeSuggestion.route.id}:${activeSuggestion.destinationStop.id}:${finalDestinationPlace?.place_id ?? ''}`;
-    }
-    if (searchRouteRequest) {
-      return `route:${activeRouteName ?? ''}:${searchRouteOrigin?.latitude ?? ''},${searchRouteOrigin?.longitude ?? ''}`;
-    }
-    return null;
-  }, [activeSuggestion, finalDestinationPlace, searchRouteRequest, activeRouteName, searchRouteOrigin]);
-
-  // Tramos del viaje en orden de recorrido: se anima el dibujado tramo por tramo (~700ms c/u).
-  const tripSegments = useMemo<AnimatedRouteSegmentInput[]>(
-    () => [
-      { id: 'originWalk', coordinates: originWalkCoordinates },
-      { id: 'bus1', coordinates: busTraceCoordinates },
-      { id: 'transferWalk1', coordinates: transferWalkCoordinates1 },
-      { id: 'bus2', coordinates: busTraceCoordinates2 },
-      { id: 'transferWalk2', coordinates: transferWalkCoordinates2 },
-      { id: 'bus3', coordinates: busTraceCoordinates3 },
-      { id: 'finalWalk', coordinates: walkingRouteCoordinates },
-    ],
-    [
-      originWalkCoordinates,
-      busTraceCoordinates,
-      transferWalkCoordinates1,
-      busTraceCoordinates2,
-      transferWalkCoordinates2,
-      busTraceCoordinates3,
-      walkingRouteCoordinates,
-    ]
-  );
-
-  const routeAnimation = useAnimatedRouteDrawing(routeTripKey, tripSegments);
-
-  // Mientras la animación está en curso se muestra el recorte progresivo de cada tramo; fuera de
-  // ella (viaje recién completado, o sin viaje activo) se muestra el tramo completo, como antes.
-  const pickAnimated = useCallback(
-    (id: string, full: MapCoordinate[]) => {
-      if (!routeTripKey || !routeAnimation.isAnimating) {
-        return full;
-      }
-      return routeAnimation.visibleById[id] ?? [];
+        return next;
+      });
     },
-    [routeTripKey, routeAnimation]
+    [tripSegments, tripBoundsCoordinates]
   );
 
-  const animatedOriginWalkCoordinates = useMemo(
-    () => pickAnimated('originWalk', originWalkCoordinates),
-    [pickAnimated, originWalkCoordinates]
-  );
-  const animatedBusTraceCoordinates = useMemo(
-    () => pickAnimated('bus1', busTraceCoordinates),
-    [pickAnimated, busTraceCoordinates]
-  );
-  const animatedTransferWalkCoordinates1 = useMemo(
-    () => pickAnimated('transferWalk1', transferWalkCoordinates1),
-    [pickAnimated, transferWalkCoordinates1]
-  );
-  const animatedBusTraceCoordinates2 = useMemo(
-    () => pickAnimated('bus2', busTraceCoordinates2),
-    [pickAnimated, busTraceCoordinates2]
-  );
-  const animatedTransferWalkCoordinates2 = useMemo(
-    () => pickAnimated('transferWalk2', transferWalkCoordinates2),
-    [pickAnimated, transferWalkCoordinates2]
-  );
-  const animatedBusTraceCoordinates3 = useMemo(
-    () => pickAnimated('bus3', busTraceCoordinates3),
-    [pickAnimated, busTraceCoordinates3]
-  );
-  const animatedWalkingRouteCoordinates = useMemo(
-    () => pickAnimated('finalWalk', walkingRouteCoordinates),
-    [pickAnimated, walkingRouteCoordinates]
-  );
-  const animatedTransferWalkCoordinatesForMap = useMemo(
-    () => [animatedTransferWalkCoordinates1, animatedTransferWalkCoordinates2],
-    [animatedTransferWalkCoordinates1, animatedTransferWalkCoordinates2]
-  );
-
-  // Coordenadas COMPLETAS de todos los tramos del viaje (sin recortar por la animación), para el
-  // cálculo de bounds/zoom: así el encuadre no vibra mientras el trazo se dibuja progresivamente.
-  const routeBoundsCoordinates = useMemo(
-    () => [
-      ...originWalkCoordinates,
-      ...busTraceCoordinates,
-      ...transferWalkCoordinates1,
-      ...busTraceCoordinates2,
-      ...transferWalkCoordinates2,
-      ...busTraceCoordinates3,
-      ...walkingRouteCoordinates,
-    ],
-    [
-      originWalkCoordinates,
-      busTraceCoordinates,
-      transferWalkCoordinates1,
-      busTraceCoordinates2,
-      transferWalkCoordinates2,
-      busTraceCoordinates3,
-      walkingRouteCoordinates,
-    ]
-  );
-
-  // Indicadores de inicio/fin de cada tramo (mismo estilo que el marcador "bájate aquí"), con el
-  // color PROPIO de ese tramo: cada tramo se distingue de un vistazo, no solo por la polyline sino
-  // también por sus dos extremos. Se usan las coordenadas COMPLETAS (no las animadas): igual que
-  // `legLabels`, deben verse en su posición final aunque el dibujado progresivo del trazo aún esté
-  // en curso.
-  const tripSegmentMarkers = useMemo(() => {
-    const segmentConfigs: Array<{ id: keyof typeof TRIP_SEGMENT_COLORS; coordinates: MapCoordinate[] }> = [
-      { id: 'originWalk', coordinates: originWalkCoordinates },
-      { id: 'bus1', coordinates: busTraceCoordinates },
-      { id: 'transferWalk1', coordinates: transferWalkCoordinates1 },
-      { id: 'bus2', coordinates: busTraceCoordinates2 },
-      { id: 'transferWalk2', coordinates: transferWalkCoordinates2 },
-      { id: 'bus3', coordinates: busTraceCoordinates3 },
-      { id: 'finalWalk', coordinates: walkingRouteCoordinates },
-    ];
-    return segmentConfigs
-      .filter((segment) => segment.coordinates.length >= 2)
-      .map((segment) => ({
-        id: segment.id,
-        color: TRIP_SEGMENT_COLORS[segment.id],
-        start: segment.coordinates[0],
-        end: segment.coordinates[segment.coordinates.length - 1],
-      }));
-  }, [
-    originWalkCoordinates,
-    busTraceCoordinates,
-    transferWalkCoordinates1,
-    busTraceCoordinates2,
-    transferWalkCoordinates2,
-    busTraceCoordinates3,
-    walkingRouteCoordinates,
-  ]);
 
   const handleMapClick = useCallback((coordinate: { latitude: number; longitude: number }) => {
     // Modo 1 (origen = GPS): los taps en el mapa se ignoran por diseño.
@@ -930,14 +668,12 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   // Al navegar manualmente entre rutas se descarta el trazado del buscador para ver la ruta elegida.
   const clearSearchTrace = useCallback(() => {
     setSearchRouteRequest(null);
-    setSecondSearchRouteRequest(null);
-    setThirdSearchRouteRequest(null);
     setSearchRouteOrigin(null);
     setSearchRouteDestination(null);
     setActiveSuggestion(null);
     setFinalDestinationPlace(null);
+    setTripOrigin(null);
     setAlternativeSuggestions([]);
-    setMapNotice(null);
     setManualOrigin(null);
     setOriginLabel(null);
     setSelectedPlace(null);
@@ -947,7 +683,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   const handleMapInteractionStart = useCallback(() => setIsMapInteracting(true), []);
   const handleMapInteractionEnd = useCallback(() => setIsMapInteracting(false), []);
 
-  // Selección de una ruta alternativa desde la tarjeta de ETA: reaplica el mismo pipeline con
+  // Selección de una ruta alternativa desde la tarjeta de viaje: reaplica el mismo pipeline con
   // esa sugerencia y el destino actual.
   const handleSelectAlternative = useCallback((routeId: string) => {
     const suggestion = alternativeSuggestions.find((candidate) => candidate.route.id === routeId);
@@ -961,50 +697,171 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   const edgeMargin = getEdgeMargin(isDesktop, isTablet, isSmallPhone);
   // Tamaño del botón de cierre (zona top-left).
   const closeButtonSize = getControlButtonSize(isDesktop, isTablet, isSmallPhone);
-  // Offset vertical seguro: respeta safe area (notch/gesture bar) + margen base.
-  const safeTopOffset = Math.max(edgeMargin, insets.top) + (isLandscape ? 8 : isDesktop ? 12 : 10);
-  // Gap entre elementos apilados (zona top-left).
-  const ELEMENT_GAP = 8;
+  // Offset vertical seguro DENTRO del área de mapa. El `SafeAreaView` de `ScreenShell` ya deja el
+  // contenedor por debajo del notch, así que aquí solo hace falta el margen base: volver a sumar
+  // `insets.top` bajaba toda la pila (controles → ETA → itinerario) unos 60 px de más.
+  const safeTopOffset = edgeMargin + (isLandscape ? 8 : isDesktop ? 12 : 10);
+  // Alto sobre el que se reparte: el del contenedor real, con la ventana como red de seguridad
+  // hasta que llega la primera medida.
+  const overlayAreaHeight = mapAreaHeight > 0 ? mapAreaHeight : windowHeight;
+
+  // --- Reparto vertical de la pantalla, de arriba abajo y sin solapes ---
+  // 1) columna de controles (arriba, medida)  2) tarjeta de viaje  3) buscador.
+  // La aritmética vive en `computeMapOverlayLayout` (módulo puro con tests): las constantes
+  // estimadas a ojo eran la causa de los solapamientos y nadie podía comprobarlas.
+  const { tripCardBottomOffset, tripCardMaxHeight, tripCardNeedsCompactWidth, searchSheetCoversMap } =
+    useMemo(
+      () =>
+        computeMapOverlayLayout({
+          windowHeight: overlayAreaHeight,
+          safeTopOffset,
+          controlsHeight,
+          searchSheetState,
+          device: { isDesktop, isTablet, isLandscape, isSmallPhone },
+        }),
+      [overlayAreaHeight, safeTopOffset, controlsHeight, searchSheetState, isDesktop, isTablet, isLandscape, isSmallPhone]
+    );
+
+  // La tarjeta de viaje se retira si hay un modal abierto o si el buscador está desplegado sobre
+  // el mapa (ahí ya ocupa toda la pantalla y taparía la tarjeta).
+  const tripCardVisible = overlayState.areOverlaysVisible && !searchSheetCoversMap;
+
+  // Pila de la esquina superior izquierda, de arriba abajo: botón de cerrar → badge de usos. Se
+  // calcula en un sitio para que añadir o quitar un elemento no deje huecos ni solapes (antes cada
+  // bloque sumaba sus offsets a mano con cifras sueltas).
+  const showGuestBadge = typeof guestUsageRemaining === 'number' && guestUsageRemaining > 0;
+  const topLeftStack = useMemo(() => {
+    let cursor = safeTopOffset;
+    const closeButtonTop = cursor;
+    if (onClose) {
+      cursor += closeButtonSize + ELEMENT_GAP;
+    }
+    const guestBadgeTop = cursor;
+    if (showGuestBadge) {
+      cursor += MAP_BADGE_HEIGHT + ELEMENT_GAP;
+    }
+    return { closeButtonTop, guestBadgeTop };
+  }, [safeTopOffset, onClose, closeButtonSize, showGuestBadge]);
+
+  // Props derivadas del ETA, memorizadas: se recrearían en cada paso del dibujado progresivo y
+  // obligarían a repintar la tarjeta entera decenas de veces por segundo.
+  const etaCardData = useMemo(
+    () =>
+      eta
+        ? {
+            durationText: eta.durationText,
+            durationSeconds: eta.durationSeconds,
+            freeFlowDurationSeconds: eta.freeFlowDurationSeconds,
+            trafficFactor: eta.trafficFactor,
+            anchorMs: eta.anchorMs,
+            source: eta.source,
+          }
+        : null,
+    [eta]
+  );
+
+  const etaAlternatives = useMemo(
+    () =>
+      alternativeSuggestions
+        .filter((candidate) => candidate.route.id !== activeSuggestion?.route.id)
+        .map((candidate) => ({
+          id: candidate.route.id,
+          routeName: candidate.route.name,
+          approxDurationText: formatDuration(candidate.approxDurationSeconds),
+          selected: false,
+        })),
+    [alternativeSuggestions, activeSuggestion?.route.id]
+  );
+
+  // Resumen del viaje en una línea. Con itinerario viene del plan; en exploración (ruta elegida sin
+  // destino) se cae al texto aproximado de la sugerencia.
+  const tripSummaryText = useMemo(() => {
+    if (tripSummaryView) {
+      return [tripSummaryView.durationText, tripSummaryView.walkText, tripSummaryView.transferText]
+        .filter(Boolean)
+        .join(' · ');
+    }
+    const alightName = activeSuggestion?.destinationStop.name;
+    if (activeSuggestion && alightName) {
+      return t('map.tripSummary')
+        .replace('{duration}', formatDuration(activeSuggestion.approxDurationSeconds))
+        .replace('{stop}', alightName);
+    }
+    return null;
+  }, [tripSummaryView, activeSuggestion, t]);
+
+  // Estado del ETA agrupado: la tarjeta lo pinta como cabecera. Memorizado por la misma razón que
+  // `etaCardData` — durante el dibujado progresivo este render se repite muchas veces por segundo.
+  const etaHeaderProps = useMemo(
+    () => ({
+      selectedBusId,
+      hasStopLocation: Boolean(etaStopLocation),
+      loading: etaLoading,
+      error: etaError,
+      eta: etaCardData,
+      lastUpdatedAt,
+      isStale,
+      usageMessage: etaError && etaError.includes('usos') ? etaError : null,
+      boardingStopName: activeSuggestion?.originStop.name ?? null,
+      noBusesActive,
+      busPassedStop: busApproaching === false,
+      onRetry: refetchEta,
+    }),
+    [
+      selectedBusId,
+      etaStopLocation,
+      etaLoading,
+      etaError,
+      etaCardData,
+      lastUpdatedAt,
+      isStale,
+      activeSuggestion,
+      noBusesActive,
+      busApproaching,
+      refetchEta,
+    ]
+  );
+
+  const toggleItineraryExpanded = useCallback(() => setItineraryExpanded((value) => !value), []);
+  const handleNoRouteDismiss = useCallback(() => {
+    clearSearchTrace();
+    setNoRouteResetKey((key) => key + 1);
+    closeNoRouteModal();
+  }, [clearSearchTrace, closeNoRouteModal]);
 
   return (
     <ScreenShell backgroundColor={colors.gray100} contentStyle={{ flex: 1 }}>
-      <View style={styles.mapContainer}>
+      <View style={styles.mapContainer} onLayout={handleMapAreaLayout}>
         <OpenFreeMapView
           ref={mapRef}
-          initialCenter={{ latitude: region.latitude, longitude: region.longitude }}
-          location={
-            location
-              ? { latitude: location.coords.latitude, longitude: location.coords.longitude }
-              : null
-          }
-              routeCoordinates={animatedBusTraceCoordinates}
-              etaCoordinates={animatedWalkingRouteCoordinates}
-              transferRouteCoordinates={animatedBusTraceCoordinates2}
-              secondTransferRouteCoordinates={animatedBusTraceCoordinates3}
-              originWalkCoordinates={animatedOriginWalkCoordinates}
-              transferWalkCoordinates={animatedTransferWalkCoordinatesForMap}
-              legLabels={legLabels}
-              tripSegmentMarkers={tripSegmentMarkers}
-              boundsCoordinates={routeBoundsCoordinates}
+          initialCenter={initialCenter}
+          location={userCoordinate}
+          routeCoordinates={explorationRouteCoordinates}
+          segments={tripSegments}
+          selectedSegmentId={selectedLegId}
+          onSegmentPress={handleSegmentPress}
+          boundsCoordinates={tripBoundsCoordinates}
           stops={activeRouteStops}
-          alightStopId={legCount <= 1 && activeSuggestion?.alightPoint ? null : activeSuggestion?.destinationStop.id ?? null}
+          alightStopId={lastBusLeg && !lastBusLeg.alightPoint ? lastBusLeg.alightStop.id : null}
           selectedPlace={selectedPlace}
-              routeOrigin={effectiveRouteOrigin}
-              routeDestination={effectiveRouteDestination}
-              routeDestinationLabel={activeSuggestion ? t('map.markerAlightStop') : null}
-              manualOrigin={manualOrigin}
+          routeOrigin={effectiveRouteOrigin}
+          routeDestination={effectiveRouteDestination}
+          routeDestinationLabel={activeSuggestion ? t('map.markerAlightStop') : null}
+          manualOrigin={manualOrigin}
           passengerPoint={passengerPoint}
           onRegionChange={setRegion}
-              onMapClick={handleMapClick}
-              onInteractionStart={handleMapInteractionStart}
-              onInteractionEnd={handleMapInteractionEnd}
-              enablePolylineHitArea
-              onPolylineTap={handleMapClick}
+          onMapClick={handleMapClick}
+          onInteractionStart={handleMapInteractionStart}
+          onInteractionEnd={handleMapInteractionEnd}
+          // Con un viaje activo, tocar una línea SELECCIONA el tramo (`onSegmentPress`); el área de
+          // toque de la ruta suelta solo aplica en exploración, donde el toque fija el origen.
+          enablePolylineHitArea={!tripPlan}
+          onPolylineTap={tripPlan ? undefined : handleMapClick}
         />
 
         {/* Overlay de cierre (modo híbrido) — zona top-left */}
         {onClose && overlayState.areOverlaysVisible ? (
-          <MapOverlayContainer zone="top-left" topOffset={safeTopOffset} style={{ left: edgeMargin }}>
+          <MapOverlayContainer zone="top-left" topOffset={topLeftStack.closeButtonTop} style={{ left: edgeMargin }}>
             <MapControlButton
               iconName="close"
               iconColor={colors.gray800}
@@ -1018,10 +875,10 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         ) : null}
 
         {/* Badge de usos restantes — zona top-left, debajo del botón de cierre */}
-        {typeof guestUsageRemaining === 'number' && guestUsageRemaining > 0 && overlayState.areOverlaysVisible ? (
+        {showGuestBadge && overlayState.areOverlaysVisible ? (
           <MapOverlayContainer
             zone="top-left"
-            topOffset={onClose ? safeTopOffset + closeButtonSize + 8 : safeTopOffset}
+            topOffset={topLeftStack.guestBadgeTop}
             style={{ left: edgeMargin }}
           >
             <MapBadge
@@ -1036,28 +893,9 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           </MapOverlayContainer>
         ) : null}
 
-        {/* Banner de aviso — zona top-left, debajo del badge de usos */}
-        {mapNotice && overlayState.areOverlaysVisible ? (
-          <MapOverlayContainer
-            zone="top-left"
-            topOffset={(onClose ? safeTopOffset + closeButtonSize + 8 : safeTopOffset) +
-                     (typeof guestUsageRemaining === 'number' && guestUsageRemaining > 0 ? 44 : 0)}
-            style={{ left: edgeMargin }}
-          >
-            <MapFloatingPanel
-              padding={10}
-              backgroundColor={colors.white}
-              borderColor={`${colors.primary}22`}
-              maxWidth={300}
-            >
-              <Text style={[styles.noticeText, { color: colors.gray800 }]} numberOfLines={2}>
-                {mapNotice}
-              </Text>
-            </MapFloatingPanel>
-          </MapOverlayContainer>
-        ) : null}
-
         <MapControlsPanel
+          topOffset={safeTopOffset}
+          onHeightChange={handleControlsHeightChange}
           colors={colors}
           activeRouteName={activeRouteName}
           location={location}
@@ -1066,58 +904,28 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           overlaysVisible={overlayState.areOverlaysVisible}
         />
 
-        <MapEtaCard
-          colors={colors}
-          selectedBusId={selectedBusId}
-          hasStopLocation={Boolean(etaStopLocation)}
-          etaLoading={etaLoading}
-          etaError={etaError}
-          overlaysVisible={overlayState.areOverlaysVisible}
-          eta={
-            eta
-              ? {
-                  durationText: eta.durationText,
-                  durationSeconds: eta.durationSeconds,
-                  freeFlowDurationSeconds: eta.freeFlowDurationSeconds,
-                  trafficFactor: eta.trafficFactor,
-                  anchorMs: eta.anchorMs,
-                  source: eta.source,
-                }
-              : null
-          }
-          lastUpdatedAt={lastUpdatedAt}
-          isStale={isStale}
-          usageMessage={etaError && etaError.includes('usos') ? etaError : null}
-          routeName={activeRouteName}
-          onRetry={refetchEta}
-          boardingStopName={activeSuggestion?.originStop.name ?? null}
-          alightStopName={
-            legCount <= 1 && activeSuggestion?.alightPoint
-              ? t('map.markerAlightStop')
-              : activeSuggestion?.destinationStop.name ?? null
-          }
-          tripApproxDurationText={
-            activeSuggestion ? formatDuration(activeSuggestion.approxDurationSeconds) : null
-          }
-          noBusesActive={noBusesActive}
-          busPassedStop={busApproaching === false}
-          alternatives={alternativeSuggestions
-            .filter((candidate) => candidate.route.id !== activeSuggestion?.route.id)
-            .map((candidate) => ({
-              id: candidate.route.id,
-              routeName: candidate.route.name,
-              approxDurationText: formatDuration(candidate.approxDurationSeconds),
-              selected: false,
-            }))}
-          onSelectAlternative={handleSelectAlternative}
-        />
+        {/* Única tarjeta inferior: cuándo llega el bus y qué recorrido hay que hacer. */}
+        {tripCardVisible ? (
+          <TripSheetCard
+            colors={colors}
+            eta={etaHeaderProps}
+            summaryText={tripSummaryText}
+            legs={tripLegViews}
+            selectedLegId={selectedLegId}
+            onSelectLeg={handleSegmentPress}
+            expanded={itineraryExpanded}
+            onToggleExpanded={toggleItineraryExpanded}
+            onClearTrip={clearSearchTrace}
+            alternatives={etaAlternatives}
+            onSelectAlternative={handleSelectAlternative}
+            bottomOffset={tripCardBottomOffset}
+            maxHeight={tripCardMaxHeight}
+            compactWidth={tripCardNeedsCompactWidth}
+          />
+        ) : null}
       </View>
 
-      <NoRouteModal visible={noRouteModalVisible} onDismiss={() => {
-        clearSearchTrace();
-        setNoRouteResetKey((k) => k + 1);
-        closeNoRouteModal();
-      }} />
+      <NoRouteModal visible={noRouteModalVisible} onDismiss={handleNoRouteDismiss} />
 
       <OpenSourcePlacesSearch
         onPlaceSelect={handlePlaceSelect}
@@ -1127,7 +935,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         onSelectionTargetChange={handleSelectionTargetChange}
         placeholder={t('map.whereTo')}
         countryCode="PA"
-        location={location ? `${location.coords.latitude},${location.coords.longitude}` : `${defaultCoordinates.latitude},${defaultCoordinates.longitude}`}
+        location={searchLocationParam}
         radius={50000}
         onSearchStateChange={handleSearchStateChange}
         mapInteracting={isMapInteracting}
@@ -1147,11 +955,6 @@ const styles = StyleSheet.create({
   mapContainer: {
     flex: 1,
     position: 'relative',
-  },
-  noticeText: {
-    fontSize: 13,
-    fontWeight: '600',
-    lineHeight: 18,
   },
   guestUsageText: {
     fontSize: 12,

@@ -1,4 +1,4 @@
-import { MapCoordinate } from '../types';
+import type { MapCoordinate } from '../types';
 import { projectOntoPolyline } from '../../../utils/geo';
 
 /** Parada de bajada: solo se necesitan sus coordenadas (pueden venir nulas de la BD). */

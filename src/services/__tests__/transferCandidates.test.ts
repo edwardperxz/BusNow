@@ -5,10 +5,8 @@ import {
   buildTransferCandidatesFromGraph,
   pickBestCandidate,
   totalWalkMeters,
-  TransportGraph,
-  TransportRoute,
-  TransportRouteStop,
 } from '../supabaseTransport';
+import type { TransportGraph, TransportRoute, TransportRouteStop } from '../supabaseTransport';
 
 // Prueba de caracterización del generador de trasbordos: cubre el caso original (misma parada,
 // 1 trasbordo), el nuevo caso de caminata entre paradas distintas (≤ 250 m) y el encadenamiento de

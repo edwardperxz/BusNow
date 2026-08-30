@@ -61,3 +61,11 @@ assets/brand/source/
 
 # typescript
 *.tsbuildinfo
+
+# Prueba visual del reparto de overlays (npm run layout:proof) — todo generado
+.layout-proof/
+.layout-proof-shots/
+.layout-proof-profile/
+.layout-proof.log
+.perf-proof/
+.perf-proof-profile*/

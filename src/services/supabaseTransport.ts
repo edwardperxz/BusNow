@@ -1,5 +1,10 @@
 import { supabase } from '../utils/supabase';
-import { haversineDistanceMeters, distanceToPolylineMeters, nearestPointOnPolyline } from '../utils/geo';
+import {
+  haversineDistanceMeters,
+  distanceToPolylineMeters,
+  nearestPointOnPolyline,
+  isRenderableCoordinate,
+} from '../utils/geo';
 import { decodePolyline } from '../utils/polyline';
 import { filterStopsByDirection } from './routePlanning';
 
@@ -213,6 +218,44 @@ function toNumber(value: unknown) {
   return Number.isFinite(numericValue) ? numericValue : 0;
 }
 
+/**
+ * Deja fuera del grafo las paradas cuya posición no es un punto real de la Tierra.
+ *
+ * Es la primera línea de defensa contra datos corruptos: hay paradas guardadas con la longitud sin
+ * punto decimal (`-8242429299521820` en lugar de `-82.42429299521820`). Al ser números finitos
+ * atravesaban todos los filtros y acababan en el mapa nativo, que en iOS no lanza un error de JS:
+ * cierra la aplicación. Una parada menos en un recorrido es un mal mucho menor que una app que se
+ * cae al buscar un destino; el aviso deja constancia para arreglar el dato en la BD.
+ */
+export function keepRenderableStops<T extends { id: string; name: string; lat: number | null; lng: number | null }>(
+  stops: T[]
+): T[] {
+  const invalid: T[] = [];
+  const valid = stops.filter((stop) => {
+    // `Number(null)` es 0, así que una parada sin coordenadas se colaba como un punto válido en el
+    // golfo de Guinea y arrastraba el encuadre del mapa medio mundo: hay que rechazarla explícitamente.
+    const ok =
+      stop.lat !== null &&
+      stop.lat !== undefined &&
+      stop.lng !== null &&
+      stop.lng !== undefined &&
+      isRenderableCoordinate({ latitude: Number(stop.lat), longitude: Number(stop.lng) });
+    if (!ok) {
+      invalid.push(stop);
+    }
+    return ok;
+  });
+
+  if (invalid.length > 0) {
+    console.warn(
+      `[transport] ${invalid.length} parada(s) con coordenadas inválidas descartadas (corrige el dato en Supabase): ` +
+        invalid.map((stop) => `${stop.name} [${stop.id}] (${stop.lat}, ${stop.lng})`).join('; ')
+    );
+  }
+
+  return valid;
+}
+
 async function loadTransportGraph(): Promise<TransportGraph> {
   if (transportGraphCache) {
     return transportGraphCache;
@@ -276,7 +319,7 @@ async function loadTransportGraphUncached(): Promise<TransportGraph> {
     destination: string;
     polyline: string | null;
   }>;
-  const stops = (stopsResponse.data ?? []) as Array<TransportStop>;
+  const stops = keepRenderableStops((stopsResponse.data ?? []) as Array<TransportStop>);
   const routeStops = (routeStopsResponse.data ?? []) as Array<{ route_id: string; stop_id: string; stop_order: number }>;
   const segments = (segmentsResponse.data ?? []) as Array<{
     route_id: string;
@@ -432,9 +475,21 @@ function toRouteSuggestion(route: TransportRoute, routeStops: TransportRouteStop
 }
 
 // Penaliza cada trasbordo al comparar "caminata total" entre candidatos: cambiar de bus tiene un
-// costo (tiempo de espera, incertidumbre) aunque no implique caminar, así que un viaje con
-// trasbordo solo debe preferirse sobre uno directo cuando de verdad ahorra bastante caminata.
-const TRANSFER_PENALTY_METERS = 300;
+// costo (tiempo de espera, incertidumbre, un pago más) aunque no implique caminar, así que un
+// viaje con trasbordo solo debe preferirse sobre uno directo cuando de verdad ahorra bastante
+// caminata. Dicho de otro modo: es lo que "vale" en metros caminados ahorrarse un bus. Con 300 m
+// se encadenaban buses por diferencias de un par de cuadras; 500 m (~6 min a pie) es el punto en
+// el que el pasajero prefiere caminar un poco antes que esperar otro bus.
+const TRANSFER_PENALTY_METERS = 500;
+
+// Espera típica estimada por trasbordo (s). La BD no tiene frecuencias, así que se usa un valor
+// fijo únicamente para DESEMPATAR por tiempo de viaje, nunca como dato mostrado al usuario.
+const TRANSFER_WAIT_SECONDS = 300;
+
+// Caminata total (m) por encima de la cual un itinerario deja de ser útil aunque sea el que menos
+// caminata penalizada acumula. Es un filtro blando: si descarta todos los candidatos, se ignora
+// (nunca se devuelve "sin ruta" por este motivo).
+export const MAX_ACCEPTABLE_TOTAL_WALK_METERS = 1500;
 
 // Máximo de trasbordos que explora el buscador (2 trasbordos = hasta 3 tramos de bus).
 const MAX_TRANSFERS = 2;
@@ -507,6 +562,10 @@ function suggestionFromLegs(
 // Límite de seguridad contra explosión combinatoria: nunca se generan más candidatos con
 // trasbordo que este número, independientemente de cuántas rutas/paradas haya en el grafo.
 const MAX_TRANSFER_CANDIDATES = 400;
+
+// Cuántas paradas de abordaje cercanas al usuario se prueban por ruta al sembrar la búsqueda de
+// trasbordos. Con 1 (comportamiento anterior) se perdían itinerarios válidos por unos metros.
+const MAX_ORIGIN_STOP_CANDIDATES = 3;
 
 // Busca viajes con hasta `MAX_TRANSFERS` trasbordos mediante una exploración en anchura (BFS) sobre
 // el grafo de rutas: cada tramo de bus es una arista, y se puede pasar de un tramo al siguiente
@@ -605,12 +664,23 @@ export function buildTransferCandidatesFromGraph(
     if (boardingOptionsA.length === 0) {
       continue;
     }
-    const boardingA = boardingOptionsA.reduce((best, current) =>
-      haversineDistanceMeters(origin, coordOfStop(current.stop)) < haversineDistanceMeters(origin, coordOfStop(best.stop))
-        ? current
-        : best
-    );
-    extend([], new Set(), routeA, stopsA, boardingA, null);
+    // Se prueban varias paradas de abordaje cercanas al usuario, no solo la más cercana: con una
+    // sola candidata, una ruta que pasa junto al usuario podía quedar descartada porque su parada
+    // más próxima no encadenaba con ningún trasbordo útil.
+    const nearestBoardingOptions = [...boardingOptionsA]
+      .sort(
+        (a, b) =>
+          haversineDistanceMeters(origin, coordOfStop(a.stop)) -
+          haversineDistanceMeters(origin, coordOfStop(b.stop))
+      )
+      .slice(0, MAX_ORIGIN_STOP_CANDIDATES);
+
+    for (const boardingA of nearestBoardingOptions) {
+      if (candidates.length >= MAX_TRANSFER_CANDIDATES) {
+        break;
+      }
+      extend([], new Set(), routeA, stopsA, boardingA, null);
+    }
   }
 
   return candidates;
@@ -844,34 +914,70 @@ export function buildCandidatesFromGraph(
 // evitarse, así que una ruta que aborda junto al usuario y/o deja sobre el destino (caminata ~0)
 // siempre gana. Exportada para pruebas.
 export function totalWalkMeters(candidate: DestinationRouteSuggestion): number {
+  return rawWalkMeters(candidate) + candidate.transferCount * TRANSFER_PENALTY_METERS;
+}
+
+// Metros que el pasajero camina DE VERDAD (sin la penalización virtual por trasbordo): abordaje +
+// caminatas de trasbordo + tramo final. Es lo que se compara contra el techo de caminata y lo que
+// se muestra en el itinerario. Exportada para pruebas.
+export function rawWalkMeters(candidate: DestinationRouteSuggestion): number {
   const transferWalkMeters = candidate.legs
     .slice(1)
     .reduce((sum, leg) => sum + (leg.transferWalkFromPreviousLeg?.distanceMeters ?? 0), 0);
 
   return (
-    candidate.originDistanceMeters +
-    candidate.destinationStopDistanceMeters +
-    transferWalkMeters +
-    candidate.transferCount * TRANSFER_PENALTY_METERS
+    candidate.originDistanceMeters + candidate.destinationStopDistanceMeters + transferWalkMeters
   );
 }
 
-// Elige el mejor candidato MINIMIZANDO la caminata total del viaje. Ante un empate de caminata
-// (diferencia < WALK_TIE_EPSILON_METERS), se prefiere la ruta que pasa más cerca del destino.
+// Coste temporal aproximado puerta a puerta: caminar + ir en bus + esperas de trasbordo. Solo se
+// usa para desempatar candidatos con caminata equivalente. Exportada para pruebas.
+export function tripCostSeconds(candidate: DestinationRouteSuggestion): number {
+  return (
+    rawWalkMeters(candidate) / WALKING_SPEED_MPS +
+    candidate.approxDurationSeconds +
+    candidate.transferCount * TRANSFER_WAIT_SECONDS
+  );
+}
+
+// Descarta los itinerarios que exigen caminar más de lo razonable. Si no queda ninguno, devuelve
+// la lista original: más vale ofrecer un viaje incómodo que decirle al usuario que no hay ruta.
+function withinAcceptableWalk(candidates: DestinationRouteSuggestion[]): DestinationRouteSuggestion[] {
+  const filtered = candidates.filter(
+    (candidate) => rawWalkMeters(candidate) <= MAX_ACCEPTABLE_TOTAL_WALK_METERS
+  );
+  return filtered.length > 0 ? filtered : candidates;
+}
+
+// Compara dos candidatos: negativo si `a` es mejor. Criterios en orden:
+// 1. Menor caminata total penalizada (caminar poco sigue mandando).
+// 2. Ante caminata equivalente, menor tiempo puerta a puerta (lo que decide en la práctica).
+// 3. Menos trasbordos.
+// 4. Trazado más cercano al destino (criterio histórico).
+function compareCandidates(a: DestinationRouteSuggestion, b: DestinationRouteSuggestion): number {
+  const walkDiff = totalWalkMeters(a) - totalWalkMeters(b);
+  if (Math.abs(walkDiff) > WALK_TIE_EPSILON_METERS) {
+    return walkDiff;
+  }
+  const costDiff = tripCostSeconds(a) - tripCostSeconds(b);
+  if (Math.abs(costDiff) > 60) {
+    return costDiff;
+  }
+  if (a.transferCount !== b.transferCount) {
+    return a.transferCount - b.transferCount;
+  }
+  return a.destinationDistanceMeters - b.destinationDistanceMeters;
+}
+
+// Elige el mejor candidato MINIMIZANDO la caminata total del viaje, con desempate por tiempo real.
 export function pickBestCandidate(reachableCandidates: DestinationRouteSuggestion[]): DestinationRouteSuggestion | null {
   if (reachableCandidates.length === 0) {
     return null;
   }
 
-  return reachableCandidates.reduce((best, current) => {
-    const bestWalk = totalWalkMeters(best);
-    const currentWalk = totalWalkMeters(current);
-    if (Math.abs(currentWalk - bestWalk) > WALK_TIE_EPSILON_METERS) {
-      return currentWalk < bestWalk ? current : best;
-    }
-    // Caminata prácticamente igual: desempata la cercanía del trazado al destino.
-    return current.destinationDistanceMeters < best.destinationDistanceMeters ? current : best;
-  });
+  return withinAcceptableWalk(reachableCandidates).reduce((best, current) =>
+    compareCandidates(current, best) < 0 ? current : best
+  );
 }
 
 export async function suggestRouteForDestination(
@@ -897,15 +1003,9 @@ export async function suggestRoutesForDestination(
     return [];
   }
 
-  const others = reachableCandidates
+  const others = withinAcceptableWalk(reachableCandidates)
     .filter((candidate) => candidate.route.id !== best.route.id)
-    .sort((a, b) => {
-      const walkDiff = totalWalkMeters(a) - totalWalkMeters(b);
-      if (Math.abs(walkDiff) > WALK_TIE_EPSILON_METERS) {
-        return walkDiff;
-      }
-      return a.destinationDistanceMeters - b.destinationDistanceMeters;
-    });
+    .sort(compareCandidates);
 
   const limit = options.limit ?? 3;
   return [best, ...others].slice(0, Math.max(1, limit));

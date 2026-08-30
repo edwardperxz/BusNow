@@ -1,4 +1,4 @@
-import { MapRegion } from './types';
+import type { MapRegion } from './types';
 
 // Terminal de Transporte de David: fallback cuando no hay GPS disponible al arrancar
 // (coordenadas tomadas de la parada "Terminal de Buses" del dataset de rutas).
@@ -74,6 +74,29 @@ export const DARK_MAP_STYLE = [
 // permitiendo que una sola ruta sirva para ambos sentidos (ida/vuelta) sin rutas separadas.
 export const ROUTE_POLYLINE_VISIBLE_WIDTH = 8;
 export const ROUTE_POLYLINE_HIT_AREA_WIDTH = 40;
+// Ancho extra de la polyline de bus cuando el tramo está seleccionado en el itinerario.
+export const ROUTE_POLYLINE_SELECTED_WIDTH = 11;
+
+// Trazo punteado de los tramos a pie. Se define UNA sola vez en píxeles y se derivan las dos
+// unidades que exigen las plataformas: react-native-maps recibe píxeles absolutos, mientras que
+// MapLibre interpreta `line-dasharray` en múltiplos del `line-width`. Sin esta derivación las
+// caminatas se ven con un punteado distinto en web y en móvil.
+export const WALK_LINE_WIDTH = 4;
+export const WALK_LINE_SELECTED_WIDTH = 6;
+export const WALK_DASH_PIXELS = { dash: 6, gap: 6 } as const;
+export const WALK_DASH_NATIVE: number[] = [WALK_DASH_PIXELS.dash, WALK_DASH_PIXELS.gap];
+export const WALK_DASH_WEB: number[] = [
+  WALK_DASH_PIXELS.dash / WALK_LINE_WIDTH,
+  WALK_DASH_PIXELS.gap / WALK_LINE_WIDTH,
+];
+
+// Casing (borde oscuro) de los tramos de bus: da contraste sobre cualquier fondo del mapa.
+export const ROUTE_POLYLINE_CASING_COLOR = 'rgba(15,23,42,0.35)';
+export const ROUTE_POLYLINE_CASING_EXTRA_WIDTH = 5;
+
+// Opacidad de los tramos NO seleccionados cuando hay un tramo activo: atenuar el resto es lo que
+// hace legible la selección.
+export const SEGMENT_DIMMED_OPACITY = 0.45;
 
 // Límites geográficos de Chiriquí, Panamá.
 // Se usan para restringir el zoom del mapa y las búsquedas de lugares.
@@ -94,16 +117,3 @@ export const MAP_MAX_ZOOM = 18;
 // latitudeDelta de ~1.0 cubre toda la provincia de Chiriquí.
 export const MAP_MAX_DELTA = 1.2;
 
-// Color propio de cada tramo posible del viaje (caminata inicial, hasta 3 buses, hasta 2
-// caminatas de trasbordo, caminata final), usado tanto para la polyline del tramo como para los
-// indicadores de inicio/fin de ese tramo — cada tramo es de un color distinto para que el
-// pasajero identifique de un vistazo dónde empieza y termina cada parte del viaje.
-export const TRIP_SEGMENT_COLORS = {
-  originWalk: '#64748B',
-  bus1: '#0EA5E9',
-  transferWalk1: '#14B8A6',
-  bus2: '#8B5CF6',
-  transferWalk2: '#F97316',
-  bus3: '#F59E0B',
-  finalWalk: '#EC4899',
-} as const;

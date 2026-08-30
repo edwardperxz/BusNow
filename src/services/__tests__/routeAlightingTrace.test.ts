@@ -5,10 +5,8 @@ import {
   buildCandidatesFromGraph,
   pickBestCandidate,
   totalWalkMeters,
-  TransportGraph,
-  TransportRoute,
-  TransportRouteStop,
 } from '../supabaseTransport';
+import type { TransportGraph, TransportRoute, TransportRouteStop } from '../supabaseTransport';
 import { buildBusTrace } from '../../features/map/utils/busTrace';
 
 // Prueba de CADENA COMPLETA (sin red): reproduce el flujo real de la app

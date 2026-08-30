@@ -1,4 +1,29 @@
-import { MapCoordinate, RoutePoint, SelectedPlace } from '../types';
+import type { MapCoordinate, RoutePoint, SelectedPlace } from '../types';
+
+/**
+ * Un tramo del viaje tal y como se DIBUJA: una polilínea con identidad propia, seleccionable desde
+ * el mapa y desde el itinerario. Sustituye a los slots numerados de coordenadas (bus1/bus2/bus3 +
+ * caminatas), que no permitían identificar ni colorear un tramo concreto.
+ */
+export interface TripMapSegment {
+  /** Igual al `id` del `TripLeg`: es la clave de selección compartida entre mapa y panel. */
+  id: string;
+  kind: 'walk' | 'bus';
+  /** Coordenadas de render: pueden venir recortadas por la animación de dibujado progresivo. */
+  coordinates: MapCoordinate[];
+  /**
+   * Coordenadas completas del tramo, sin recortar por la animación. Los elementos que deben quedar
+   * quietos (número de orden, indicadores de inicio/fin) se posicionan con estas, para que no se
+   * desplacen mientras la línea se dibuja.
+   */
+  fullCoordinates?: MapCoordinate[];
+  color: string;
+  /** Número 1-based que ve el usuario, dibujado en el centro del tramo. */
+  order: number;
+  routeName?: string | null;
+  startLabel?: string;
+  endLabel?: string;
+}
 
 // Parada pública de una ruta: información segura para pasajeros/turistas (dónde subir/bajar).
 // No revela la posición del bus, solo los puntos fijos de parada.
@@ -17,26 +42,18 @@ export interface OpenFreeMapViewProps {
   // queremos centrar la primera parada). `zoom` sigue la escala de MapLibre (~16 = nivel calle).
   initialFocus?: { latitude: number; longitude: number; zoom: number } | null;
   location: { latitude: number; longitude: number } | null;
-  routeCoordinates: MapCoordinate[];
-  etaCoordinates: MapCoordinate[];
-  // Segundo tramo de bus (viaje con 1 o 2 trasbordos): ruta desde la primera parada de trasbordo
-  // hasta la siguiente bajada. Vacío en un viaje directo.
-  transferRouteCoordinates?: MapCoordinate[];
-  // Tercer tramo de bus (solo con 2 trasbordos): ruta desde la segunda parada de trasbordo hasta
-  // la bajada final. Vacío si el viaje tiene 0 o 1 trasbordo.
-  secondTransferRouteCoordinates?: MapCoordinate[];
-  // Tramo a pie desde la ubicación actual hasta la parada donde se aborda el bus.
-  originWalkCoordinates?: MapCoordinate[];
-  // Caminatas ENTRE tramos de bus (trasbordo a pie, cuando las rutas no comparten la misma
-  // parada): una entrada por trasbordo caminado, en orden (máx. 2). Vacía cuando el trasbordo es
-  // en la misma parada o no hay trasbordo.
-  transferWalkCoordinates?: MapCoordinate[][];
-  // Números de orden ubicados en el centro de cada tramo trazado del viaje.
-  legLabels?: Array<{ latitude: number; longitude: number; order: number }>;
-  // Indicador de inicio/fin por cada tramo del viaje activo (mismo estilo visual que el marcador de
-  // "bájate aquí": un punto con borde de color), coloreado con el color propio de ESE tramo. Permite
-  // ver de un vistazo dónde empieza y termina cada tramo (caminata o bus), no solo el destino final.
-  tripSegmentMarkers?: Array<{ id: string; color: string; start: MapCoordinate; end: MapCoordinate }>;
+  // Trazado simple de UNA ruta (exploración de rutas, detalle de ruta). Para un viaje puerta a
+  // puerta se usa `segments`, que sí distingue cada tramo.
+  routeCoordinates?: MapCoordinate[];
+  etaCoordinates?: MapCoordinate[];
+  // Tramos del viaje activo, en orden de recorrido. Cuando viene con al menos un tramo, el trazado
+  // del viaje se dibuja SOLO desde aquí y `routeCoordinates`/`etaCoordinates` se ignoran.
+  segments?: TripMapSegment[];
+  // Tramo actualmente seleccionado (desde el mapa o desde el itinerario): se resalta y el resto se
+  // atenúa. `null` = ningún tramo seleccionado, todos al 100 %.
+  selectedSegmentId?: string | null;
+  // Toque del usuario sobre un tramo del viaje. Recibe el id del tramo, no una coordenada.
+  onSegmentPress?: (segmentId: string) => void;
   // Coordenadas COMPLETAS de todos los tramos del viaje (sin recortar por la animación de
   // dibujado progresivo), usadas solo para calcular el encuadre (fitToCoordinates/fitBounds). Si
   // no se provee, se usan las coordenadas de render (`routeCoordinates` + tramos) como antes. Se
@@ -85,4 +102,6 @@ export interface OpenFreeMapViewProps {
 
 export interface OpenFreeMapHandle {
   centerOnUser: () => void;
+  /** Encuadra un conjunto de coordenadas (p. ej. el tramo elegido en el itinerario). */
+  fitToCoordinates: (coordinates: MapCoordinate[], options?: { padding?: number }) => void;
 }

@@ -3,6 +3,7 @@
     "name": "BusNow - Tracking de Buses",
     "slug": "busnow-app",
     "version": "1.0.0",
+    "scheme": "busnow",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",

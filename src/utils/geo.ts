@@ -1,5 +1,43 @@
 // Utilidades geográficas y formateo sencillo
 
+/**
+ * ¿Es una coordenada que se puede pintar en un mapa?
+ *
+ * Comprobar solo `Number.isFinite` NO basta, y esa fue la causa de que la app se cerrase al poner
+ * un destino: en la BD hay paradas con la longitud sin punto decimal (`-8242429299521820` en vez de
+ * `-82.42429299521820`). Es un número perfectamente finito, así que pasaba todos los filtros y
+ * llegaba tal cual a `react-native-maps`; en iOS eso no da un error de JavaScript, revienta el
+ * mapa nativo y el proceso se cae sin dejar rastro en el log de JS.
+ */
+export function isRenderableCoordinate(point: {
+  latitude: number;
+  longitude: number;
+} | null | undefined): boolean {
+  if (!point) {
+    return false;
+  }
+  const { latitude, longitude } = point;
+  return (
+    Number.isFinite(latitude) &&
+    Number.isFinite(longitude) &&
+    Math.abs(latitude) <= 90 &&
+    Math.abs(longitude) <= 180
+  );
+}
+
+/** Descarta del array las coordenadas que no se pueden pintar (ver `isRenderableCoordinate`). */
+export function sanitizeCoordinates<T extends { latitude: number; longitude: number }>(
+  points: readonly T[] | null | undefined
+): T[] {
+  if (!points || points.length === 0) {
+    return [];
+  }
+  const clean = points.filter(isRenderableCoordinate);
+  // Se devuelve el mismo array cuando no hay nada que quitar: el mapa compara props por identidad y
+  // una copia nueva en cada render le haría reprocesar el trazado entero.
+  return clean.length === points.length ? (points as T[]) : clean;
+}
+
 export function haversineDistanceMeters(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
   const R = 6371000; // metros
   const toRad = (x: number) => (x * Math.PI) / 180;

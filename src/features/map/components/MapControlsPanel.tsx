@@ -32,15 +32,29 @@ interface MapControlsPanelProps {
   demoMode: boolean;
   /** Cuando false, oculta todos los controles flotantes (p. ej. modal abierto). */
   overlaysVisible?: boolean;
+  /**
+   * Distancia al borde superior del contenedor. La pantalla del mapa la pasa siempre: su contenedor
+   * ya está dentro del safe area, así que sumar aquí `insets.top` otra vez bajaba la columna (y con
+   * ella la tarjeta de ETA y el itinerario) el alto del notch de más. El cálculo propio queda solo
+   * como respaldo para usos sueltos del componente.
+   */
+  topOffset?: number;
+  /**
+   * Alto real ocupado por la columna de controles. El mapa ancla la tarjeta de ETA justo debajo,
+   * así que necesita la medida y no una constante estimada (que es lo que producía solapamientos).
+   */
+  onHeightChange?: (height: number) => void;
 }
 
-export default function MapControlsPanel({
+function MapControlsPanel({
   colors,
   activeRouteName,
   location,
   onCenterUser,
   demoMode,
   overlaysVisible = true,
+  topOffset,
+  onHeightChange,
 }: MapControlsPanelProps) {
   const { t, mapType, setMapType } = useSettings();
   const insets = useSafeAreaInsets();
@@ -56,7 +70,8 @@ export default function MapControlsPanel({
   // Ancho del chip de info de ruta.
   const chipMaxWidth = isDesktop ? 260 : isTablet ? 230 : isSmallPhone ? 170 : 200;
 
-  const topOffset = Math.max(hInset, insets.top) + (isLandscape ? 8 : isDesktop ? 12 : 10);
+  const resolvedTopOffset =
+    topOffset ?? Math.max(hInset, insets.top) + (isLandscape ? 8 : isDesktop ? 12 : 10);
 
   if (!overlaysVisible) return null;
 
@@ -67,8 +82,15 @@ export default function MapControlsPanel({
     <View
       style={[
         styles.container,
-        { right: hInset, top: topOffset },
+        { right: hInset, top: resolvedTopOffset },
       ]}
+      // Con el menú de capas desplegado la columna crece; no se reporta para que la tarjeta de ETA
+      // no dé un salto cada vez que se abre y se cierra (el menú es efímero y se pinta encima).
+      onLayout={(event) => {
+        if (!layersOpen) {
+          onHeightChange?.(event.nativeEvent.layout.height);
+        }
+      }}
     >
       {/* Tarjeta de ruta activa: solo se muestra cuando hay una ruta activa mostrable.
           (La ubicación/conteo de buses no se muestra: solo alimenta el ETA.) */}
@@ -162,6 +184,9 @@ export default function MapControlsPanel({
     </View>
   );
 }
+
+/** Memorizado: la columna de controles no cambia durante el dibujado del viaje. */
+export default React.memo(MapControlsPanel);
 
 const styles = StyleSheet.create({
   container: {

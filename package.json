@@ -6,6 +6,7 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
+    "start:go": "expo start --go",
     "web": "expo start --web",
     "build:preview": "npm run configure && eas build --platform android --profile preview",
     "build:android:apk": "npm run configure && eas build --platform android --profile preview",
@@ -23,7 +24,10 @@
     "backend:serve": "npm --prefix functions run serve",
     "backend:deploy": "npm --prefix functions run deploy",
     "backend:test": "npm --prefix functions run test",
-    "backend:test:coverage": "npm --prefix functions run test:coverage"
+    "backend:test:coverage": "npm --prefix functions run test:coverage",
+    "layout:proof": "node scripts/layout-proof.mjs",
+    "perf:proof": "node scripts/perf-proof.mjs",
+    "test:planning": "node --experimental-strip-types --import ./scripts/test-register.mjs --test src/services/__tests__/alightingPolicy.test.ts src/services/__tests__/routeAlightingTrace.test.ts src/services/__tests__/transferCandidates.test.ts src/features/map/utils/__tests__/busTrace.test.ts src/features/map/trip/__tests__/buildTripPlan.test.ts src/features/map/utils/__tests__/mapOverlayLayout.test.ts src/utils/__tests__/geoCoordinateGuards.test.ts"
   },
   "dependencies": {
     "@react-native-async-storage/async-storage": "^2.2.0",

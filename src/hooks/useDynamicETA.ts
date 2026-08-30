@@ -131,7 +131,7 @@ export function useDynamicETA({
 
     // Modo anclado: con un ETA vigente no se vuelve a llamar al backend hasta que venza el
     // intervalo adaptativo o el bus se desvíe más de `etaRecalcDistanceMeters`.
-    // Entre recálculos la UI descuenta el tiempo localmente (MapEtaCard/ETAPanel).
+    // Entre recálculos la UI descuenta el tiempo localmente (TripSheetEtaHeader/ETAPanel).
     // `force` (refresco manual del usuario) omite el gate de anclado.
     const hasAnchor = !force && lastSuccess.current > 0 && eta !== null;
     if (hasAnchor) {

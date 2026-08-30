@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, ViewStyle, Text, StyleSheet } from 'react-native';
+import { View, ViewStyle, StyleProp, Text, StyleSheet } from 'react-native';
 import {
   PANEL_BORDER_RADIUS,
   CARD_BORDER_RADIUS,
@@ -16,7 +16,7 @@ import {
 
 export interface MapFloatingPanelProps {
   children: React.ReactNode;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   /** Nivel de elevación: 'card' (panel estándar) | 'elevated' (modal/popup) */
   elevation?: 'card' | 'elevated';
   /** Ancho máximo del panel */
