@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import busTrackingService from './firebaseBusTracking';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
@@ -128,13 +129,27 @@ function isNativePlatform(): boolean {
 }
 
 /**
+ * True si la app corre dentro de Expo Go (el cliente de la App Store / Play Store) en lugar de un
+ * dev client o un build propio.
+ *
+ * Importa porque Expo Go es un binario nativo prefabricado: ignora los config plugins de
+ * `app.json`, así que su Info.plist no trae `NSLocationAlwaysAndWhenInUseUsageDescription` ni
+ * declara el foreground service de Android. Sí trae `expo-task-manager`, y ahí estaba el fallo:
+ * `TaskManager.isAvailableAsync()` devuelve `true` en Expo Go, la app creía tener soporte de fondo
+ * y `requestBackgroundPermissionsAsync()` reventaba con `ERR_LOCATION_INFO_PLIST`. La
+ * disponibilidad del módulo no dice nada sobre los permisos declarados: hay que mirar el entorno.
+ */
+export function isExpoGo(): boolean {
+  return Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+}
+
+/**
  * True si el entorno de ejecución soporta rastreo en segundo plano (TaskManager + foreground
- * service). Es FALSO en Expo Go (que no incluye estos módulos nativos ni la clave de ubicación
- * "Always" en su Info.plist) y VERDADERO en un dev client / build propio. La UI usa esto para
- * decidir entre el flujo de fondo real y una degradación a primer plano.
+ * service). Es FALSO en web y en Expo Go, y VERDADERO en un dev client / build propio. La UI usa
+ * esto para decidir entre el flujo de fondo real y una degradación a primer plano.
  */
 export async function isBackgroundTrackingSupported(): Promise<boolean> {
-  if (!isNativePlatform()) {
+  if (!isNativePlatform() || isExpoGo()) {
     return false;
   }
   try {
@@ -159,8 +174,17 @@ export async function requestTrackingPermissions(): Promise<{
 
   // El permiso de background ("Permitir siempre") es obligatorio en Android 10+ para seguir
   // recibiendo ubicación con la app en segundo plano / pantalla apagada.
-  const background = await Location.requestBackgroundPermissionsAsync();
-  return { foreground: true, background: background.status === 'granted' };
+  //
+  // Va en try/catch porque esta llamada NO falla devolviendo un status: lanza
+  // `ERR_LOCATION_INFO_PLIST` si el binario nativo no declara la clave de uso correspondiente.
+  // Un conductor no debe ver un error de consola por eso; se trata como "sin permiso de fondo" y
+  // el llamador degrada a primer plano.
+  try {
+    const background = await Location.requestBackgroundPermissionsAsync();
+    return { foreground: true, background: background.status === 'granted' };
+  } catch {
+    return { foreground: true, background: false };
+  }
 }
 
 /** Marca de tiempo (ms) en que arrancó el servicio actual, o null si no hay servicio activo. */
