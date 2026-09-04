@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 import MaskedView from '@react-native-masked-view/masked-view';
 import * as SplashScreen from 'expo-splash-screen';
-import { Audio } from 'expo-av';
+import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 
 import { BRAND_LOCKUP, BRAND_LOCKUP_ASPECT_RATIO } from '../brand/BrandLogo';
 import { useAuth } from '../../context/AuthContext';
@@ -19,6 +19,17 @@ import { useGuestUsage } from '../../hooks/useGuestUsage';
 const LOGO = BRAND_LOCKUP.dark;
 
 /** Sonidos de la animación. */
+/** Rebobina y reproduce. expo-audio separa el seek de la reproducción. */
+function playFromStart(player: AudioPlayer | null) {
+  if (!player) return;
+  try {
+    player.seekTo(0);
+    player.play();
+  } catch {
+    // El audio es decorativo: si falla, el splash continúa.
+  }
+}
+
 const HORN_SOUND = require('../../../assets/sounds/bus-horn.wav');
 const ENGINE_SOUND = require('../../../assets/sounds/bus-engine.wav');
 
@@ -71,19 +82,21 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
   const pulseLoop = useRef<Animated.CompositeAnimation | null>(null);
 
   // Pre-cargar los sonidos al montar
-  const hornSound = useRef<Audio.Sound | null>(null);
-  const engineSound = useRef<Audio.Sound | null>(null);
+  const hornSound = useRef<AudioPlayer | null>(null);
+  const engineSound = useRef<AudioPlayer | null>(null);
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
 
     // Cargar sonidos en background
-    Audio.Sound.createAsync(HORN_SOUND, { shouldPlay: false, isLooping: false })
-      .then(({ sound }) => { hornSound.current = sound; })
-      .catch(() => {});
-    Audio.Sound.createAsync(ENGINE_SOUND, { shouldPlay: false, isLooping: false })
-      .then(({ sound }) => { engineSound.current = sound; })
-      .catch(() => {});
+    // `createAudioPlayer` es síncrono y no arranca solo: sustituye a `Audio.Sound.createAsync`
+    // de expo-av, retirado en el SDK 57.
+    try {
+      hornSound.current = createAudioPlayer(HORN_SOUND);
+      engineSound.current = createAudioPlayer(ENGINE_SOUND);
+    } catch {
+      // Sin audio el splash sigue funcionando igual; no es motivo para romper el arranque.
+    }
 
     let cancelled = false;
     AccessibilityInfo.isReduceMotionEnabled()
@@ -132,8 +145,8 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
       cancelled = true;
       clearTimeout(timer);
       pulseLoop.current?.stop();
-      hornSound.current?.unloadAsync().catch(() => {});
-      engineSound.current?.unloadAsync().catch(() => {});
+      hornSound.current?.remove();
+      engineSound.current?.remove();
     };
   }, [intro]);
 
@@ -153,7 +166,7 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
     setPhase('honking');
 
     // Reproducir claxon al iniciar el pito
-    hornSound.current?.playFromPositionAsync(0).catch(() => {});
+    playFromStart(hornSound.current);
 
     const honkAnim = Animated.sequence([
       Animated.timing(honk, {
@@ -181,7 +194,7 @@ const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => 
         setPhase('driving');
 
         // Reproducir sonido de motor al iniciar el desplazamiento
-        engineSound.current?.playFromPositionAsync(0).catch(() => {});
+        playFromStart(engineSound.current);
 
         const driveAnim = Animated.timing(drive, {
           toValue: 1,
@@ -303,11 +316,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'transparent',
   },
   fill: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: '#ffffff',
   },
   brandLayer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },

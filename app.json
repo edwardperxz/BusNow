@@ -7,12 +7,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#003D2D"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.busnow.app",
@@ -34,7 +28,6 @@
         "monochromeImage": "./assets/adaptive-icon-monochrome.png",
         "backgroundColor": "#003D2D"
       },
-      "edgeToEdgeEnabled": true,
       "package": "com.busnow.app",
       "permissions": [
         "android.permission.ACCESS_FINE_LOCATION",
@@ -67,14 +60,19 @@
         {
           "android": {
             "compileSdkVersion": 36,
-            "targetSdkVersion": 34,
-            "buildToolsVersion": "35.0.0",
-            "ndkVersion": "27.1.12297006",
-            "newArchEnabled": true
+            "targetSdkVersion": 34
           },
           "ios": {
-            "deploymentTarget": "15.1"
+            "deploymentTarget": "16.4"
           }
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#003D2D"
         }
       ]
     ],

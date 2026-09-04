@@ -1105,7 +1105,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   resolvingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },

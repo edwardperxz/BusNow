@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   mapLockOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: Z_LAYERS.lockOverlays,
