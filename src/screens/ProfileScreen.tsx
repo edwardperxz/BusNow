@@ -1,3 +1,4 @@
+import { showAlert } from '../services/appAlert';
 import React, { useState, useEffect } from 'react';
 import {
   View,
@@ -5,7 +6,6 @@ import {
   TextInput,
   TouchableOpacity,
   ActivityIndicator,
-  Alert,
   ScrollView,
   StyleSheet,
   Pressable,
@@ -62,14 +62,14 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
       await updateProfile(nameValue);
       setEditingName(false);
     } catch (e: any) {
-      Alert.alert(t('common.error'), e?.message ?? t('profile.saveError'));
+      showAlert(t('common.error'), e?.message ?? t('profile.saveError'));
     } finally {
       setSaving(false);
     }
   };
 
   const handleLogout = () => {
-    Alert.alert(
+    showAlert(
       t('profile.logoutConfirmTitle'),
       t('profile.logoutConfirmMessage'),
       [
@@ -93,9 +93,12 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
   const handleChangePassword = () => {
     const email = profile?.email;
     if (!email) return;
-    Alert.alert(
+    showAlert(
       t('profile.changePassword'),
-      t('auth.resetEmailSent'),
+      // La confirmación PREGUNTA; no puede dar por enviado un correo que aún no ha salido, como
+      // hacía antes reutilizando `auth.resetEmailSent` ("Te enviamos un enlace…"): quien cancelaba
+      // se quedaba esperando un correo que nunca se mandó.
+      t('profile.changePasswordConfirm').replace('{email}', email),
       [
         { text: t('common.cancel'), style: 'cancel' },
         {
@@ -104,12 +107,12 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
             try {
               setSendingReset(true);
               await resetPassword(email);
-              Alert.alert(
+              showAlert(
                 t('auth.resetEmailSentTitle'),
                 t('profile.changePasswordSent').replace('{email}', email),
               );
             } catch (e: any) {
-              Alert.alert(t('common.error'), e?.message ?? t('profile.changePasswordError'));
+              showAlert(t('common.error'), e?.message ?? t('profile.changePasswordError'));
             } finally {
               setSendingReset(false);
             }

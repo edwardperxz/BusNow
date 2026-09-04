@@ -16,6 +16,7 @@ import {
   WALK_LINE_WIDTH,
   WALK_LINE_SELECTED_WIDTH,
   WALK_DASH_WEB,
+  SEGMENT_CALLOUT,
   MAP_MIN_ZOOM,
   MAP_MAX_ZOOM,
   CHIRIQUI_BOUNDS,
@@ -127,6 +128,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       segments,
       selectedSegmentId,
       onSegmentPress,
+      segmentCallout,
       boundsCoordinates,
       stops,
       focusedStop,
@@ -172,6 +174,8 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     const stopMarkersRef = useRef<maplibregl.Marker[]>([]);
     // Indicadores de inicio/fin de cada tramo del viaje activo; se recrean al cambiar `tripSegmentMarkers`.
     const tripSegmentMarkersRef = useRef<maplibregl.Marker[]>([]);
+    // Burbuja de tiempo/distancia del tramo tocado; hay como mucho una.
+    const segmentCalloutMarkerRef = useRef<maplibregl.Marker | null>(null);
     // Evita recentrar el mapa en cada actualización de buses; solo al cambiar destino/ruta.
     const lastCenterRef = useRef<string>('');
     // El mapa se centra en la ubicación del usuario UNA sola vez, cuando el GPS resuelve al arrancar.
@@ -243,7 +247,16 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           [CHIRIQUI_BOUNDS.southWest.longitude, CHIRIQUI_BOUNDS.southWest.latitude],
           [CHIRIQUI_BOUNDS.northEast.longitude, CHIRIQUI_BOUNDS.northEast.latitude],
         ],
+        // Movimiento simple, en dos dimensiones: solo mover y hacer zoom. Girar e inclinar el mapa
+        // se activaban sin querer (botón derecho, dos dedos, ctrl+arrastre) y dejaban el norte
+        // torcido; para consultar un itinerario no aportan nada.
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
       });
+
+      // La rotación con dos dedos va aparte del gesto de zoom y hay que apagarla explícitamente.
+      map.touchZoomRotate.disableRotation();
 
       mapRef.current = map;
 
@@ -261,6 +274,15 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       });
 
       map.on('click', (event) => {
+        // Un clic sobre el trazado del viaje llega también aquí: lo atiende el listener del tramo
+        // (resaltar + burbuja), así que no debe interpretarse además como clic "sobre el mapa".
+        // Se comprueba consultando lo que hay dibujado bajo el cursor, no por orden de listeners.
+        if (map.getLayer('trip-segment-hit-area')) {
+          const hits = map.queryRenderedFeatures(event.point, { layers: ['trip-segment-hit-area'] });
+          if (hits.length > 0) {
+            return;
+          }
+        }
         callbacksRef.current.onMapClick?.({ latitude: event.lngLat.lat, longitude: event.lngLat.lng });
       });
 
@@ -325,7 +347,9 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       () =>
         (segments ?? [])
           .map((segment) => {
-            const points = segment.fullCoordinates ?? segment.coordinates;
+            // Saneado igual que en la variante nativa: en web una coordenada imposible no tumba el
+            // proceso, pero manda el encuadre al otro lado del planeta y deja el marcador perdido.
+            const points = sanitizeCoordinates(segment.fullCoordinates ?? segment.coordinates);
             const midpoint = polylineMidpoint(points);
             if (points.length < 2 || !midpoint) {
               return null;
@@ -511,6 +535,9 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
               'line-color': ['get', 'color'],
               'line-width': ['case', ['get', 'selected'], WALK_LINE_SELECTED_WIDTH, WALK_LINE_WIDTH],
               'line-opacity': ['case', ['get', 'dimmed'], SEGMENT_DIMMED_OPACITY, 1],
+              // Trazo de longitud 0 + extremos redondeados = círculos: la cadena de puntos de
+              // Google Maps. El patrón va en múltiplos del ancho, así que la separación se
+              // mantiene proporcional cuando el tramo seleccionado engorda.
               'line-dasharray': [...WALK_DASH_WEB],
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -541,7 +568,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             if (typeof segmentId === 'string') {
               // Evita que el clic llegue también al `click` general del mapa (fijar origen manual).
               event.originalEvent?.stopPropagation();
-              callbacksRef.current.onSegmentPress?.(segmentId);
+              // El punto tocado ancla la burbuja de tiempo/distancia justo ahí.
+              callbacksRef.current.onSegmentPress?.(segmentId, {
+                latitude: event.lngLat.lat,
+                longitude: event.lngLat.lng,
+              });
             }
           });
           map.on('mouseenter', 'trip-segment-hit-area', () => {
@@ -664,7 +695,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           } as Partial<CSSStyleDeclaration>);
           element.addEventListener('click', (event) => {
             event.stopPropagation();
-            callbacksRef.current.onSegmentPress?.(annotation.id);
+            callbacksRef.current.onSegmentPress?.(annotation.id, annotation.midpoint);
           });
 
           const marker = new maplibregl.Marker({ element })
@@ -746,14 +777,67 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           .setLngLat([stop.longitude, stop.latitude])
           .setPopup(popup)
           .addTo(map);
-        // Al tocar la parada, el mapa se centra en ella (con más zoom) y se avisa para sincronizar la lista.
+        // Tocar la parada solo abre su nombre: la cámara NO se mueve (igual que en nativo). Acercar
+        // a nivel calle aquí rompía el encuadre del itinerario. Cuando la parada se elige desde una
+        // LISTA sí hay que ir a buscarla, y de eso se encarga el efecto de `focusedStop`.
         element.addEventListener('click', () => {
-          map.flyTo({ center: [stop.longitude, stop.latitude], zoom: STOP_FOCUS_ZOOM, essential: true });
           onStopPress?.(stop.id);
         });
         stopMarkersRef.current.push(marker);
       });
     }, [t, stops, focusedStop?.id, alightStopId, onStopPress]);
+
+    /**
+     * Burbuja de tiempo/distancia del tramo tocado, anclada al punto exacto del toque. Es un
+     * marcador propio y no un `Popup` de MapLibre: el popup trae su propia caja, su flecha y su
+     * cierre, y aquí se quiere justo lo contrario — una etiqueta pequeña, como la de Google Maps.
+     */
+    const applySegmentCalloutMarker = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      segmentCalloutMarkerRef.current?.remove();
+      segmentCalloutMarkerRef.current = null;
+
+      if (!segmentCallout || !isRenderableCoordinate(segmentCallout.coordinate)) {
+        return;
+      }
+
+      const element = document.createElement('div');
+      Object.assign(element.style, {
+        display: 'flex',
+        alignItems: 'stretch',
+        gap: '6px',
+        padding: `${SEGMENT_CALLOUT.paddingVertical}px ${SEGMENT_CALLOUT.paddingHorizontal}px`,
+        borderRadius: `${SEGMENT_CALLOUT.borderRadius}px`,
+        background: SEGMENT_CALLOUT.background,
+        color: SEGMENT_CALLOUT.textColor,
+        fontSize: `${SEGMENT_CALLOUT.fontSize}px`,
+        fontWeight: '600',
+        whiteSpace: 'nowrap',
+        boxShadow: '0 1px 4px rgba(0,0,0,0.22)',
+        // El clic atraviesa la burbuja hasta el mapa: así tocar otro punto del mismo tramo la
+        // reubica en vez de quedar bloqueado por la propia etiqueta.
+        pointerEvents: 'none',
+      } as Partial<CSSStyleDeclaration>);
+
+      const accent = document.createElement('div');
+      Object.assign(accent.style, {
+        width: `${SEGMENT_CALLOUT.accentWidth}px`,
+        borderRadius: `${SEGMENT_CALLOUT.accentWidth}px`,
+        background: segmentCallout.color,
+        flex: '0 0 auto',
+      } as Partial<CSSStyleDeclaration>);
+      element.appendChild(accent);
+
+      const label = document.createElement('span');
+      label.textContent = segmentCallout.text;
+      element.appendChild(label);
+
+      segmentCalloutMarkerRef.current = new maplibregl.Marker({ element, anchor: 'bottom', offset: [0, -6] })
+        .setLngLat([segmentCallout.coordinate.longitude, segmentCallout.coordinate.latitude])
+        .addTo(map);
+    }, [segmentCallout]);
 
     /**
      * Encuadre del viaje. Solo se mueve la cámara cuando cambia de verdad el conjunto a encuadrar
@@ -827,6 +911,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     useEffect(applySimpleMarkers, [applySimpleMarkers]);
     useEffect(applySegmentAnnotationMarkers, [applySegmentAnnotationMarkers]);
     useEffect(applyStopMarkers, [applyStopMarkers]);
+    useEffect(applySegmentCalloutMarker, [applySegmentCalloutMarker]);
 
     // El encuadre se agrupa: los tramos del viaje resuelven su geometría uno a uno (una petición a
     // OSRM cada uno), así que los límites cambian varias veces en el primer segundo. Con un respiro

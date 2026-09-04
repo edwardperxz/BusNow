@@ -12,6 +12,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Constants from 'expo-constants';
 import BrandLogo from '../brand/BrandLogo';
 import { getTheme } from '../../styles/colors';
 import { useSettings } from '../../context/SettingsContext';
@@ -23,6 +24,9 @@ import {
   NavSection,
   NavItem,
 } from '../../navigation/appStructure';
+
+/** Misma fuente que la pantalla de ajustes, para que las dos no se contradigan al publicar. */
+const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
 
 interface HamburgerMenuProps {
   isOpen: boolean;
@@ -320,6 +324,8 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
           >
             <TouchableOpacity
               onPress={onToggle}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
               style={{
                 width: 40,
                 height: 40,
@@ -339,6 +345,8 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
                 onItemPress('settings');
                 onToggle();
               }}
+              accessibilityRole="button"
+              accessibilityLabel={t('settings.title')}
               style={{
                 width: 40,
                 height: 40,
@@ -558,7 +566,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
               textAlign: 'center',
             }}
           >
-            v1.0.0 · Transporte inteligente
+            v{APP_VERSION} · Transporte inteligente
           </Text>
         </View>
       </Animated.View>
@@ -573,6 +581,13 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
       transparent
       animationType="none"
       statusBarTranslucent
+      // Sin esto, en Android el botón físico de retroceso con el menú abierto cierra la app
+      // entera en lugar del menú.
+      onRequestClose={() => {
+        if (isOpen) {
+          onToggle();
+        }
+      }}
     >
       <View style={{ flex: 1 }}>{MenuContent}</View>
     </Modal>

@@ -94,6 +94,8 @@ export default function DriverRouteManager({ visible, onClose }: DriverRouteMana
               onPress={onClose}
               style={styles.closeButton}
               activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
             >
               <Ionicons name="close" size={24} color={colors.gray600} />
             </TouchableOpacity>

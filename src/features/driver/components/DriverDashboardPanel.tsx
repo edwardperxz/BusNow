@@ -1,10 +1,10 @@
+import { showAlert } from '../../../services/appAlert';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   Platform,
   ScrollView,
 } from 'react-native';
@@ -17,6 +17,7 @@ import { auth } from '../../../services/firebaseApp';
 import busTrackingService, { isUnauthenticatedError } from '../../../services/firebaseBusTracking';
 import { useDriverRoutes } from '../hooks/useDriverRoutes';
 import DriverRouteManager from './DriverRouteManager';
+import DriverActiveTime from './DriverActiveTime';
 import { DriverTrackingScheduler } from '../../../services/driverTrackingScheduler';
 import { RUNTIME_CONFIG } from '../../../config/runtimeConfig';
 import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
@@ -63,7 +64,6 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
   const [currentLocation, setCurrentLocation] = useState<Location.LocationObject | null>(null);
   const [selectedRouteId, setSelectedRouteId] = useState(profile?.currentRouteId ?? '');
   const [serviceStartTime, setServiceStartTime] = useState<Date | null>(null);
-  const [, setNowTick] = useState(0);
   const schedulerRef = useRef<DriverTrackingScheduler | null>(null);
   // La suscripción de ubicación se guarda en un ref (no en estado) para no re-renderizar
   // al iniciar el servicio. Un re-render por `setSubscription` disparaba el efecto de
@@ -84,14 +84,6 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
   useEffect(() => {
     setSelectedRouteId(profile?.currentRouteId ?? '');
   }, [profile?.currentRouteId]);
-
-  // Mantener el "tiempo activo" al día mientras el servicio está en marcha.
-  // Se refresca cada segundo para que el contador suba de forma visible desde el arranque.
-  useEffect(() => {
-    if (!isTracking || !serviceStartTime) return;
-    const id = setInterval(() => setNowTick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, [isTracking, serviceStartTime]);
 
   const stopTracking = (options?: { silent?: boolean; authExpired?: boolean }) => {
     const silent = options?.silent === true;
@@ -140,9 +132,9 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
     setServiceStartTime(null);
 
     if (authExpired && !silent) {
-      Alert.alert(t('driver.sessionExpiredTitle'), t('driver.sessionExpiredMessage'));
+      showAlert(t('driver.sessionExpiredTitle'), t('driver.sessionExpiredMessage'));
     } else if (!silent) {
-      Alert.alert(t('driver.serviceStoppedTitle'), t('driver.serviceStoppedMessage'));
+      showAlert(t('driver.serviceStoppedTitle'), t('driver.serviceStoppedMessage'));
     }
   };
 
@@ -233,19 +225,19 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
     try {
       const busId = String(profile?.busNumber || '').trim();
       if (!busId) {
-        Alert.alert(t('common.error'), t('driver.busRequired'));
+        showAlert(t('common.error'), t('driver.busRequired'));
         return;
       }
 
       if (!selectedRouteId) {
-        Alert.alert(t('common.error'), t('driver.routeRequired'));
+        showAlert(t('common.error'), t('driver.routeRequired'));
         return;
       }
 
       // Solo usuarios con sesión real de Firebase pueden enviar ubicación.
       // Los invitados (guest_...) tienen auth.currentUser === null.
       if (!auth.currentUser) {
-        Alert.alert(t('common.error'), t('driver.loginRequired'));
+        showAlert(t('common.error'), t('driver.loginRequired'));
         return;
       }
 
@@ -260,13 +252,13 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
         // capturando con la pantalla apagada o la app en background.
         const perms = await requestTrackingPermissions();
         if (!perms.foreground) {
-          Alert.alert(t('common.error'), t('driver.permissionDenied'));
+          showAlert(t('common.error'), t('driver.permissionDenied'));
           return;
         }
         if (!perms.background) {
           // Sin "Permitir siempre" el SO puede matar el servicio al apagar la pantalla o salir de
           // la app. Se avisa y no se arranca: el objetivo es rastreo continuo en segundo plano.
-          Alert.alert(
+          showAlert(
             t('driver.backgroundPermissionTitle'),
             t('driver.backgroundPermissionMessage')
           );
@@ -277,14 +269,14 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
         // Expo Go porque su Info.plist no trae la clave "Always").
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== 'granted') {
-          Alert.alert(t('common.error'), t('driver.permissionDenied'));
+          showAlert(t('common.error'), t('driver.permissionDenied'));
           return;
         }
         // En Expo Go el servicio solo vive en primer plano: avisar una vez que el fondo real
         // requiere un dev build / build propio.
         if (IS_NATIVE && !devBuildWarnedRef.current) {
           devBuildWarnedRef.current = true;
-          Alert.alert(t('driver.devBuildRequiredTitle'), t('driver.devBuildRequiredMessage'));
+          showAlert(t('driver.devBuildRequiredTitle'), t('driver.devBuildRequiredMessage'));
         }
       }
 
@@ -326,7 +318,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
 
         setIsTracking(true);
         setServiceStartTime(new Date());
-        Alert.alert(t('driver.serviceStartedTitle'), t('driver.serviceStartedMessage'));
+        showAlert(t('driver.serviceStartedTitle'), t('driver.serviceStartedMessage'));
         return;
       }
 
@@ -367,7 +359,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
                 shownAuthAlertRef.current = true;
                 setIsTracking(false);
                 setServiceStartTime(null);
-                Alert.alert(t('driver.sessionExpiredTitle'), t('driver.sessionExpiredMessage'));
+                showAlert(t('driver.sessionExpiredTitle'), t('driver.sessionExpiredMessage'));
               }
               return;
             }
@@ -411,10 +403,10 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
       subscriptionRef.current = sub;
       setIsTracking(true);
       setServiceStartTime(new Date());
-      Alert.alert(t('driver.serviceStartedTitle'), t('driver.serviceStartedMessage'));
+      showAlert(t('driver.serviceStartedTitle'), t('driver.serviceStartedMessage'));
     } catch (error) {
       console.error('Error iniciando tracking:', error);
-      Alert.alert(t('common.error'), t('driver.startError'));
+      showAlert(t('common.error'), t('driver.startError'));
     }
   };
 
@@ -432,7 +424,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
 
     const reportType = async (type: IncidentType) => {
       if (!currentLocation) {
-        Alert.alert(t('common.error'), t('driver.incidentNoLocation'));
+        showAlert(t('common.error'), t('driver.incidentNoLocation'));
         return;
       }
       const driverId = profile?.uid ?? 'anonymous-driver';
@@ -445,13 +437,13 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
       });
 
       if (saved) {
-        Alert.alert(t('driver.incidentReported'), typeDesc[type]);
+        showAlert(t('driver.incidentReported'), typeDesc[type]);
       } else {
-        Alert.alert(t('common.error'), t('driver.incidentReportFailed') ?? 'No se pudo guardar el incidente.');
+        showAlert(t('common.error'), t('driver.incidentReportFailed') ?? 'No se pudo guardar el incidente.');
       }
     };
 
-    Alert.alert(
+    showAlert(
       t('driver.incidentReportTitle'),
       t('driver.incidentReportQuestion'),
       [
@@ -463,9 +455,26 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
     );
   };
 
+  /**
+   * Detener el servicio es el botón más grande y más centrado de la pantalla, y el conductor lo
+   * tiene delante mientras conduce: un roce accidental cortaba el rastreo en vivo para todos los
+   * pasajeros que esperaban ese bus, sin preguntar nada. Salir del modo conductor —bastante menos
+   * grave— sí confirmaba, así que la asimetría estaba invertida.
+   */
+  const confirmStopTracking = () => {
+    showAlert(
+      t('driver.stopServiceConfirmTitle'),
+      t('driver.stopServiceConfirmMessage'),
+      [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('driver.stopServiceConfirm'), style: 'destructive', onPress: () => stopTracking() },
+      ]
+    );
+  };
+
   const handleExitMode = () => {
     if (!onExitDriverMode) return;
-    Alert.alert(
+    showAlert(
       t('driver.exitModeTitle'),
       t('driver.exitModeMessage'),
       [
@@ -473,16 +482,6 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
         { text: t('driver.exitModeConfirm'), onPress: () => onExitDriverMode() },
       ]
     );
-  };
-
-  /** Tiempo transcurrido desde que arrancó el servicio. */
-  const getActiveTime = (): string => {
-    if (!serviceStartTime) return '0h 0m 0s';
-    const diff = Math.max(0, Date.now() - serviceStartTime.getTime());
-    const hours = Math.floor(diff / 3600000);
-    const minutes = Math.floor((diff % 3600000) / 60000);
-    const seconds = Math.floor((diff % 60000) / 1000);
-    return `${hours}h ${minutes}m ${seconds}s`;
   };
 
   const selectedRoute = routes.find((r) => r.id === selectedRouteId);
@@ -567,15 +566,19 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
             <View style={[styles.liveInfo, { borderTopColor: colors.gray200 }]}>
               <View style={styles.liveItem}>
                 <Ionicons name="radio" size={16} color={statusColor} style={{ marginRight: 6 }} />
+                {/* Estado permanente, no la notificación de arranque: "el servicio se ha iniciado"
+                    envejecía mal tres horas después de haberlo iniciado. */}
                 <Text style={[styles.liveText, { color: colors.gray700 }]}>
-                  {t('driver.serviceStartedMessage')}
+                  {t('driver.serviceLiveStatus')}
                 </Text>
               </View>
               <View style={styles.liveItem}>
                 <Ionicons name="time-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
-                <Text style={[styles.liveText, { color: colors.gray700 }]}>
-                  {t('driver.activeTime')}: {getActiveTime()}
-                </Text>
+                <DriverActiveTime
+                  startedAt={serviceStartTime}
+                  label={t('driver.activeTime')}
+                  style={[styles.liveText, { color: colors.gray700 }]}
+                />
               </View>
             </View>
           )}
@@ -587,7 +590,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
           activeOpacity={0.85}
           onPress={() => {
             if (isTracking) {
-              stopTracking();
+              confirmStopTracking();
               return;
             }
             void startTracking();

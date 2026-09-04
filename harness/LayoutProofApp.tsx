@@ -41,6 +41,7 @@ const LEGS: TripLegView[] = [
     subtitle: 'hasta Parada Central',
     durationText: '6 min',
     distanceText: '450 m',
+    mapCalloutText: '6 min · 450 m',
     accessibilityLabel: 'Tramo 1: camina 6 min hasta Parada Central',
   },
   {
@@ -53,6 +54,7 @@ const LEGS: TripLegView[] = [
     subtitle: 'Parada Central → Av. Obaldía',
     durationText: '12 min',
     distanceText: '8 paradas',
+    mapCalloutText: '12 min · 8 paradas',
     accessibilityLabel: 'Tramo 2: Ruta 5 desde Parada Central hasta Av. Obaldía',
   },
   {
@@ -65,6 +67,7 @@ const LEGS: TripLegView[] = [
     subtitle: 'hasta tu destino',
     durationText: '3 min',
     distanceText: '210 m',
+    mapCalloutText: '3 min · 210 m',
     accessibilityLabel: 'Tramo 3: camina 3 min hasta tu destino',
   },
 ];

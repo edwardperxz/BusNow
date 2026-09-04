@@ -1,3 +1,4 @@
+import { showAlert } from '../services/appAlert';
 import React from 'react';
 import {
   View,
@@ -7,7 +8,6 @@ import {
   ActivityIndicator,
   Pressable,
   RefreshControl,
-  Alert,
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -31,7 +31,7 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
   const handleBack = () => (navigation.goBack ? navigation.goBack() : navigation.navigate('home'));
 
   const handleRemoveFavorite = (item: FavoriteRoute) => {
-    Alert.alert(
+    showAlert(
       t('favorites.removeConfirmTitle'),
       `${t('favorites.removeConfirmMessage').replace('{name}', item.routeName)}`,
       [

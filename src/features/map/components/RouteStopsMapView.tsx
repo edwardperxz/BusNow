@@ -135,7 +135,6 @@ export default function RouteStopsMapView({
       initialFocus={initialFocus}
       location={null}
       routeCoordinates={routeCoordinates}
-      etaCoordinates={[]}
       stops={stopMarkers}
       focusedStop={focusedStop}
       onStopPress={onStopPress}

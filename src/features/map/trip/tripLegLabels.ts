@@ -18,6 +18,13 @@ export interface TripLegView {
   durationText: string;
   /** "450 m" en caminatas, "8 paradas" en buses. */
   distanceText: string;
+  /**
+   * Texto de la burbuja que sale al tocar el trazado en el mapa: SIEMPRE tiempo y distancia
+   * ("6 min · 450 m"), en todos los tramos. Es un campo aparte de `distanceText` porque en los
+   * buses la lista muestra paradas, no metros, y en el mapa lo que se pregunta es cuánto se tarda
+   * y cuánto se recorre.
+   */
+  mapCalloutText: string;
   accessibilityLabel: string;
 }
 
@@ -74,6 +81,7 @@ export function buildTripLegViews(params: {
   return plan.legs.map((leg) => {
     const distanceMeters = legDistanceMeters(leg, geometry);
     const durationText = formatDuration(Math.round(leg.durationSeconds));
+    const mapCalloutText = `${durationText} · ${formatDistanceMeters(distanceMeters)}`;
 
     if (isBusLeg(leg)) {
       const stopsText =
@@ -88,6 +96,7 @@ export function buildTripLegViews(params: {
         subtitle: `${leg.from.label} → ${leg.to.label}`,
         durationText,
         distanceText: stopsText,
+        mapCalloutText,
         accessibilityLabel: fill(t, 'map.legAccessibility', {
           order: String(leg.order),
           description: `${fill(t, 'map.legTakeRoute', { route: leg.route.name })}. ${fill(t, 'map.legBoardAt', {
@@ -115,6 +124,7 @@ export function buildTripLegViews(params: {
       subtitle,
       durationText,
       distanceText: formatDistanceMeters(distanceMeters),
+      mapCalloutText,
       accessibilityLabel: fill(t, 'map.legAccessibility', {
         order: String(leg.order),
         description: `${title} ${subtitle}`,

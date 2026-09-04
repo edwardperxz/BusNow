@@ -1,5 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -97,6 +106,9 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
   // renderizar el mapa.
   const {
     location,
+    locationDenied,
+    locationRetrying,
+    retryLocation,
     routeCoordinates,
     activeRouteStops,
     buses,
@@ -363,7 +375,62 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
   // --- Cuerpo ---------------------------------------------------------------
   let body: React.ReactNode;
 
-  if (!userCoordinate) {
+  if (!userCoordinate && locationDenied) {
+    // Antes, denegar el permiso dejaba "Obteniendo tu ubicación…" para siempre: sin explicación,
+    // sin reintento y sin forma de seguir usando la app. Ahora es un estado con salidas.
+    body = (
+      <View style={styles.centerState}>
+        <Ionicons name="location-outline" size={40} color={colors.gray400} />
+        <Text style={[styles.stateText, { color: colors.gray800, fontWeight: '700' }]}>
+          {t('map.permissionRequiredTitle')}
+        </Text>
+        <Text style={[styles.stateText, { color: colors.gray600 }]}>
+          {t('map.permissionRequiredMessage')}
+        </Text>
+
+        <TouchableOpacity
+          style={[styles.deniedPrimaryAction, { backgroundColor: colors.primary }]}
+          onPress={() => void retryLocation()}
+          disabled={locationRetrying}
+          accessibilityRole="button"
+          accessibilityLabel={t('eta.allowLocation')}
+          activeOpacity={0.85}
+        >
+          {locationRetrying ? (
+            <ActivityIndicator size="small" color="#FFFFFF" />
+          ) : (
+            <Text style={styles.deniedPrimaryActionText}>{t('eta.allowLocation')}</Text>
+          )}
+        </TouchableOpacity>
+
+        {Platform.OS !== 'web' ? (
+          <TouchableOpacity
+            style={styles.deniedSecondaryAction}
+            onPress={() => void Linking.openSettings()}
+            accessibilityRole="button"
+            accessibilityLabel={t('eta.openDeviceSettings')}
+          >
+            <Text style={[styles.deniedSecondaryActionText, { color: colors.primary }]}>
+              {t('eta.openDeviceSettings')}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+
+        {onOpenMap ? (
+          <TouchableOpacity
+            style={styles.deniedSecondaryAction}
+            onPress={onOpenMap}
+            accessibilityRole="button"
+            accessibilityLabel={t('eta.viewMap')}
+          >
+            <Text style={[styles.deniedSecondaryActionText, { color: colors.primary }]}>
+              {t('eta.viewMap')}
+            </Text>
+          </TouchableOpacity>
+        ) : null}
+      </View>
+    );
+  } else if (!userCoordinate) {
     body = (
       <View style={styles.centerState}>
         <Ionicons name="locate-outline" size={40} color={colors.gray400} />
@@ -1018,6 +1085,31 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 12,
     paddingBottom: 60,
+    paddingHorizontal: 28,
+  },
+  deniedPrimaryAction: {
+    marginTop: 8,
+    minHeight: 48,
+    minWidth: 220,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 24,
+    paddingHorizontal: 24,
+  },
+  deniedPrimaryActionText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  deniedSecondaryAction: {
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+  },
+  deniedSecondaryActionText: {
+    fontSize: 14,
+    fontWeight: '600',
   },
   stateText: {
     fontSize: 15,

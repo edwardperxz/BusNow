@@ -82,7 +82,9 @@
     "confidenceRoute": "No traffic data",
     "confidenceEstimate": "Rough estimate",
     "busSignalLost": "No signal from the bus",
-    "busSignalLostHint": "It hasn't reported its position for a while. The time updates by itself once it does."
+    "busSignalLostHint": "It hasn't reported its position for a while. The time updates by itself once it does.",
+    "allowLocation": "Allow location",
+    "openDeviceSettings": "Open device settings"
   },
   "map": {
     "searchPlaceholder": "Where do you want to go?",
@@ -194,7 +196,11 @@
     "tripNoTransfers": "No transfers",
     "segmentSelected": "Selected leg",
     "legAccessibility": "Leg {order}: {description}",
-    "nearbyRoutesTitle": "Routes near you"
+    "nearbyRoutesTitle": "Routes near you",
+    "destinationFirstTitle": "Choose your destination first",
+    "destinationFirstMessage": "To set your starting point on the map, first search for where you want to go.",
+    "oppositeDirectionTitle": "Check the boarding stop",
+    "oppositeDirectionMessage": "This stop is in the opposite direction from your destination: the bus will complete its full loop before getting you closer. Check whether another alternative suits you better."
   },
   "home": {
     "heroTitle": "Frictionless mobility",
@@ -307,6 +313,7 @@
     "addFavorite": "Add to favorites",
     "removeFavorite": "Remove from favorites",
     "favoriteLoginRequired": "Sign in to save favorite routes",
+    "favoriteLoginRequiredTitle": "Create an account to save favorites",
     "followBus": "Follow bus",
     "busAtStop": "Bus at this stop",
     "arriving": "Arriving",
@@ -351,6 +358,7 @@
     "confirm": "Confirm",
     "back": "Back",
     "save": "Save",
+    "close": "Close",
     "openMenu": "Open menu",
     "delete": "Delete",
     "removed": "Removed"
@@ -417,7 +425,8 @@
     "guestUser": "Guest",
     "passengerBadge": "Passenger",
     "driverBadge": "Driver",
-    "adminBadge": "Admin"
+    "adminBadge": "Admin",
+    "changePasswordConfirm": "We will send a link to {email} so you can change your password. Continue?"
   },
   "driver": {
     "title": "Driver Dashboard",
@@ -429,6 +438,7 @@
     "stopService": "Stop service",
     "serviceStartedTitle": "Service started",
     "serviceStartedMessage": "Your location is now being shared.",
+    "serviceLiveStatus": "Sharing your location live",
     "serviceStoppedTitle": "Service stopped",
     "serviceStoppedMessage": "Your location is no longer being shared.",
     "helpActive": "Passengers can see your location in real time. The service keeps running even if you turn off the screen or leave the app.",
@@ -467,7 +477,10 @@
     "incidentNoLocation": "You need location active to report an incident.",
     "incidentReportFailed": "Could not save the incident. Check your connection.",
     "busUnassigned": "Unassigned bus",
-    "travelCompanion": "Your travel companion"
+    "travelCompanion": "Your travel companion",
+    "stopServiceConfirmTitle": "Stop the service?",
+    "stopServiceConfirmMessage": "Passengers will stop seeing your bus on the map and receiving your arrival time.",
+    "stopServiceConfirm": "Stop service"
   },
   "menu": {
     "sections": {

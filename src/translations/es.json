@@ -82,7 +82,9 @@
     "confidenceRoute": "Sin datos de tráfico",
     "confidenceEstimate": "Estimación aproximada",
     "busSignalLost": "Sin señal del bus",
-    "busSignalLostHint": "Hace rato que no reporta su posición. En cuanto vuelva, el tiempo se actualiza solo."
+    "busSignalLostHint": "Hace rato que no reporta su posición. En cuanto vuelva, el tiempo se actualiza solo.",
+    "allowLocation": "Permitir ubicación",
+    "openDeviceSettings": "Abrir ajustes del dispositivo"
   },
   "map": {
     "searchPlaceholder": "¿A dónde quieres ir?",
@@ -194,7 +196,11 @@
     "tripNoTransfers": "Sin trasbordos",
     "segmentSelected": "Tramo seleccionado",
     "legAccessibility": "Tramo {order}: {description}",
-    "nearbyRoutesTitle": "Rutas cerca de ti"
+    "nearbyRoutesTitle": "Rutas cerca de ti",
+    "destinationFirstTitle": "Elige primero tu destino",
+    "destinationFirstMessage": "Para marcar tu punto de partida en el mapa, primero busca a dónde quieres ir.",
+    "oppositeDirectionTitle": "Revisa la parada de abordaje",
+    "oppositeDirectionMessage": "Esta parada queda en sentido contrario a tu destino: el bus dará la vuelta completa antes de acercarte. Comprueba si te conviene otra de las alternativas."
   },
   "home": {
     "heroTitle": "Movilidad sin fricción",
@@ -307,6 +313,7 @@
     "addFavorite": "Agregar a favoritos",
     "removeFavorite": "Quitar de favoritos",
     "favoriteLoginRequired": "Inicia sesión para guardar rutas favoritas",
+    "favoriteLoginRequiredTitle": "Crea una cuenta para guardar favoritos",
     "followBus": "Seguir bus",
     "busAtStop": "Bus en esta parada",
     "arriving": "Llegando",
@@ -351,6 +358,7 @@
     "confirm": "Confirmar",
     "back": "Atrás",
     "save": "Guardar",
+    "close": "Cerrar",
     "openMenu": "Abrir menú",
     "delete": "Eliminar",
     "removed": "Eliminado"
@@ -417,7 +425,8 @@
     "guestUser": "Invitado",
     "passengerBadge": "Pasajero",
     "driverBadge": "Conductor",
-    "adminBadge": "Administrador"
+    "adminBadge": "Administrador",
+    "changePasswordConfirm": "Te enviaremos un enlace a {email} para que cambies tu contraseña. ¿Continuamos?"
   },
   "driver": {
     "title": "Panel del Conductor",
@@ -429,6 +438,7 @@
     "stopService": "Detener servicio",
     "serviceStartedTitle": "Servicio iniciado",
     "serviceStartedMessage": "Tu ubicación está siendo compartida.",
+    "serviceLiveStatus": "Compartiendo tu ubicación en vivo",
     "serviceStoppedTitle": "Servicio detenido",
     "serviceStoppedMessage": "Tu ubicación ya no está siendo compartida.",
     "helpActive": "Los pasajeros pueden ver tu ubicación en tiempo real. El servicio sigue activo aunque apagues la pantalla o salgas de la app.",
@@ -467,7 +477,10 @@
     "incidentNoLocation": "Necesitas tener la ubicación activa para reportar un incidente.",
     "incidentReportFailed": "No se pudo guardar el incidente. Verifica tu conexión.",
     "busUnassigned": "Bus sin asignar",
-    "travelCompanion": "Tu compañero de viaje"
+    "travelCompanion": "Tu compañero de viaje",
+    "stopServiceConfirmTitle": "¿Detener el servicio?",
+    "stopServiceConfirmMessage": "Los pasajeros dejarán de ver tu bus en el mapa y de recibir tu tiempo de llegada.",
+    "stopServiceConfirm": "Detener servicio"
   },
   "menu": {
     "sections": {

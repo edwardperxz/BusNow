@@ -1,3 +1,4 @@
+import { showAlert } from '../services/appAlert';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
@@ -6,7 +7,6 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Pressable,
-  Alert,
   RefreshControl,
   StyleSheet,
 } from 'react-native';
@@ -112,7 +112,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
   }, [loadHistory]);
 
   const handleClearHistory = useCallback(() => {
-    Alert.alert(
+    showAlert(
       t('searchHistory.clear'),
       uid ? t('searchHistory.clearConfirmAccount') : t('searchHistory.clearConfirm'),
       [
@@ -128,7 +128,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
             if (!ok) {
               // Revertir si el borrado remoto falló.
               setEntries(previous);
-              Alert.alert(t('common.error'), t('searchHistory.clear'));
+              showAlert(t('common.error'), t('searchHistory.clear'));
             }
           },
         },
@@ -138,7 +138,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
 
   const handleDeleteEntry = useCallback(
     (entry: SearchLogEntry) => {
-      Alert.alert(
+      showAlert(
         t('searchHistory.deleteEntry'),
         t('searchHistory.deleteEntryConfirm'),
         [
@@ -152,7 +152,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
               const ok = await deleteSearchLogEntry(entry.id);
               if (!ok) {
                 setEntries(previous);
-                Alert.alert(t('common.error'), t('searchHistory.deleteEntry'));
+                showAlert(t('common.error'), t('searchHistory.deleteEntry'));
               }
             },
           },

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { MapCoordinate } from '../types';
 import { getRoadDirections } from '../../../services/mapProviders';
 import { decodePolyline } from '../../../utils/polyline';
+import { sanitizeCoordinates } from '../../../utils/geo';
 import { MAX_ALIGHT_WALK_METERS } from '../../../services/supabaseTransport';
 import { buildBusTrace } from '../utils/busTrace';
 import { resolveRoadRouteCoordinates } from '../utils/roadRoute';
@@ -20,7 +21,12 @@ export type TripGeometry = Record<string, TripLegGeometry>;
 
 /** Línea recta extremo a extremo: lo que se dibuja mientras OSRM responde. */
 function fallbackGeometry(leg: TripLeg): TripLegGeometry {
-  return { coordinates: [leg.from.coordinate, leg.to.coordinate], status: 'fallback' };
+  // Saneada por el mismo motivo que la geometría real: esta recta se dibuja y se encuadra desde el
+  // primer frame, antes de que OSRM conteste.
+  return {
+    coordinates: sanitizeCoordinates([leg.from.coordinate, leg.to.coordinate]),
+    status: 'fallback',
+  };
 }
 
 function buildFallbackGeometry(plan: TripPlan | null): TripGeometry {
@@ -46,7 +52,20 @@ function geometryCacheKey(leg: TripLeg): string {
   return `foot:${from.coordinate.latitude.toFixed(5)},${from.coordinate.longitude.toFixed(5)}->${to.coordinate.latitude.toFixed(5)},${to.coordinate.longitude.toFixed(5)}`;
 }
 
+/**
+ * Geometría real de un tramo, ya saneada.
+ *
+ * Este es el punto por el que entran al mapa TODAS las coordenadas del viaje, y por tanto el sitio
+ * donde hay que descartar las imposibles: el trazo del bus se deriva del polyline guardado en
+ * Supabase (`leg.route.polyline`), que es un dato que se ha corrompido antes — de ahí el script
+ * `db:fix-polylines`. Un punto malo no se queda en un trazo feo: acaba en el rectángulo de encuadre
+ * y tira el mapa nativo. Ver `isRenderableCoordinate` en utils/geo.
+ */
 async function resolveLegGeometry(leg: TripLeg): Promise<MapCoordinate[]> {
+  return sanitizeCoordinates(await resolveLegGeometryRaw(leg));
+}
+
+async function resolveLegGeometryRaw(leg: TripLeg): Promise<MapCoordinate[]> {
   if (!isBusLeg(leg)) {
     // Caminata: acera real con el perfil peatonal de OSRM.
     const directions = await getRoadDirections({
@@ -79,6 +98,24 @@ async function resolveLegGeometry(leg: TripLeg): Promise<MapCoordinate[]> {
     ? { lat: leg.alightPoint.latitude, lng: leg.alightPoint.longitude }
     : leg.alightStop;
   return buildBusTrace(coordinates, leg.to.coordinate, alightAnchor, MAX_ALIGHT_WALK_METERS);
+}
+
+/**
+ * Tope de trayectos cacheados. Cada entrada es una polilínea completa (miles de puntos en una ruta
+ * interurbana), así que un caché que solo crece va sumando megabytes durante toda la sesión. Con
+ * este límite se descarta la entrada más antigua, que es justo la que ya no se va a volver a pedir.
+ */
+const GEOMETRY_CACHE_LIMIT = 40;
+
+function rememberGeometry(cache: Map<string, MapCoordinate[]>, key: string, coordinates: MapCoordinate[]) {
+  cache.set(key, coordinates);
+  while (cache.size > GEOMETRY_CACHE_LIMIT) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) {
+      return;
+    }
+    cache.delete(oldestKey);
+  }
 }
 
 /**
@@ -129,7 +166,7 @@ export function useTripPlanGeometry(plan: TripPlan | null): TripGeometry {
           if (coordinates.length < 2) {
             return;
           }
-          cacheRef.current.set(cacheKey, coordinates);
+          rememberGeometry(cacheRef.current, cacheKey, coordinates);
           if (!cancelled) {
             setGeometry((current) =>
               // El viaje pudo cambiar mientras OSRM respondía: solo se aplica si el tramo sigue vivo.

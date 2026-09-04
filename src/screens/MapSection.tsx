@@ -1,5 +1,6 @@
+import { showAlert } from '../services/appAlert';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useSearch } from '../context/SearchContext';
@@ -16,14 +17,23 @@ import { useMapScreenState } from '../features/map/hooks/useMapScreenState';
 import { SelectedPlace } from '../features/map/types';
 import { encodePolyline } from '../utils/polyline';
 import OpenFreeMapView from '../features/map/components/OpenFreeMapView';
-import type { OpenFreeMapHandle, TripMapSegment } from '../features/map/components/OpenFreeMapView.types';
+import type {
+  OpenFreeMapHandle,
+  TripMapSegment,
+  TripSegmentCallout,
+} from '../features/map/components/OpenFreeMapView.types';
 import ScreenShell from '../components/layout/ScreenShell';
 import OpenSourcePlacesSearch from '../features/map/components/OpenSourcePlacesSearch';
 import { MapCoordinate, RoutePoint } from '../features/map/types';
 import { RouteSearchResult, DestinationRouteSuggestion, suggestRoutesForDestination, TransportCoordinate } from '../services/supabaseTransport';
 import { reversePlaceLookup } from '../services/mapProviders';
 import { consumeMapUsage } from '../services/mapUsageService';
-import { formatDuration } from '../utils/geo';
+import {
+  formatDuration,
+  isRenderableCoordinate,
+  nearestPointOnPolyline,
+  polylineMidpoint,
+} from '../utils/geo';
 import { countStopsBetween } from '../features/map/utils/selectBus';
 import { useRoadRouteCoordinates } from '../features/map/hooks/useRoadRouteCoordinates';
 import { useAnimatedRouteDrawing, AnimatedRouteSegmentInput } from '../features/map/hooks/useAnimatedRouteDrawing';
@@ -134,6 +144,8 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   const [searchRouteRequest, setSearchRouteRequest] = useState<{ stops: MapCoordinate[]; encodedPolyline?: string | null } | null>(null);
   // Tramo del viaje seleccionado (desde el mapa o desde el itinerario); `null` = ninguno.
   const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
+  // Burbuja de tiempo/distancia anclada al punto del trazado que el usuario tocó; `null` = oculta.
+  const [segmentCallout, setSegmentCallout] = useState<TripSegmentCallout | null>(null);
   // Estado del bottom sheet del buscador: sube y baja, así que los overlays del mapa se apoyan
   // sobre su altura visible en lugar de sobre el borde inferior de la pantalla.
   const [searchSheetState, setSearchSheetState] = useState<SearchSheetPublicState>('neutral');
@@ -152,7 +164,10 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     setControlsHeight((current) => (current === height ? current : height));
   }, []);
   // Tarjeta de viaje desplegada (línea de tiempo) o colapsada (solo la cabecera con el ETA).
-  const [itineraryExpanded, setItineraryExpanded] = useState(true);
+  // Arranca COLAPSADA a propósito: desplegada ocupa media pantalla y tapa justo el trazado que el
+  // usuario acaba de pedir. Colapsada deja a la vista el dato que importa (cuándo llega el bus) y
+  // el mapa entero; quien quiera el paso a paso abre la lista con el propio botón de la tarjeta.
+  const [itineraryExpanded, setItineraryExpanded] = useState(false);
   // Último destino final resuelto: permite recalcular la ruta cuando cambia el origen.
   const [finalDestinationPlace, setFinalDestinationPlace] = useState<SelectedPlace | null>(null);
   // Dirección del punto tocado como origen (Modo 2): se muestra en el subtítulo del buscador.
@@ -180,6 +195,11 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   }, [overlayState]);
   // Contador para disparar el reset del buscador al cerrar el modal.
   const [noRouteResetKey, setNoRouteResetKey] = useState(0);
+  /** Hay una resolución de destino en curso (geocodificación + búsqueda de rutas). */
+  const [resolvingDestination, setResolvingDestination] = useState(false);
+  /** Avisos que solo tienen sentido la primera vez; evitan repetirse en cada toque o recálculo. */
+  const warnedDestinationFirstRef = useRef(false);
+  const warnedOppositeStopRef = useRef<string | null>(null);
 
   useEffect(() => {
     void getDeviceId().then(setDeviceId);
@@ -288,6 +308,15 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         return;
       }
       coordinates.forEach((point) => {
+        // Cada punto se valida ANTES de entrar en la caja. `Number.isFinite` sobre el resultado no
+        // basta y es justo lo que fallaba: una longitud corrupta como `-8242429299521820` (paradas
+        // de la BD sin el punto decimal) es finita, así que se colaba como esquina. Al descartarla
+        // después el saneado del mapa, el encuadre se quedaba con UNA sola esquina y `fitToCoordinates`
+        // recibía un rectángulo de área cero con 300 px de margen: ahí es donde el mapa nativo se cae,
+        // con la cámara ya en movimiento. Ver `isRenderableCoordinate` en utils/geo.
+        if (!isRenderableCoordinate(point)) {
+          return;
+        }
         if (point.latitude < minLat) minLat = point.latitude;
         if (point.latitude > maxLat) maxLat = point.latitude;
         if (point.longitude < minLng) minLng = point.longitude;
@@ -318,11 +347,13 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     [tripPlan, tripGeometry, t]
   );
 
-  // La selección de tramo pertenece a UN viaje: al cambiar de viaje, se reinicia (y la tarjeta
-  // vuelve a abrirse con el itinerario nuevo a la vista).
+  // La selección de tramo pertenece a UN viaje: al cambiar de viaje, se reinicia. La tarjeta también
+  // se repliega, para que el viaje nuevo se vea en el mapa; forzarla abierta en cada cambio de plan
+  // era lo que la volvía imposible de quitar de en medio, porque el plan se rehace al mover el origen.
   useEffect(() => {
     setSelectedLegId(null);
-    setItineraryExpanded(true);
+    setSegmentCallout(null);
+    setItineraryExpanded(false);
   }, [tripPlan?.id]);
 
   // Trazado de UNA ruta completa en el modo exploración (polyline almacenada válida u OSRM).
@@ -401,8 +432,10 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       longitude: Number(place.longitude),
     };
 
-    // Consume el cupo de guest trial: esta función se llama tras resolver una ruta con el backend.
-    consumeGuestTrial();
+    // Ojo: aquí NO se descuenta el cupo de invitado. Esta función también se llama al cambiar de
+    // ruta alternativa, y esas ya venían resueltas en la misma petición: cobrarlas otra vez hacía
+    // que comparar tres opciones costara tres usos de los veinte. El descuento vive en los dos
+    // puntos que sí llaman al backend (`handleDestinationResolved` y `resolveAndApplyDestination`).
 
     // Verificar que la parada de abordaje esté en dirección al destino desde la ubicación del pasajero
     const passengerOrigin = originOverride ?? getPassengerOrigin();
@@ -426,6 +459,13 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
 
     if (!boardingStopInDirection) {
       console.warn('[Map] La parada de abordaje no está en dirección al destino:', suggestion.originStop.name);
+      // Este aviso solo iba a la consola: la app sabía que estaba mandando al pasajero a un bus
+      // que se aleja de su destino y no se lo decía. Se avisa una vez por parada para no repetirlo
+      // en cada recálculo del mismo viaje.
+      if (warnedOppositeStopRef.current !== suggestion.originStop.id) {
+        warnedOppositeStopRef.current = suggestion.originStop.id;
+        showAlert(t('map.oppositeDirectionTitle'), t('map.oppositeDirectionMessage'));
+      }
     }
 
     // El punto destino en el mapa es el lugar real buscado.
@@ -464,13 +504,16 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     // `buildTripPlan` + `useTripPlanGeometry` a partir de la sugerencia: aquí no se reparte nada en
     // slots. El trazado de exploración de una ruta suelta sí se descarta.
     setSearchRouteRequest(null);
-  }, [setSelectedPlace, setPassengerPoint, lockRoute, setActiveSuggestion, consumeGuestTrial, getPassengerOrigin, t]);
+  }, [setSelectedPlace, setPassengerPoint, lockRoute, setActiveSuggestion, getPassengerOrigin, t]);
 
   const handleDestinationResolved = useCallback((payload: {
     place: SelectedPlace;
     suggestion: DestinationRouteSuggestion | null;
   }) => {
     if (payload.suggestion) {
+      // Una resolución de destino = un uso del cupo, independientemente de cuántas alternativas
+      // consulte después el pasajero sobre ese mismo destino.
+      consumeGuestTrial();
       applyDestinationSuggestion(payload.place, payload.suggestion);
       // Alternativas: se recalculan aparte (el grafo está cacheado, es barato). No bloquea la UI.
       const origin = getPassengerOrigin();
@@ -493,7 +536,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       setTripOrigin(null);
       openNoRouteModal();
     }
-  }, [applyDestinationSuggestion, getPassengerOrigin, setActiveSuggestion, openNoRouteModal]);
+  }, [applyDestinationSuggestion, consumeGuestTrial, getPassengerOrigin, setActiveSuggestion, openNoRouteModal]);
 
   // Resuelve y aplica la ruta para un lugar (destino). Mismo pipeline que el buscador; se usa al
   // tocar el mapa o al recalcular cuando cambia el origen. Devuelve true si encontró ruta.
@@ -501,10 +544,14 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     const origin = originOverride ?? getPassengerOrigin();
     const destination: TransportCoordinate = { latitude: place.latitude, longitude: place.longitude };
 
+    // Resolver una ruta puede tardar varios segundos con red móvil lenta. Sin este indicador la
+    // app parecía congelada y el usuario volvía a tocar, creyendo que no se había registrado.
+    setResolvingDestination(true);
     try {
       const suggestions = await suggestRoutesForDestination(origin, destination);
       const suggestion = suggestions[0] ?? null;
       if (suggestion) {
+        consumeGuestTrial();
         applyDestinationSuggestion(place, suggestion, origin);
         setAlternativeSuggestions(suggestions);
         return true;
@@ -518,8 +565,10 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       console.warn('[Map] No se pudo resolver la ruta para el destino.', error);
       openNoRouteModal();
       return false;
+    } finally {
+      setResolvingDestination(false);
     }
-  }, [getPassengerOrigin, applyDestinationSuggestion]);
+  }, [getPassengerOrigin, applyDestinationSuggestion, consumeGuestTrial, openNoRouteModal]);
 
   const handleRouteSelect = useCallback((route: RouteSearchResult) => {
     const built = buildRoutePointsFromStops(route.routeStops.map((routeStop) => ({
@@ -613,33 +662,119 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     };
   }, [lastBusLeg, baseRouteDestination]);
 
-  // Toque sobre un tramo: lo selecciona y encuadra; el segundo toque sobre el mismo tramo
-  // deselecciona y devuelve el encuadre al viaje completo.
-  const handleSegmentPress = useCallback(
-    (segmentId: string) => {
-      setSelectedLegId((current) => {
-        const next = current === segmentId ? null : segmentId;
-        const target =
-          next === null
-            ? tripBoundsCoordinates
-            : tripSegments.find((segment) => segment.id === next)?.fullCoordinates ?? [];
-        if (target.length >= 2) {
-          mapRef.current?.fitToCoordinates(target, { padding: 90 });
-        }
-        return next;
-      });
+  // Texto de la burbuja por tramo ("6 min · 450 m"), tomado del itinerario ya traducido.
+  const calloutTextByLegId = useMemo(() => {
+    const byId: Record<string, string> = {};
+    tripLegViews.forEach((leg) => {
+      byId[leg.id] = leg.mapCalloutText;
+    });
+    return byId;
+  }, [tripLegViews]);
+
+  // Lo que los manejadores de toque solo necesitan LEER, en un ref. `tripSegments` cambia en cada
+  // paso del dibujado progresivo: si los manejadores dependieran de él, el mapa recibiría un
+  // `onSegmentPress` nuevo decenas de veces por segundo y volvería a reconciliarse entero justo
+  // mientras el trazo se está animando, que es cuando peor sienta.
+  const segmentLookupRef = useRef({
+    segments: tripSegments,
+    calloutTextByLegId,
+    bounds: tripBoundsCoordinates,
+    selectedLegId,
+  });
+  segmentLookupRef.current = {
+    segments: tripSegments,
+    calloutTextByLegId,
+    bounds: tripBoundsCoordinates,
+    selectedLegId,
+  };
+
+  /**
+   * Burbuja de un tramo anclada a `coordinate`. El punto se PROYECTA sobre el trazo: el dedo cae
+   * en algún lugar del área de toque (40 px de ancho), no exactamente sobre la línea, y sin
+   * proyectar la etiqueta saldría flotando al lado del trazado. Sin coordenada (selección desde el
+   * itinerario) se ancla en el centro del tramo.
+   */
+  const buildSegmentCallout = useCallback(
+    (segmentId: string, coordinate?: MapCoordinate): TripSegmentCallout | null => {
+      const { segments, calloutTextByLegId: texts } = segmentLookupRef.current;
+      const segment = segments.find((candidate) => candidate.id === segmentId);
+      const text = texts[segmentId];
+      if (!segment || !text) {
+        return null;
+      }
+      const points = segment.fullCoordinates ?? segment.coordinates;
+      const anchor = coordinate ? nearestPointOnPolyline(coordinate, points) : polylineMidpoint(points);
+      if (!anchor) {
+        return null;
+      }
+      return {
+        segmentId,
+        coordinate: { latitude: anchor.latitude, longitude: anchor.longitude },
+        text,
+        color: segment.color,
+      };
     },
-    [tripSegments, tripBoundsCoordinates]
+    []
   );
 
+  // Instante del último toque sobre un tramo: en ambas plataformas ese mismo gesto puede llegar
+  // además como "toque sobre el mapa", y sin esta guarda la burbuja se borraría a sí misma.
+  const lastSegmentPressAtRef = useRef(0);
+
+  /**
+   * Toque sobre el trazado EN EL MAPA. Resalta el tramo y muestra su tiempo y distancia justo
+   * donde el usuario tocó; la cámara no se mueve. Reencuadrar en cada toque era lo que hacía que
+   * el mapa pareciera moverse solo — en Google Maps tocar un tramo tampoco cambia el encuadre.
+   */
+  const handleSegmentPressOnMap = useCallback(
+    (segmentId: string, coordinate?: MapCoordinate) => {
+      lastSegmentPressAtRef.current = Date.now();
+      setSelectedLegId(segmentId);
+      setSegmentCallout(buildSegmentCallout(segmentId, coordinate));
+    },
+    [buildSegmentCallout]
+  );
+
+  /**
+   * Selección desde el ITINERARIO: aquí sí se encuadra el tramo, porque el usuario no está
+   * señalando un punto del mapa sino pidiendo "enséñame esta parte". El segundo toque deselecciona
+   * y devuelve el encuadre al viaje completo.
+   */
+  const handleSelectLegFromCard = useCallback(
+    (segmentId: string) => {
+      const { segments, bounds, selectedLegId: current } = segmentLookupRef.current;
+      const next = current === segmentId ? null : segmentId;
+      const target =
+        next === null ? bounds : segments.find((segment) => segment.id === next)?.fullCoordinates ?? [];
+      if (target.length >= 2) {
+        mapRef.current?.fitToCoordinates(target, { padding: 90 });
+      }
+      setSelectedLegId(next);
+      setSegmentCallout(next === null ? null : buildSegmentCallout(next));
+    },
+    [buildSegmentCallout]
+  );
 
   const handleMapClick = useCallback((coordinate: { latitude: number; longitude: number }) => {
+    // Toque fuera del trazado: se retiran el resalte y la burbuja, como en Google Maps. El toque
+    // sobre un tramo también puede llegar hasta aquí, así que se respeta el que acaba de ocurrir.
+    if (Date.now() - lastSegmentPressAtRef.current > 350) {
+      setSelectedLegId(null);
+      setSegmentCallout(null);
+    }
+
     // Modo 1 (origen = GPS): los taps en el mapa se ignoran por diseño.
     if (selectionTarget !== 'origin') {
       return;
     }
     // Modo 2 requiere que ya haya un destino fijado antes de elegir el origen en el mapa.
     if (!finalDestinationPlace) {
+      // Antes esto era un `return` mudo: el usuario tocaba el mapa una y otra vez creyendo que no
+      // respondía. Se avisa una sola vez para explicar el orden, sin machacar en cada toque.
+      if (!warnedDestinationFirstRef.current) {
+        warnedDestinationFirstRef.current = true;
+        showAlert(t('map.destinationFirstTitle'), t('map.destinationFirstMessage'));
+      }
       return;
     }
 
@@ -663,7 +798,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       // Recalcula la ruta/parada de abordaje/ETA desde el origen tocado hacia el destino fijado.
       await resolveAndApplyDestination(destination, point);
     })();
-  }, [selectionTarget, finalDestinationPlace, resolveAndApplyDestination]);
+  }, [selectionTarget, finalDestinationPlace, resolveAndApplyDestination, t]);
 
   // Al navegar manualmente entre rutas se descarta el trazado del buscador para ver la ruta elegida.
   const clearSearchTrace = useCallback(() => {
@@ -839,7 +974,8 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           routeCoordinates={explorationRouteCoordinates}
           segments={tripSegments}
           selectedSegmentId={selectedLegId}
-          onSegmentPress={handleSegmentPress}
+          onSegmentPress={handleSegmentPressOnMap}
+          segmentCallout={segmentCallout}
           boundsCoordinates={tripBoundsCoordinates}
           stops={activeRouteStops}
           alightStopId={lastBusLeg && !lastBusLeg.alightPoint ? lastBusLeg.alightStop.id : null}
@@ -912,7 +1048,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
             summaryText={tripSummaryText}
             legs={tripLegViews}
             selectedLegId={selectedLegId}
-            onSelectLeg={handleSegmentPress}
+            onSelectLeg={handleSelectLegFromCard}
             expanded={itineraryExpanded}
             onToggleExpanded={toggleItineraryExpanded}
             onClearTrip={clearSearchTrace}
@@ -922,6 +1058,17 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
             maxHeight={tripCardMaxHeight}
             compactWidth={tripCardNeedsCompactWidth}
           />
+        ) : null}
+        {/* Resolviendo un destino: sin esta señal el mapa parece congelado durante la espera. */}
+        {resolvingDestination ? (
+          <View pointerEvents="none" style={styles.resolvingOverlay}>
+            <View style={[styles.resolvingPill, { backgroundColor: colors.white }]}>
+              <ActivityIndicator size="small" color={colors.primary} />
+              <Text style={[styles.resolvingText, { color: colors.gray700 }]}>
+                {t('map.calculating')}
+              </Text>
+            </View>
+          </View>
         ) : null}
       </View>
 
@@ -949,15 +1096,34 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   mapContainer: {
     flex: 1,
     position: 'relative',
   },
   guestUsageText: {
     fontSize: 12,
+    fontWeight: '600',
+  },
+  resolvingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resolvingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderRadius: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 6,
+  },
+  resolvingText: {
+    fontSize: 14,
     fontWeight: '600',
   },
 });

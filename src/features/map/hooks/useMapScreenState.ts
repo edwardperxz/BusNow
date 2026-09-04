@@ -1,7 +1,7 @@
+import { showAlert } from '../../../services/appAlert';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
-import { Alert } from 'react-native';
 
 import busTrackingService, { BusLocation } from '../../../services/firebaseBusTracking';
 import { haversineDistanceMeters } from '../../../utils/geo';
@@ -29,6 +29,13 @@ export function useMapScreenState() {
   const [region, setRegion] = useState<MapRegion>(DEFAULT_MAP_COORDINATES);
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  /**
+   * El usuario denegó el permiso de ubicación (o el navegador lo bloqueó). Sin esto, `location`
+   * se quedaba en `null` para siempre y la interfaz mostraba "Localizando…" indefinidamente, sin
+   * decir qué pasaba ni ofrecer salida.
+   */
+  const [locationDenied, setLocationDenied] = useState(false);
+  const [locationRetrying, setLocationRetrying] = useState(false);
   const [selectedPlace, setSelectedPlace] = useState<SelectedPlace | null>(null);
   const [routeCoordinates, setRouteCoordinates] = useState<MapCoordinate[]>([]);
   const [routeOrigin, setRouteOrigin] = useState<RoutePoint | null>(null);
@@ -327,20 +334,28 @@ export function useMapScreenState() {
     setSimulatedBusLocation(null);
   };
 
-  const initializeLocation = async () => {
+  /**
+   * @param silent Al reintentar desde la interfaz no se muestra el diálogo: el usuario acaba de
+   * pulsar el botón, ya sabe de qué va, y encadenar un aviso encima resulta redundante.
+   */
+  const initializeLocation = async (silent = false) => {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
         // Sin permiso de ubicación: se centra el mapa en la Terminal de David como fallback.
         setRegion(DAVID_TERMINAL_COORDINATES);
-        Alert.alert(t('map.permissionRequiredTitle'), t('map.permissionRequiredMessage'), [
-          { text: t('common.confirm'), style: 'cancel' },
-        ]);
+        setLocationDenied(true);
+        if (!silent) {
+          showAlert(t('map.permissionRequiredTitle'), t('map.permissionRequiredMessage'), [
+            { text: t('common.confirm'), style: 'cancel' },
+          ]);
+        }
         setIsLoading(false);
         return;
       }
 
       const currentLocation = await Location.getCurrentPositionAsync({});
+      setLocationDenied(false);
       setLocation(currentLocation);
       setRegion({
         latitude: currentLocation.coords.latitude,
@@ -352,8 +367,22 @@ export function useMapScreenState() {
       // No se pudo obtener el GPS: fallback a la Terminal de David.
       console.error('Error al obtener ubicación:', error);
       setRegion(DAVID_TERMINAL_COORDINATES);
+      setLocationDenied(true);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  /** Vuelve a pedir el permiso desde la interfaz, sin recargar la app. */
+  const retryLocation = async () => {
+    if (locationRetrying) {
+      return;
+    }
+    setLocationRetrying(true);
+    try {
+      await initializeLocation(true);
+    } finally {
+      setLocationRetrying(false);
     }
   };
 
@@ -454,6 +483,9 @@ export function useMapScreenState() {
     region,
     setRegion,
     location,
+    locationDenied,
+    locationRetrying,
+    retryLocation,
     isLoading,
     selectedPlace,
     setSelectedPlace,

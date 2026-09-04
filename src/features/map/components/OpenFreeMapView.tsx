@@ -1,5 +1,5 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import MapView, { Callout, Marker, Polyline, Region } from 'react-native-maps';
 
 import { useSettings } from '../../../context/SettingsContext';
@@ -16,8 +16,10 @@ import {
   SEGMENT_DIMMED_OPACITY,
   WALK_LINE_WIDTH,
   WALK_LINE_SELECTED_WIDTH,
-  WALK_DASH_NATIVE,
+  getWalkDashPattern,
+  SEGMENT_CALLOUT,
   MAP_MIN_ZOOM,
+  MAP_MAX_DELTA,
   MAP_MAX_ZOOM,
   DARK_MAP_STYLE,
 } from '../constants';
@@ -33,13 +35,6 @@ const STOP_FOCUS_DELTA = {
   longitudeDelta: 0.004,
 };
 
-const MAP_EDGE_PADDING = {
-  top: 80,
-  right: 60,
-  bottom: 220,
-  left: 60,
-};
-
 // Referencia estable para los props opcionales de coordenadas: evita que un `[]` nuevo en cada
 // render reinicie los efectos de encuadre.
 const EMPTY_COORDINATES: never[] = [];
@@ -47,22 +42,131 @@ const EMPTY_COORDINATES: never[] = [];
 /** Respiro para agrupar las llegadas escalonadas de geometría antes de encuadrar (ms). */
 const BOUNDS_SETTLE_MS = 180;
 
+/** Margen alrededor del viaje al encuadrarlo: 1 = pegado a los extremos. */
+const FIT_MARGIN_FACTOR = 1.35;
 /**
- * Última línea de defensa antes del mapa NATIVO. `fitToCoordinates` y `animateToRegion` con una
- * coordenada fuera del planeta no lanzan un error de JavaScript en iOS: lanzan una excepción de
- * Objective-C y la app se cierra de golpe. El origen se sanea en `supabaseTransport`, pero esto
- * cuesta nada y convierte una caída en, como mucho, un encuadre menos.
+ * Sesgo del centro hacia el sur, en fracción del alto encuadrado. Sube el trazado en pantalla para
+ * que no quede debajo de la tarjeta del viaje — es lo que antes hacía el `bottom` del `edgePadding`.
+ */
+const FIT_BOTTOM_BIAS = 0.12;
+/** Encuadre mínimo (~500 m): evita quedarse pegadísimo a un viaje muy corto. */
+const FIT_MIN_DELTA = 0.005;
+
+/**
+ * Encuadra un conjunto de puntos moviendo la cámara.
+ *
+ * NO usa `fitToCoordinates` a propósito. Esa API delega en el motor nativo la resolución de un
+ * rectángulo con márgenes (`newLatLngBounds` en Google Maps, `setVisibleMapRect:edgePadding:` en
+ * MapKit), y ambos abortan el PROCESO —sin excepción de JavaScript que se pueda atrapar— ante casos
+ * que desde aquí no se pueden descartar del todo: rectángulo de área cero, márgenes mayores que la
+ * vista, o la vista aún sin medir. Justo el momento en que la app se cerraba era el arranque de ese
+ * encuadre.
+ *
+ * `animateToRegion` no resuelve nada: recibe centro y amplitud ya calculados y mueve la cámara. Es
+ * la misma llamada que este archivo ya usa para centrar en el usuario o en una parada, así que está
+ * probada en esta app. El margen y el hueco de la tarjeta se calculan aquí, en JavaScript, donde un
+ * error es un error y no una caída.
  */
 function safeFit(
   map: MapView | null,
   coordinates: Array<{ latitude: number; longitude: number }>,
-  options: { edgePadding: { top: number; right: number; bottom: number; left: number }; animated: boolean }
+  options: { animated: boolean }
 ): void {
   const clean = sanitizeCoordinates(coordinates);
   if (!map || clean.length === 0) {
     return;
   }
-  map.fitToCoordinates(clean, options);
+
+  let minLat = Number.POSITIVE_INFINITY;
+  let maxLat = Number.NEGATIVE_INFINITY;
+  let minLng = Number.POSITIVE_INFINITY;
+  let maxLng = Number.NEGATIVE_INFINITY;
+  for (const point of clean) {
+    if (point.latitude < minLat) minLat = point.latitude;
+    if (point.latitude > maxLat) maxLat = point.latitude;
+    if (point.longitude < minLng) minLng = point.longitude;
+    if (point.longitude > maxLng) maxLng = point.longitude;
+  }
+
+  // Amplitud con margen, nunca por debajo del mínimo: un viaje de una manzana no debe dejar la
+  // cámara pegada al suelo, y una amplitud cero no es una región válida.
+  const latitudeDelta = Math.min(
+    MAP_MAX_DELTA,
+    Math.max(FIT_MIN_DELTA, (maxLat - minLat) * FIT_MARGIN_FACTOR)
+  );
+  const longitudeDelta = Math.min(
+    MAP_MAX_DELTA,
+    Math.max(FIT_MIN_DELTA, (maxLng - minLng) * FIT_MARGIN_FACTOR)
+  );
+
+  const region = {
+    // El centro baja un poco para que el trazado suba en pantalla y la tarjeta no lo tape.
+    latitude: (minLat + maxLat) / 2 - latitudeDelta * FIT_BOTTOM_BIAS,
+    longitude: (minLng + maxLng) / 2,
+    latitudeDelta,
+    longitudeDelta,
+  };
+
+  // Última comprobación antes de cruzar al lado nativo: si algo de esto no es un número, no se
+  // envía. `animateToRegion` con un NaN también tumba el proceso.
+  if (
+    !Number.isFinite(region.latitude) ||
+    !Number.isFinite(region.longitude) ||
+    !Number.isFinite(region.latitudeDelta) ||
+    !Number.isFinite(region.longitudeDelta) ||
+    !isRenderableCoordinate(region)
+  ) {
+    return;
+  }
+
+  map.animateToRegion(region, options.animated ? 600 : 0);
+}
+
+/**
+ * Burbuja de tiempo/distancia sobre el trazado. Va en su propio componente por el baile de
+ * `tracksViewChanges`: react-native-maps toma una foto del contenido y la cachea, así que hay que
+ * dejarlo en `true` hasta que el texto está pintado y bajarlo después — mantenerlo siempre en
+ * `true` obliga al mapa a re-fotografiar el marcador en cada frame.
+ */
+function SegmentCalloutMarker({
+  callout,
+  onPress,
+}: {
+  callout: NonNullable<OpenFreeMapViewProps['segmentCallout']>;
+  onPress: () => void;
+}) {
+  const [tracksViewChanges, setTracksViewChanges] = useState(true);
+
+  useEffect(() => {
+    setTracksViewChanges(true);
+    const timer = setTimeout(() => setTracksViewChanges(false), 350);
+    return () => clearTimeout(timer);
+  }, [callout.text, callout.color]);
+
+  return (
+    <Marker
+      coordinate={callout.coordinate}
+      // Abajo-centro. `anchor` se expresa en fracción del propio marcador y AMBOS motores nativos
+      // (MapKit y Google Maps) lo documentan dentro de [0,1]: salirse de ese rango es territorio sin
+      // definir. La separación respecto al punto tocado se consigue con el margen inferior del
+      // contenido, que sí es un desplazamiento legítimo.
+      anchor={{ x: 0.5, y: 1 }}
+      tracksViewChanges={tracksViewChanges}
+      zIndex={20}
+      onPress={onPress}
+    >
+      {/* El relleno inferior forma parte del marcador: con el ancla abajo es lo que levanta la
+          burbuja por encima del punto tocado en lugar de taparlo. */}
+      <View style={styles.segmentCalloutWrapper}>
+        <View style={styles.segmentCallout}>
+          <View style={[styles.segmentCalloutAccent, { backgroundColor: callout.color }]} />
+          <Text style={styles.segmentCalloutText} numberOfLines={1}>
+            {callout.text}
+          </Text>
+        </View>
+      </View>
+    </Marker>
+  );
 }
 
 const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
@@ -75,6 +179,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       segments,
       selectedSegmentId,
       onSegmentPress,
+      segmentCallout,
       boundsCoordinates,
       stops,
       focusedStop,
@@ -85,7 +190,6 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       routeDestination,
       routeDestinationLabel,
       manualOrigin,
-      manualDestination,
       passengerPoint,
       onRegionChange,
       onMapClick,
@@ -160,12 +264,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           600
         );
       },
-      fitToCoordinates: (coordinates, options) => {
-        const padding = options?.padding ?? 90;
-        safeFit(mapRef.current, coordinates, {
-          edgePadding: { top: padding, right: padding, bottom: padding, left: padding },
-          animated: true,
-        });
+      // `options.padding` se ignora: el margen ya no se delega al motor nativo, lo aplica `safeFit`
+      // como factor sobre la amplitud de la región. Se mantiene en el tipo por compatibilidad con
+      // los llamantes y con la variante web.
+      fitToCoordinates: (coordinates) => {
+        safeFit(mapRef.current, coordinates, { animated: true });
       },
     }));
 
@@ -198,6 +301,12 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       () => boundsCoordinates ?? routeCoordinates,
       [boundsCoordinates, routeCoordinates]
     );
+
+    // Trazado de ruta suelta (modo exploración), saneado antes de llegar a las polilíneas nativas
+    // por el mismo motivo que los tramos del viaje: una coordenada imposible tumba el proceso.
+    // `sanitizeCoordinates` devuelve el mismo array si no sobra nada, así que no rompe la identidad
+    // de la prop ni obliga al mapa a reprocesar el trazado.
+    const safeRouteCoordinates = useMemo(() => sanitizeCoordinates(routeCoordinates), [routeCoordinates]);
 
     // Tramos dibujables, con el SELECCIONADO al final: en Android `Polyline.zIndex` no se respeta,
     // así que el resalte depende del orden de render.
@@ -235,7 +344,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       () =>
         (segments ?? [])
           .map((segment) => {
-            const points = segment.fullCoordinates ?? segment.coordinates;
+            // Saneado OBLIGATORIO, igual que en `orderedSegments`: los extremos y el punto medio
+            // acaban en marcadores nativos, y una coordenada fuera del planeta (en la BD hay paradas
+            // con la longitud sin punto decimal) no lanza un error de JavaScript — tira el proceso.
+            // Ver `isRenderableCoordinate` en utils/geo.
+            const points = sanitizeCoordinates(segment.fullCoordinates ?? segment.coordinates);
             if (points.length < 2) {
               return null;
             }
@@ -281,7 +394,17 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
               lineCap="round"
               lineJoin="round"
               tappable
-              onPress={() => onSegmentPress(segment.id)}
+              onPress={(event) => {
+                // El punto tocado ancla la burbuja de tiempo/distancia justo donde el usuario
+                // puso el dedo, no en el centro del tramo.
+                const coordinate = event.nativeEvent?.coordinate;
+                onSegmentPress(
+                  segment.id,
+                  coordinate
+                    ? { latitude: coordinate.latitude, longitude: coordinate.longitude }
+                    : undefined
+                );
+              }}
             />
           ) : null}
           {isBus ? (
@@ -301,7 +424,9 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             strokeWidth={width}
             lineCap="round"
             lineJoin="round"
-            lineDashPattern={isBus ? undefined : WALK_DASH_NATIVE}
+            // Caminata: cadena de puntos separados (estilo Google Maps). El patrón se deriva del
+            // grosor, así que al seleccionar el tramo los puntos crecen sin apelotonarse.
+            lineDashPattern={isBus ? undefined : getWalkDashPattern(Platform.OS, width)}
           />
         </React.Fragment>
       );
@@ -326,7 +451,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           ...(routeDestination ? [routeDestination] : []),
           ...(passengerPoint ? [passengerPoint] : []),
         ];
-        safeFit(mapRef.current, focusPoints, { edgePadding: MAP_EDGE_PADDING, animated: true });
+        safeFit(mapRef.current, focusPoints, { animated: true });
       }, BOUNDS_SETTLE_MS);
 
       return () => clearTimeout(timer);
@@ -346,35 +471,20 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       previousFocusedStopIdRef.current = focusedStop?.id ?? null;
     }, [focusedStop]);
 
+    // Origen fijado a dedo sobre el mapa: se centra ahí. Si ya hay un viaje trazado manda su
+    // encuadre — si no, las dos animaciones se pisaban y el mapa acababa donde ganara la carrera.
     useEffect(() => {
-      if (!mapRef.current) {
+      if (!mapRef.current || !manualOrigin || !isRenderableCoordinate(manualOrigin) || hasActiveTrace) {
         return;
       }
 
-      const coordinates = sanitizeCoordinates(
-        [manualOrigin, manualDestination].filter(
-          (coordinate): coordinate is { latitude: number; longitude: number } => Boolean(coordinate)
-        )
+      mapRef.current.animateToRegion(
+        { latitude: manualOrigin.latitude, longitude: manualOrigin.longitude, ...MAP_DELTA },
+        650
       );
-
-      if (coordinates.length === 0) {
-        return;
-      }
-
-      if (coordinates.length === 1) {
-        mapRef.current.animateToRegion(
-          {
-            latitude: coordinates[0].latitude,
-            longitude: coordinates[0].longitude,
-            ...MAP_DELTA,
-          },
-          650
-        );
-        return;
-      }
-
-      safeFit(mapRef.current, coordinates, { edgePadding: MAP_EDGE_PADDING, animated: true });
-    }, [manualOrigin, manualDestination]);
+      // `hasActiveTrace` solo decide si este encuadre puntual procede; no debe relanzarlo.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [manualOrigin]);
 
     return (
       <View style={styles.container}>
@@ -389,6 +499,16 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           showsMyLocationButton={false}
           minZoomLevel={MAP_MIN_ZOOM}
           maxZoomLevel={MAP_MAX_ZOOM}
+          // Movimiento simple, en dos dimensiones: solo mover y hacer zoom. Girar e inclinar el
+          // mapa se activaban sin querer con dos dedos y dejaban el norte torcido, obligando al
+          // usuario a recolocarlo a mano; para consultar un itinerario no aportan nada.
+          rotateEnabled={false}
+          pitchEnabled={false}
+          // Al tocar una parada, Android desplazaba el mapa por su cuenta para centrar el marcador:
+          // el encuadre ya lo decide `onStopPress`, así que ese salto extra sobraba.
+          moveOnMarkerPress={false}
+          // Botones de "abrir en Google Maps"/"cómo llegar" de Android: no son parte de esta pantalla.
+          toolbarEnabled={false}
           // onPanDrag solo se dispara con el gesto de arrastre del usuario → colapsa el buscador.
           onPanDrag={() => onInteractionStart?.()}
           onRegionChangeComplete={(region) => {
@@ -414,11 +534,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           {orderedSegments.map(renderSegment)}
 
           {/* Trazado simple de UNA ruta (exploración/detalle): solo cuando no hay viaje activo. */}
-          {orderedSegments.length === 0 && routeCoordinates.length > 0 && (
+          {orderedSegments.length === 0 && safeRouteCoordinates.length > 0 && (
             <>
               {enablePolylineHitArea && (
                 <Polyline
-                  coordinates={routeCoordinates}
+                  coordinates={safeRouteCoordinates}
                   strokeColor="transparent"
                   strokeWidth={ROUTE_POLYLINE_HIT_AREA_WIDTH}
                   lineCap="round"
@@ -435,13 +555,13 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
               {/* Casing: borde oscuro y translúcido debajo de la línea principal, resalta el
                   trazado sobre el mapa base (patrón Rome2Rio/Citymapper). */}
               <Polyline
-                coordinates={routeCoordinates}
+                coordinates={safeRouteCoordinates}
                 strokeColor={ROUTE_POLYLINE_CASING_COLOR}
                 strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH + ROUTE_POLYLINE_CASING_EXTRA_WIDTH}
                 lineCap="round"
               />
               <Polyline
-                coordinates={routeCoordinates}
+                coordinates={safeRouteCoordinates}
                 strokeColor={colors.primary}
                 strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH}
                 lineCap="round"
@@ -472,7 +592,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           {segmentAnnotations.flatMap((segment) => [
             { key: `${segment.id}-start`, coordinate: segment.start, color: segment.color },
             { key: `${segment.id}-end`, coordinate: segment.end, color: segment.color },
-          ]).map((point) => (
+          ]).filter((point) => isRenderableCoordinate(point.coordinate)).map((point) => (
             <Marker
               key={point.key}
               coordinate={{ latitude: point.coordinate.latitude, longitude: point.coordinate.longitude }}
@@ -498,13 +618,12 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={isSelected || wasSelected || isAlightStop}
                 zIndex={isAlightStop ? 10 : undefined}
-                onPress={() => {
-                  mapRef.current?.animateToRegion(
-                    { latitude: stop.latitude, longitude: stop.longitude, ...STOP_FOCUS_DELTA },
-                    500
-                  );
-                  onStopPress?.(stop.id);
-                }}
+                // Tocar una parada solo abre su nombre: la cámara NO se mueve. Acercar a nivel calle
+                // aquí destrozaba el encuadre del itinerario (había que alejar a mano para volver a
+                // ver el viaje) y encima se hacía aunque nadie escuchara la selección. Cuando la
+                // parada se elige desde una LISTA sí hay que ir a buscarla, y de eso ya se encarga
+                // el efecto de `focusedStop`.
+                onPress={() => onStopPress?.(stop.id)}
               >
                 {/* La parada de BAJADA usa el mismo tamaño de punto que el resto (visible a
                     cualquier zoom, igual que las demás paradas), solo con color propio (naranja)
@@ -539,13 +658,13 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           {/* Número de orden en el centro de cada tramo, con su color: relaciona el trazo con la
               fila correspondiente del itinerario. Al tocarlo se selecciona ese tramo. */}
           {segmentAnnotations.map((segment) =>
-            segment.midpoint ? (
+            isRenderableCoordinate(segment.midpoint) && segment.midpoint ? (
               <Marker
                 key={`leg-${segment.id}`}
                 coordinate={{ latitude: segment.midpoint.latitude, longitude: segment.midpoint.longitude }}
                 anchor={{ x: 0.5, y: 0.5 }}
                 tracksViewChanges={false}
-                onPress={() => onSegmentPress?.(segment.id)}
+                onPress={() => onSegmentPress?.(segment.id, segment.midpoint ?? undefined)}
               >
                 <View style={[styles.legBadge, { backgroundColor: segment.color }]}>
                   <Text style={styles.legBadgeText}>{segment.order}</Text>
@@ -554,17 +673,23 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             ) : null
           )}
 
-          {location && isRenderableCoordinate(location) && (
-            <Marker coordinate={location} pinColor="#0EA5E9" title={t('map.markerYourLocation')} />
-          )}
+          {/* La ubicación del usuario la pinta el propio mapa (`showsUserLocation`): el punto azul
+              del sistema, con su brújula y su halo de precisión. Antes se le clavaba encima un pin
+              extra en la misma coordenada, así que salían dos "tú estás aquí" superpuestos. */}
 
           {isRenderableCoordinate(manualOrigin) && manualOrigin && (
             <Marker coordinate={manualOrigin} pinColor="#F59E0B" title={t('map.markerPinnedOrigin')} />
           )}
 
-          {isRenderableCoordinate(manualDestination) && manualDestination && (
-            <Marker coordinate={manualDestination} pinColor="#E65100" title={t('map.markerPinnedDestination')} />
-          )}
+          {/* Tiempo y distancia del tramo tocado, en pequeño y sobre el punto exacto del toque.
+              Va al final para quedar por encima del resto de marcadores. */}
+          {segmentCallout && isRenderableCoordinate(segmentCallout.coordinate) ? (
+            <SegmentCalloutMarker
+              key={`callout-${segmentCallout.segmentId}`}
+              callout={segmentCallout}
+              onPress={() => onSegmentPress?.(segmentCallout.segmentId, segmentCallout.coordinate)}
+            />
+          ) : null}
 
           {/* La ubicación del bus no se dibuja: solo se usa internamente para el ETA. */}
         </MapView>
@@ -644,6 +769,34 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
     backgroundColor: '#EA580C',
+  },
+  segmentCalloutWrapper: {
+    // Hueco entre la burbuja y el punto del trazado que describe.
+    paddingBottom: 8,
+  },
+  segmentCallout: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: SEGMENT_CALLOUT.paddingHorizontal,
+    paddingVertical: SEGMENT_CALLOUT.paddingVertical,
+    borderRadius: SEGMENT_CALLOUT.borderRadius,
+    backgroundColor: SEGMENT_CALLOUT.background,
+    shadowColor: '#000000',
+    shadowOpacity: 0.22,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 3,
+  },
+  segmentCalloutAccent: {
+    width: SEGMENT_CALLOUT.accentWidth,
+    alignSelf: 'stretch',
+    borderRadius: SEGMENT_CALLOUT.accentWidth,
+  },
+  segmentCalloutText: {
+    fontSize: SEGMENT_CALLOUT.fontSize,
+    fontWeight: '600',
+    color: SEGMENT_CALLOUT.textColor,
   },
   stopCallout: {
     paddingHorizontal: 10,

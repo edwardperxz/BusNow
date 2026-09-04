@@ -1,5 +1,6 @@
+import { showAlert } from '../services/appAlert';
 import React, { useEffect, useState } from 'react';
-import { View, Text, ScrollView, Alert, Linking, Platform, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, Linking, Platform, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Constants from 'expo-constants';
 import BrandLogo from '../components/brand/BrandLogo';
@@ -78,7 +79,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     if (notificationsLoading) return;
 
     if (notificationsEnabled) {
-      Alert.alert(t('settings.notifications'), t('settings.notificationsDisableHint'));
+      showAlert(t('settings.notifications'), t('settings.notificationsDisableHint'));
       return;
     }
 
@@ -87,7 +88,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       const permissionState = await requestNotificationPermission();
       setNotificationsEnabled(permissionState === 'granted');
       if (permissionState !== 'granted') {
-        Alert.alert(t('settings.notifications'), t('settings.notificationsDeniedHint'));
+        showAlert(t('settings.notifications'), t('settings.notificationsDeniedHint'));
       }
     } finally {
       setNotificationsLoading(false);
@@ -102,15 +103,15 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       if (canOpen) {
         await Linking.openURL(url);
       } else {
-        Alert.alert(t('settings.contact'), `${SUPPORT_EMAIL}`);
+        showAlert(t('settings.contact'), `${SUPPORT_EMAIL}`);
       }
     } catch {
-      Alert.alert(t('settings.contact'), `${SUPPORT_EMAIL}`);
+      showAlert(t('settings.contact'), `${SUPPORT_EMAIL}`);
     }
   };
 
   const handleLogout = () => {
-    Alert.alert(t('settings.logout'), t('settings.logoutConfirm'), [
+    showAlert(t('settings.logout'), t('settings.logoutConfirm'), [
       { text: t('common.cancel'), style: 'cancel' },
       {
         text: t('settings.logout'),

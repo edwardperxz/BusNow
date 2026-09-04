@@ -28,6 +28,7 @@ import {
 } from '../theme/mapOverlayStyles';
 import { MapFloatingPanel } from '../components/map/MapOverlay';
 import { useState } from 'react';
+import { showAlert } from '../services/appAlert';
 
 interface RouteDetailScreenProps {
   route?: RouteData;
@@ -67,7 +68,14 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
   const accentColor = getRouteColor(routeIndex + 1);
 
   const handleToggleFavorite = async () => {
-    if (!canFavorite || !route || favBusy) return;
+    // Un invitado veía una estrella apagada que no reaccionaba, con el motivo escondido en el
+    // `accessibilityLabel`: la razón solo llegaba a quien usa lector de pantalla. Ahora el toque
+    // sí responde y explica que basta con crear una cuenta.
+    if (!canFavorite) {
+      showAlert(t('routes.favoriteLoginRequiredTitle'), t('routes.favoriteLoginRequired'));
+      return;
+    }
+    if (!route || favBusy) return;
     setFavBusy(true);
     try {
       await toggleFavorite(route.id, route.name, {
@@ -127,7 +135,7 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
           {/* Botón de favorito en el header */}
           <Pressable
             onPress={handleToggleFavorite}
-            disabled={!canFavorite || favBusy}
+            disabled={favBusy}
             style={[styles.favBtn, { opacity: !canFavorite ? 0.4 : 1 }]}
             hitSlop={10}
             accessibilityLabel={favLabel}

@@ -25,6 +25,21 @@ export interface TripMapSegment {
   endLabel?: string;
 }
 
+/**
+ * Burbuja de "cuánto tarda / cuánto mide" de un tramo, tal y como la muestra Google Maps al tocar
+ * el trazado: pequeña, anclada al punto tocado y solo con el dato justo.
+ */
+export interface TripSegmentCallout {
+  /** Tramo al que pertenece: la burbuja se retira si ese tramo deja de existir. */
+  segmentId: string;
+  /** Punto exacto del trazado donde se ancla (el que tocó el usuario). */
+  coordinate: MapCoordinate;
+  /** Ya traducido y formateado, p. ej. "6 min · 450 m". */
+  text: string;
+  /** Color del tramo: identifica de qué trazo habla la burbuja. */
+  color: string;
+}
+
 // Parada pública de una ruta: información segura para pasajeros/turistas (dónde subir/bajar).
 // No revela la posición del bus, solo los puntos fijos de parada.
 export interface MapStopMarker {
@@ -45,15 +60,19 @@ export interface OpenFreeMapViewProps {
   // Trazado simple de UNA ruta (exploración de rutas, detalle de ruta). Para un viaje puerta a
   // puerta se usa `segments`, que sí distingue cada tramo.
   routeCoordinates?: MapCoordinate[];
-  etaCoordinates?: MapCoordinate[];
   // Tramos del viaje activo, en orden de recorrido. Cuando viene con al menos un tramo, el trazado
-  // del viaje se dibuja SOLO desde aquí y `routeCoordinates`/`etaCoordinates` se ignoran.
+  // del viaje se dibuja SOLO desde aquí y `routeCoordinates` se ignora.
   segments?: TripMapSegment[];
   // Tramo actualmente seleccionado (desde el mapa o desde el itinerario): se resalta y el resto se
   // atenúa. `null` = ningún tramo seleccionado, todos al 100 %.
   selectedSegmentId?: string | null;
-  // Toque del usuario sobre un tramo del viaje. Recibe el id del tramo, no una coordenada.
-  onSegmentPress?: (segmentId: string) => void;
+  // Toque del usuario sobre un tramo del viaje. Además del id llega el punto EXACTO tocado, para
+  // poder anclar ahí la burbuja de tiempo/distancia (como Google Maps, que la muestra donde tocas
+  // y no en el centro del tramo). Falta cuando la selección no viene del mapa.
+  onSegmentPress?: (segmentId: string, coordinate?: MapCoordinate) => void;
+  // Burbuja pequeña con el tiempo y la distancia del tramo tocado, anclada a un punto del trazado.
+  // La controla el padre (es quien tiene los textos ya traducidos); el mapa solo la sitúa.
+  segmentCallout?: TripSegmentCallout | null;
   // Coordenadas COMPLETAS de todos los tramos del viaje (sin recortar por la animación de
   // dibujado progresivo), usadas solo para calcular el encuadre (fitToCoordinates/fitBounds). Si
   // no se provee, se usan las coordenadas de render (`routeCoordinates` + tramos) como antes. Se
@@ -81,7 +100,6 @@ export interface OpenFreeMapViewProps {
   // última parada genérica de una ruta en modo exploración).
   routeDestinationLabel?: string | null;
   manualOrigin?: { latitude: number; longitude: number } | null;
-  manualDestination?: { latitude: number; longitude: number } | null;
   passengerPoint?: MapCoordinate | null;
   onRegionChange?: (region: {
     latitude: number;

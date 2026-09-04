@@ -77,18 +77,44 @@ export const ROUTE_POLYLINE_HIT_AREA_WIDTH = 40;
 // Ancho extra de la polyline de bus cuando el tramo está seleccionado en el itinerario.
 export const ROUTE_POLYLINE_SELECTED_WIDTH = 11;
 
-// Trazo punteado de los tramos a pie. Se define UNA sola vez en píxeles y se derivan las dos
-// unidades que exigen las plataformas: react-native-maps recibe píxeles absolutos, mientras que
-// MapLibre interpreta `line-dasharray` en múltiplos del `line-width`. Sin esta derivación las
-// caminatas se ven con un punteado distinto en web y en móvil.
-export const WALK_LINE_WIDTH = 4;
-export const WALK_LINE_SELECTED_WIDTH = 6;
-export const WALK_DASH_PIXELS = { dash: 6, gap: 6 } as const;
-export const WALK_DASH_NATIVE: number[] = [WALK_DASH_PIXELS.dash, WALK_DASH_PIXELS.gap];
-export const WALK_DASH_WEB: number[] = [
-  WALK_DASH_PIXELS.dash / WALK_LINE_WIDTH,
-  WALK_DASH_PIXELS.gap / WALK_LINE_WIDTH,
-];
+// Tramos a pie: cadena de PUNTOS redondos separados, como en Google Maps — no una línea a rayas.
+// El punto se consigue con una línea gruesa de extremos redondeados y un trazo casi nulo, así que
+// el "ancho" de la línea es en realidad el diámetro del punto.
+export const WALK_LINE_WIDTH = 6;
+export const WALK_LINE_SELECTED_WIDTH = 8;
+// Separación entre puntos, en múltiplos del diámetro (misma proporción en todas las plataformas).
+export const WALK_DOT_GAP_RATIO = 2;
+// MapLibre interpreta `line-dasharray` en múltiplos del `line-width`: con un trazo casi nulo y
+// `line-cap: round` solo quedan los dos casquetes redondeados, o sea un círculo.
+export const WALK_DASH_WEB: number[] = [0.01, WALK_DOT_GAP_RATIO];
+
+/**
+ * Patrón punteado de la caminata para react-native-maps, en píxeles absolutos.
+ *
+ * El trazo depende de la plataforma porque cada motor de mapas remata las rayas a su manera:
+ * - iOS (MapKit) aplica `lineCap: round` también a cada raya, así que con un trazo mínimo los
+ *   casquetes forman el círculo completo.
+ * - Android (Google Maps) dibuja las rayas del patrón a tope, sin remate: un trazo mínimo se vería
+ *   como un hilo, así que se le da la longitud del grosor para que salga un punto cuadrado.
+ */
+export function getWalkDashPattern(platform: 'ios' | 'android' | string, width: number): number[] {
+  const dash = platform === 'ios' ? 1 : width;
+  return [dash, width * WALK_DOT_GAP_RATIO];
+}
+
+// Burbuja de tiempo/distancia que aparece al tocar un tramo. Los valores viven aquí porque cada
+// plataforma la pinta con su propio motor (View nativa / nodo DOM) y sin una fuente común acaban
+// desincronizadas.
+export const SEGMENT_CALLOUT = {
+  paddingHorizontal: 9,
+  paddingVertical: 5,
+  borderRadius: 8,
+  fontSize: 12,
+  background: '#FFFFFF',
+  textColor: '#1F2937',
+  /** Grosor de la barra de color del tramo, a la izquierda del texto. */
+  accentWidth: 3,
+} as const;
 
 // Casing (borde oscuro) de los tramos de bus: da contraste sobre cualquier fondo del mapa.
 export const ROUTE_POLYLINE_CASING_COLOR = 'rgba(15,23,42,0.35)';

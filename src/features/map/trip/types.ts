@@ -78,7 +78,3 @@ export interface TripPlan {
 export function isBusLeg(leg: TripLeg): leg is BusLeg {
   return leg.kind === 'bus';
 }
-
-export function isWalkLeg(leg: TripLeg): leg is WalkLeg {
-  return leg.kind === 'walk';
-}

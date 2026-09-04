@@ -7,24 +7,34 @@ export type ProductSectionId =
   | 'driver';
 
 export interface ProductScreenDefinition {
-  id: string;
+  /** Debe ser un valor real de la unión `AppScreen`: este registro documenta pantallas que existen. */
+  id: AppScreen;
   section: ProductSectionId;
   title: string;
   status: 'implemented' | 'in-progress' | 'planned';
   requiresAuth?: boolean;
   allowedRoles?: Array<'passenger' | 'driver' | 'admin'>;
+  /** `true` si ninguna sección del sidebar la ofrece; solo se llega por código. */
+  reachableOnlyByCode?: boolean;
 }
 
+/**
+ * Registro de las pantallas que `CustomTabNavigator` sabe renderizar.
+ *
+ * El `id` está tipado como `AppScreen` a propósito: antes esta lista declaraba `login`, `register`,
+ * `route-detail` y `driver-dashboard`, que no existen como pantallas navegables (auth cubre login y
+ * registro; el detalle de ruta se monta dentro de Rutas; el panel del conductor es `driver`).
+ * Quien añadía una pantalla siguiendo este archivo se guiaba por nombres inventados. Ahora el
+ * compilador impide que vuelva a desincronizarse.
+ */
 export const PRODUCT_SCREENS: ProductScreenDefinition[] = [
-  { id: 'home', section: 'core', title: 'Inicio', status: 'implemented' },
+  { id: 'home', section: 'core', title: 'Inicio', status: 'implemented', reachableOnlyByCode: true },
   { id: 'map', section: 'mobility', title: 'Mapa en tiempo real', status: 'implemented' },
   { id: 'routes', section: 'mobility', title: 'Rutas', status: 'implemented' },
-  { id: 'route-detail', section: 'mobility', title: 'Detalle de ruta', status: 'implemented' },
   { id: 'settings', section: 'account', title: 'Configuracion', status: 'implemented' },
-  { id: 'login', section: 'account', title: 'Iniciar sesion', status: 'implemented' },
-  { id: 'register', section: 'account', title: 'Registro', status: 'implemented' },
+  { id: 'auth', section: 'account', title: 'Iniciar sesión / Registro', status: 'implemented' },
   {
-    id: 'driver-dashboard',
+    id: 'driver',
     section: 'driver',
     title: 'Panel conductor',
     status: 'implemented',
@@ -202,72 +212,6 @@ export const DRIVER_NAV_SECTIONS: NavSection[] = [
         hint: 'Finalizar tu sesión',
       },
     ],
-  },
-];
-
-/** Tipo heredado para compatibilidad con código antiguo */
-export type NavigationItem = NavItem;
-
-/**
- * Items heredados de compatibilidad para código que aún usa PRIMARY_NAV_ITEMS.
- * Ya no contienen emojis; usan nombres de Ionicon.
- */
-export const PRIMARY_NAV_ITEMS: NavigationItem[] = [
-  {
-    key: 'map',
-    label: 'Mapa en Tiempo Real',
-    icon: 'map-outline',
-    color: '#2196F3',
-    hint: 'Seguimiento GPS',
-  },
-  {
-    key: 'routes',
-    label: 'Rutas de Buses',
-    icon: 'bus-outline',
-    color: '#FF9800',
-    hint: 'Todas las lineas',
-  },
-  {
-    key: 'home',
-    label: 'Inicio',
-    icon: 'home-outline',
-    color: '#4CAF50',
-    hint: 'Informacion',
-  },
-  {
-    key: 'driver',
-    label: 'Panel Conductor',
-    icon: 'car-outline',
-    color: '#4CAF50',
-    hint: 'Herramientas del bus',
-  },
-  {
-    key: 'login',
-    label: 'Iniciar Sesion',
-    icon: 'log-in-outline',
-    color: '#673AB7',
-    hint: 'Acceso de cuenta',
-  },
-  {
-    key: 'favorites',
-    label: 'Favoritos',
-    icon: 'star-outline',
-    color: '#FFC107',
-    hint: 'Rutas guardadas',
-  },
-  {
-    key: 'profile',
-    label: 'Mi Perfil',
-    icon: 'person-outline',
-    color: '#00897B',
-    hint: 'Cuenta y preferencias',
-  },
-  {
-    key: 'logout',
-    label: 'Cerrar Sesion',
-    icon: 'log-out-outline',
-    color: '#F44336',
-    hint: 'Salir de la cuenta',
   },
 ];
 

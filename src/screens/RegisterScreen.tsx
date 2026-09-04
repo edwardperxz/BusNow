@@ -1,5 +1,6 @@
+import { showAlert } from '../services/appAlert';
 import React, { useMemo, useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAuth, PublicUserRole } from '../context/AuthContext';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { useSettings } from '../context/SettingsContext';
@@ -81,7 +82,7 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
     setLoading(true);
     try {
       await signUp(email.trim(), password, role, name.trim(), role === 'driver' ? busNumber : undefined);
-      Alert.alert(t('auth.success'), t('auth.accountCreated'));
+      showAlert(t('auth.success'), t('auth.accountCreated'));
     } catch (error) {
       setBanner(getAuthErrorMessage(error, t));
     } finally {
@@ -99,7 +100,14 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
   };
 
   return (
-    <AuthScreenLayout colors={colors} title={t('auth.registerTitle')} subtitle={t('auth.registerSubtitle')} scrollable>
+    <AuthScreenLayout
+      colors={colors}
+      title={t('auth.registerTitle')}
+      subtitle={t('auth.registerSubtitle')}
+      scrollable
+      onBack={navigation.goBack}
+      backLabel={t('common.back')}
+    >
       <AuthErrorBanner colors={colors} message={banner} />
 
       <RoleSelector colors={colors} role={role} onChangeRole={setRole} />

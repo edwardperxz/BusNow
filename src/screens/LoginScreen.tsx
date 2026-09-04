@@ -1,5 +1,6 @@
+import { showAlert } from '../services/appAlert';
 import React, { useState } from 'react';
-import { Alert, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { useSettings } from '../context/SettingsContext';
@@ -60,7 +61,7 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
 
     try {
       await resetPassword(email.trim());
-      Alert.alert(t('auth.resetEmailSentTitle'), t('auth.resetEmailSent'));
+      showAlert(t('auth.resetEmailSentTitle'), t('auth.resetEmailSent'));
     } catch (error) {
       setBanner(getAuthErrorMessage(error, t));
     }
@@ -76,7 +77,14 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
   };
 
   return (
-    <AuthScreenLayout colors={colors} title={t('auth.loginTitle')} subtitle={t('auth.loginSubtitle')} scrollable>
+    <AuthScreenLayout
+      colors={colors}
+      title={t('auth.loginTitle')}
+      subtitle={t('auth.loginSubtitle')}
+      scrollable
+      onBack={navigation.goBack}
+      backLabel={t('common.back')}
+    >
       <AuthErrorBanner colors={colors} message={banner} />
 
       <AuthField

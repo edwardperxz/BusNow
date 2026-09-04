@@ -5,8 +5,11 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BrandLogo from '../../../components/brand/BrandLogo';
 import { getTheme } from '../../../styles/colors';
 import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
@@ -16,6 +19,13 @@ interface AuthScreenLayoutProps {
   title: string;
   subtitle: string;
   scrollable?: boolean;
+  /**
+   * Vuelta atrás. Sin esto la pantalla es un callejón sin salida: aquí no se pinta el menú
+   * hamburguesa y en Android el botón físico tampoco tenía a dónde ir, así que un invitado que
+   * entraba a iniciar sesión solo podía salir cerrando la aplicación.
+   */
+  onBack?: () => void;
+  backLabel?: string;
   children: React.ReactNode;
 }
 
@@ -24,9 +34,12 @@ export default function AuthScreenLayout({
   title,
   subtitle,
   scrollable = false,
+  onBack,
+  backLabel,
   children,
 }: AuthScreenLayoutProps) {
   const { horizontalPadding, contentMaxWidth, titleSize, subtitleSize, isSmallPhone } = useResponsiveLayout();
+  const insets = useSafeAreaInsets();
 
   const content = (
     <View
@@ -53,6 +66,18 @@ export default function AuthScreenLayout({
       style={[styles.container, { backgroundColor: colors.white }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      {onBack ? (
+        <TouchableOpacity
+          style={[styles.backButton, { top: insets.top + 8, left: Math.max(horizontalPadding - 8, 8) }]}
+          onPress={onBack}
+          accessibilityRole="button"
+          accessibilityLabel={backLabel ?? 'Volver'}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <Ionicons name="arrow-back" size={24} color={colors.gray700} />
+        </TouchableOpacity>
+      ) : null}
+
       {scrollable ? (
         <ScrollView contentContainerStyle={styles.scrollContent}>{content}</ScrollView>
       ) : (
@@ -65,6 +90,14 @@ export default function AuthScreenLayout({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  backButton: {
+    position: 'absolute',
+    zIndex: 10,
+    width: 40,
+    height: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     flex: 1,

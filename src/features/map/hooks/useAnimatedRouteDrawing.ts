@@ -9,8 +9,6 @@ export interface AnimatedRouteSegmentInput {
 
 interface UseAnimatedRouteDrawingResult {
   visibleById: Record<string, MapCoordinate[]>;
-  completedById: Record<string, boolean>;
-  activeSegmentIndex: number;
   isAnimating: boolean;
 }
 
@@ -204,16 +202,7 @@ export function useAnimatedRouteDrawing(
     return out;
   }, [segments, drawnCountById, sliceOf]);
 
-  const completedById = useMemo(() => {
-    const out: Record<string, boolean> = {};
-    segments.forEach((segment) => {
-      out[segment.id] =
-        segment.coordinates.length >= 2 && (drawnCountById[segment.id] ?? 0) >= segment.coordinates.length;
-    });
-    return out;
-  }, [segments, drawnCountById]);
-
-  return { visibleById, completedById, activeSegmentIndex, isAnimating: activeSegmentIndex !== -1 };
+  return { visibleById, isAnimating: activeSegmentIndex !== -1 };
 }
 
 const EMPTY_COORDINATES: MapCoordinate[] = [];

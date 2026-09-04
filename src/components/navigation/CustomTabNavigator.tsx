@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, ActivityIndicator } from 'react-native';
+import { View, ActivityIndicator, BackHandler } from 'react-native';
 
 import MapScreen from '../../screens/MapScreen';
 import RoutesScreen from '../../screens/RoutesScreen';
@@ -27,6 +27,12 @@ import { useGuestUsage } from '../../hooks/useGuestUsage';
 import { AppMode, AppScreen, NavigateParams } from '../../types/navigation';
 import { flattenNavSections, PASSENGER_NAV_SECTIONS } from '../../navigation/appStructure';
 import { getLandingScreenForRole } from '../../navigation/landing';
+
+/**
+ * Pantallas que un conductor en servicio sí puede abrir sin salir del modo conductor.
+ * El resto se redirige al panel de servicio.
+ */
+const DRIVER_ALLOWED_SCREENS: AppScreen[] = ['driver', 'settings', 'faq', 'privacy', 'terms'];
 
 const CustomTabNavigator: React.FC = () => {
   const { profile, loading, isAnonymous, signOut } = useAuth();
@@ -127,6 +133,61 @@ const CustomTabNavigator: React.FC = () => {
     setActiveScreen('map');
   };
 
+  /**
+   * Botón físico de retroceso de Android.
+   *
+   * La navegación es propia (estado `activeScreen` + pila `history`), así que nada la conecta con
+   * el gesto de retroceso del sistema: sin esto, atrás cierra la app desde cualquier pantalla
+   * interior, tirando por la borda el destino elegido o el formulario a medio llenar. En iOS y web
+   * `BackHandler` es un no-op, así que registrar el listener es inocuo.
+   */
+  useEffect(() => {
+    const rootScreen: AppScreen = isInDriverMode ? 'driver' : 'map';
+
+    const onBackPress = () => {
+      if (isMenuOpen) {
+        setIsMenuOpen(false);
+        return true;
+      }
+      if (history.length > 0) {
+        goBack();
+        return true;
+      }
+      if (activeScreen !== rootScreen) {
+        setActiveScreen(rootScreen);
+        return true;
+      }
+      // Ya en la pantalla raíz y sin historial: dejar que el sistema cierre la app.
+      return false;
+    };
+
+    const subscription = BackHandler.addEventListener('hardwareBackPress', onBackPress);
+    return () => subscription.remove();
+    // `goBack` se recrea en cada render pero solo depende de `history` e `isInDriverMode`,
+    // que ya están en la lista.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeScreen, history, isMenuOpen, isInDriverMode]);
+
+  /**
+   * Redirecciones por rol y por modo.
+   *
+   * Van en un efecto y no en el render: llamar a `setActiveScreen` mientras se renderiza este mismo
+   * componente provoca un render extra inmediato y, en React 19, riesgo de bucle. El render de
+   * abajo ya devuelve la pantalla correcta en el mismo fotograma; esto solo sincroniza el estado.
+   */
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+    if (activeScreen === 'driver' && profile?.role !== 'driver') {
+      setActiveScreen('map');
+      return;
+    }
+    if (isInDriverMode && !DRIVER_ALLOWED_SCREENS.includes(activeScreen)) {
+      setActiveScreen('driver');
+    }
+  }, [loading, activeScreen, profile?.role, isInDriverMode]);
+
   /** Cerrar menú automáticamente cuando cambia la pantalla activa */
   useEffect(() => {
     if (isMenuOpen) {
@@ -225,22 +286,18 @@ const CustomTabNavigator: React.FC = () => {
       }} />;
     }
 
-    // Pantalla de conductor (solo si está autenticado como driver)
+    // Pantalla de conductor (solo si está autenticado como driver). Si no lo es, se pinta el mapa
+    // y el efecto de redirección corrige `activeScreen` — sin tocar estado durante el render.
     if (activeScreen === 'driver') {
       if (profile?.role === 'driver') {
         return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={toggleMenu} />;
-      } else {
-        setActiveScreen('map');
-        return <MapScreen />;
       }
+      return <MapScreen />;
     }
 
     // En modo conductor, bloquear pantallas de pasajero
-    if (driverMode === 'driver' && profile?.role === 'driver') {
-      if (!['settings', 'faq', 'privacy', 'terms'].includes(activeScreen)) {
-        setActiveScreen('driver');
-        return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={toggleMenu} />;
-      }
+    if (isInDriverMode && !DRIVER_ALLOWED_SCREENS.includes(activeScreen)) {
+      return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={toggleMenu} />;
     }
 
     // Pantallas normales (disponibles para todos en modo pasajero)
