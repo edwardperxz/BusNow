@@ -57,6 +57,9 @@ export function bearingDifference(bearing1: number, bearing2: number): number {
   return diff > 180 ? 360 - diff : diff;
 }
 
+/** Distancia a la parada por debajo de la cual su rumbo no significa nada. */
+const AT_STOP_METERS = 150;
+
 /**
  * Determina si una parada está en la dirección general desde el origen hacia el destino.
  * Si el ángulo entre el vector origen→destino y origen→parada es mayor a 90°,
@@ -67,6 +70,12 @@ export function isStopInDirection(
   destination: Coord,
   stop: Coord
 ): boolean {
+  // Con la parada a unos pasos, su rumbo es ruido del GPS: antes, quien estaba parado en ella
+  // recibía el aviso de "sentido contrario" según para qué lado cayera el último metro.
+  if (haversineDistanceMeters(origin, stop) <= AT_STOP_METERS) {
+    return true;
+  }
+
   const bearingToDestination = calculateBearing(origin, destination);
   const bearingToStop = calculateBearing(origin, stop);
   const angleDiff = bearingDifference(bearingToDestination, bearingToStop);

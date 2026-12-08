@@ -8,7 +8,7 @@
  *   node scripts/seed-test-routes.js --apply   # escribe (requiere SUPABASE_SERVICE_ROLE_KEY)
  *   node scripts/seed-test-routes.js --undo    # borra lo que este script creó
  *
- * Después: node scripts/regenerate-route-polylines.js (traza las rutas nuevas por carretera).
+ * Después: node scripts/regenerate-route-polylines.js (traza por carretera las de San Carlitos).
  */
 
 'use strict';
@@ -55,6 +55,46 @@ async function insert(table, rows, label) {
   if (APPLY) await request('POST', table, rows);
 }
 
+/** Recorre una polyline codificada (precisión 5) en sentido contrario. */
+function reversePolyline(encoded) {
+  let index = 0;
+  const next = () => {
+    let result = 0;
+    let shift = 0;
+    let byte;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    return result & 1 ? ~(result >> 1) : result >> 1;
+  };
+  const points = [];
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    lat += next();
+    lng += next();
+    points.push([lat, lng]);
+  }
+
+  const encode = (value) => {
+    let current = value < 0 ? ~(value << 1) : value << 1;
+    let output = '';
+    while (current >= 0x20) {
+      output += String.fromCharCode((0x20 | (current & 0x1f)) + 63);
+      current >>= 5;
+    }
+    return output + String.fromCharCode(current + 63);
+  };
+  let previous = [0, 0];
+  return points.reverse().reduce((output, point) => {
+    const chunk = encode(point[0] - previous[0]) + encode(point[1] - previous[1]);
+    previous = point;
+    return output + chunk;
+  }, '');
+}
+
 /** Paradas del sentido contrario, renumeradas desde 1. */
 const reverseStops = (stops, routeId) =>
   [...stops]
@@ -95,6 +135,15 @@ async function main() {
       .filter((schedule) => schedule.direction === 'David to Boquete')
       .map(({ direction, departure_times }) => ({ route_id: ROUTE.davidBoquete, direction, departure_times }));
     await insert('schedules', schedules, 'horario David → Boquete');
+  }
+
+  // El trazado validado de la vuelta, invertido: enrutar parada a parada daba un rodeo de 30 km.
+  const [source] = await select('routes', `id=eq.${ROUTE.boqueteDavid}`);
+  const [target] = await select('routes', `id=eq.${ROUTE.davidBoquete}`);
+  const polyline = reversePolyline(source.polyline);
+  if (target.polyline !== polyline) {
+    console.log(`${APPLY ? 'Actualizando' : '[simulación] Actualizaría'} el trazado de David - Boquete`);
+    if (APPLY) await request('PATCH', `routes?id=eq.${ROUTE.davidBoquete}`, { polyline });
   }
 
   // San Carlitos → David a partir de David → San Carlitos.
