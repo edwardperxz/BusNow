@@ -493,7 +493,9 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       <View style={styles.container}>
         <MapView
           ref={mapRef}
-          onMapReady={markMapReady}
+          // Android avisa "listo" antes de pintar las calles; `onMapLoaded` llega ya pintado.
+          onMapReady={Platform.OS === 'android' ? undefined : markMapReady}
+          onMapLoaded={markMapReady}
           style={styles.map}
           mapType={mapType}
           customMapStyle={customMapStyle}

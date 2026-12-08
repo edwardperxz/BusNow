@@ -50,7 +50,7 @@ export default function MapSkeleton() {
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', zIndex: 1, pointerEvents: 'none' },
+  overlay: { ...StyleSheet.absoluteFill, overflow: 'hidden', pointerEvents: 'none' },
   fill: { flex: 1 },
   street: { position: 'absolute', left: '-15%' },
   avenue: { position: 'absolute', top: '-15%' },
