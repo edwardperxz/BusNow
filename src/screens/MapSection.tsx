@@ -29,7 +29,6 @@ import OpenSourcePlacesSearch from '../features/map/components/OpenSourcePlacesS
 import { MapCoordinate, RoutePoint } from '../features/map/types';
 import { RouteSearchResult, DestinationRouteSuggestion, suggestRoutesForDestination, TransportCoordinate } from '../services/supabaseTransport';
 import { reversePlaceLookup } from '../services/mapProviders';
-import { consumeMapUsage } from '../services/mapUsageService';
 import {
   formatDuration,
   isRenderableCoordinate,
@@ -53,6 +52,7 @@ import {
 } from '../features/map/utils/buildMapSegments';
 import { buildTripLegViews, buildTripSummaryView } from '../features/map/trip/tripLegLabels';
 import TripSheetCard from '../features/map/components/TripSheetCard';
+import { useTripTimetable } from '../features/map/trip/useTripTimetable';
 import NoRouteModal from '../components/NoRouteModal';
 import { getEdgeMargin, getControlButtonSize, ELEMENT_GAP, MAP_BADGE_HEIGHT } from '../theme/mapOverlayStyles';
 import { computeMapOverlayLayout } from '../features/map/utils/mapOverlayLayout';
@@ -82,7 +82,6 @@ interface MapSectionProps {
    * Cuando se provee (> = 0), muestra un badge de usos restantes en la parte superior del mapa.
    * Solo aplica a invitados.
    */
-  guestUsageRemaining?: number;
 }
 
 function buildRoutePointsFromStops(
@@ -112,7 +111,7 @@ function buildRoutePointsFromStops(
  * paradas, trazado de ruta y tarjeta de ETA. Se usa a pantalla completa (Modo mapa) y dentro de un
  * modal bajo demanda (Modo híbrido, con `onClose`).
  */
-export default function MapSection({ onClose, guestUsageRemaining }: MapSectionProps) {
+export default function MapSection({ onClose }: MapSectionProps) {
   const { colors } = useAppTheme();
   const { t, theme } = useSettings();
   const { height: windowHeight, isSmallPhone, isTablet, isDesktop, isLandscape } = useResponsiveLayout();
@@ -238,22 +237,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   useEffect(() => {
     void getDeviceId().then(setDeviceId);
   }, []);
-
-  // Helper para consumir el cupo de guest trial cuando se hace una petición al backend
-  // para resolver rutas o calcular ETAs.
-  const consumeGuestTrial = useCallback(() => {
-    if (!isAnonymous) {
-      return; // Solo aplica a invitados
-    }
-    void consumeMapUsage({
-      eventType: 'eta',
-      userKey: deviceId ?? passengerId ?? 'anonymous',
-      passengerId,
-      isGuest: true,
-    }).catch(() => {
-      // best-effort: no debe afectar la experiencia
-    });
-  }, [isAnonymous, deviceId, passengerId]);
 
   // Origen del pasajero para calcular la ruta: punto fijado manualmente o GPS actual.
   const getPassengerOrigin = useCallback((): TransportCoordinate => {
@@ -440,10 +423,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     routePolyline: etaRoutePolyline,
     stopsAheadCount: etaStopsAhead,
     routeId: activeRouteId ?? undefined,
-    // El cupo de invitado ya se descontó al resolver el viaje (`consumeGuestTrial` en
-    // `applyDestinationSuggestion`): esa es la sesión de seguimiento. Los refrescos en vivo del ETA
-    // no vuelven a cobrarse, o esperar un bus diez minutos agotaría la prueba entera.
-    skipUsageConsumption: true,
   });
 
   const handlePlaceSelect = (place: SelectedPlace) => {
@@ -548,7 +527,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     if (payload.suggestion) {
       // Una resolución de destino = un uso del cupo, independientemente de cuántas alternativas
       // consulte después el pasajero sobre ese mismo destino.
-      consumeGuestTrial();
       applyDestinationSuggestion(payload.place, payload.suggestion);
       // Alternativas: se recalculan aparte (el grafo está cacheado, es barato). No bloquea la UI.
       const origin = getPassengerOrigin();
@@ -571,7 +549,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       setTripOrigin(null);
       openNoRouteModal();
     }
-  }, [applyDestinationSuggestion, consumeGuestTrial, getPassengerOrigin, setActiveSuggestion, openNoRouteModal]);
+  }, [applyDestinationSuggestion, getPassengerOrigin, setActiveSuggestion, openNoRouteModal]);
 
   const retryDestinationRef = useRef<
     ((place: SelectedPlace, originOverride?: TransportCoordinate) => Promise<boolean>) | null
@@ -590,7 +568,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       const suggestions = await suggestRoutesForDestination(origin, destination);
       const suggestion = suggestions[0] ?? null;
       if (suggestion) {
-        consumeGuestTrial();
         applyDestinationSuggestion(place, suggestion, origin);
         setAlternativeSuggestions(suggestions);
         return true;
@@ -611,7 +588,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     } finally {
       setResolvingDestination(false);
     }
-  }, [getPassengerOrigin, applyDestinationSuggestion, consumeGuestTrial, openNoRouteModal, t]);
+  }, [getPassengerOrigin, applyDestinationSuggestion, openNoRouteModal, t]);
   retryDestinationRef.current = resolveAndApplyDestination;
 
   const handleRouteSelect = useCallback((route: RouteSearchResult) => {
@@ -1007,24 +984,14 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   // el mapa (ahí ya ocupa toda la pantalla y taparía la tarjeta).
   const tripCardVisible = hasSelection && overlayState.areOverlaysVisible;
 
-  // Pila de la esquina superior izquierda, de arriba abajo: botón de cerrar → badge de usos. Se
-  // calcula en un sitio para que añadir o quitar un elemento no deje huecos ni solapes (antes cada
-  // bloque sumaba sus offsets a mano con cifras sueltas).
-  // El contador solo avisa cuando se está acabando; con cupo de sobra es ruido sobre el mapa.
-  const showGuestBadge =
-    typeof guestUsageRemaining === 'number' && guestUsageRemaining > 0 && guestUsageRemaining <= 3;
-  const topLeftStack = useMemo(() => {
-    let cursor = safeTopOffset;
-    const closeButtonTop = cursor;
-    if (onClose) {
-      cursor += closeButtonSize + ELEMENT_GAP;
-    }
-    const guestBadgeTop = cursor;
-    if (showGuestBadge) {
-      cursor += MAP_BADGE_HEIGHT + ELEMENT_GAP;
-    }
-    return { closeButtonTop, guestBadgeTop, nextTop: cursor };
-  }, [safeTopOffset, onClose, closeButtonSize, showGuestBadge]);
+  // Pila de la esquina superior izquierda: lo que va debajo del botón de cerrar.
+  const topLeftStack = useMemo(
+    () => ({
+      closeButtonTop: safeTopOffset,
+      nextTop: onClose ? safeTopOffset + closeButtonSize + ELEMENT_GAP : safeTopOffset,
+    }),
+    [safeTopOffset, onClose, closeButtonSize]
+  );
 
   // Sin botón de cierre (modo mapa) la hamburguesa del navegador ocupa esa esquina.
   const noticesTop = onClose ? topLeftStack.nextTop : Math.max(topLeftStack.nextTop, 100);
@@ -1059,11 +1026,26 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     [alternativeSuggestions, activeSuggestion?.route.id]
   );
 
+  // Próxima salida y pasaje del primer bus del viaje (o de la ruta que se explora).
+  const busLegs = tripPlan?.legs.filter(isBusLeg) ?? [];
+  const timetableLeg = busLegs[0] ?? null;
+  const timetableRoute = timetableLeg?.route ?? exploredRoute?.route ?? null;
+  const stopSeq = (stopId: string | undefined) =>
+    timetableLeg?.routeStops.find((item) => item.stop.id === stopId)?.stopOrder ?? null;
+  const timetable = useTripTimetable({
+    routeId: timetableRoute?.id ?? null,
+    routeName: timetableRoute?.name ?? null,
+    boardSeq: stopSeq(timetableLeg?.boardStop.id),
+    alightSeq: stopSeq(timetableLeg?.alightStop.id),
+  });
+  // Con trasbordos no se muestra: el precio de un solo bus parecería el del viaje entero.
+  const fareText = busLegs.length <= 1 ? timetable.fareText : null;
+
   // Resumen del viaje en una línea. Con itinerario viene del plan; en exploración (ruta elegida sin
   // destino) se cae al texto aproximado de la sugerencia.
   const tripSummaryText = useMemo(() => {
     if (tripSummaryView) {
-      return [tripSummaryView.durationText, tripSummaryView.walkText, tripSummaryView.transferText]
+      return [tripSummaryView.durationText, tripSummaryView.walkText, tripSummaryView.transferText, fareText]
         .filter(Boolean)
         .join(' · ');
     }
@@ -1073,8 +1055,8 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         .replace('{duration}', formatDuration(activeSuggestion.approxDurationSeconds))
         .replace('{stop}', alightName);
     }
-    return null;
-  }, [tripSummaryView, activeSuggestion, t]);
+    return fareText;
+  }, [tripSummaryView, activeSuggestion, fareText, t]);
 
   // Estado del ETA agrupado: la tarjeta lo pinta como cabecera. Memorizado por la misma razón que
   // `etaCardData` — durante el dibujado progresivo este render se repite muchas veces por segundo.
@@ -1087,9 +1069,9 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       eta: etaCardData,
       lastUpdatedAt,
       isStale,
-      usageMessage: etaError && etaError.includes('usos') ? etaError : null,
       boardingStopName: activeSuggestion?.originStop.name ?? null,
       noBusesActive,
+      departure: timetable.departure,
       busPassedStop: busApproaching === false,
       onRetry: refetchEta,
     }),
@@ -1103,6 +1085,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       isStale,
       activeSuggestion,
       noBusesActive,
+      timetable.departure,
       busApproaching,
       refetchEta,
     ]
@@ -1186,25 +1169,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
               accessibilityLabel={t('map.closeMap')}
               style={{ borderColor: `${colors.primary}18` }}
             />
-          </MapOverlayContainer>
-        ) : null}
-
-        {/* Badge de usos restantes — zona top-left, debajo del botón de cierre */}
-        {showGuestBadge && overlayState.areOverlaysVisible ? (
-          <MapOverlayContainer
-            zone="top-left"
-            topOffset={topLeftStack.guestBadgeTop}
-            style={{ left: edgeMargin }}
-          >
-            <MapBadge
-              backgroundColor={colors.accentSoft}
-              borderColor={colors.accent}
-            >
-              <Ionicons name="flash" size={14} color={colors.accentText} />
-              <Text style={[styles.guestUsageText, { color: colors.accentText }]}>
-                {guestUsageRemaining} {t('auth.guestTrialRemainingSuffix')}
-              </Text>
-            </MapBadge>
           </MapOverlayContainer>
         ) : null}
 
@@ -1303,10 +1267,6 @@ const styles = StyleSheet.create({
     gap: ELEMENT_GAP,
     zIndex: 20,
     pointerEvents: 'box-none',
-  },
-  guestUsageText: {
-    fontSize: 12,
-    fontWeight: '600',
   },
   resolvingOverlay: {
     ...StyleSheet.absoluteFill,

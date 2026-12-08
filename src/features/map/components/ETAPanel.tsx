@@ -11,10 +11,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useQuery } from '@tanstack/react-query';
 
 import { useAppTheme } from '../../../hooks/useAppTheme';
 import { useSettings } from '../../../context/SettingsContext';
-import { useAuth } from '../../../context/AuthContext';
 import { useDynamicETA } from '../../../hooks/useDynamicETA';
 import { useNearbyBoardingOptions, type NearbyBoardingOption } from '../../../hooks/useNearbyBoardingOptions';
 import SkeletonBlock from '../../../components/ui/SkeletonBlock';
@@ -25,8 +25,7 @@ import { formatArrivalTime, formatEtaMinutes, getFriendlyEtaError, remainingSeco
 import { Brand, CommonStyles } from '../../../styles/colors';
 import { contentWidth, radius, type } from '../../../styles/tokens';
 import AppHeader from '../../../components/ui/AppHeader';
-import { getDeviceId } from '../../../utils/deviceId';
-import { consumeMapUsage } from '../../../services/mapUsageService';
+import { findNearestStop } from '../../../services/supabaseTransport';
 import { encodePolyline } from '../../../utils/polyline';
 import type { MapCoordinate } from '../types';
 import ArrivalAlertControl, { useArrivalAlert } from '../../arrivalAlert/ArrivalAlertControl';
@@ -55,8 +54,6 @@ interface ETAPanelProps {
   onOpenMap?: () => void;
   /** Muestra el botón "Ver mapa" persistente (Modo híbrido). */
   showExpandButton?: boolean;
-  /** Cuando se provee (> = 0), muestra un badge de usos restantes en el header. */
-  guestUsageRemaining?: number;
 }
 
 /**
@@ -68,40 +65,9 @@ interface ETAPanelProps {
  * 2. DETALLE — al tocar una tarjeta se traza esa ruta, se suscribe a sus buses y se muestra en
  *    grande el tiempo de llegada del bus a esa parada (useDynamicETA se resuscribe en vivo).
  */
-export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsageRemaining }: ETAPanelProps) {
+export default function ETAPanel({ onOpenMap, showExpandButton = false }: ETAPanelProps) {
   const { colors } = useAppTheme();
   const { t, language } = useSettings();
-  const { isAnonymous, profile, user } = useAuth();
-
-  // Clave de uso del invitado (deviceId) para descontar el cupo de prueba por consulta.
-  const [deviceId, setDeviceId] = useState<string | null>(null);
-  useEffect(() => {
-    void getDeviceId().then(setDeviceId);
-  }, []);
-
-  // Rutas cuya sesión de seguimiento ya descontó cupo en esta pantalla.
-  const chargedSessions = useRef<Set<string>>(new Set());
-
-  // El cupo de prueba se descuenta por SESIÓN DE SEGUIMIENTO (una ruta seguida), no por petición:
-  // el ETA se refresca solo mientras el pasajero mira la pantalla, y cobrarle cada refresco
-  // agotaría las 20 pruebas en un par de minutos de espera. Solo aplica a invitados.
-  const consumeTrackingSession = useCallback(
-    (routeId: string) => {
-      if (!isAnonymous || chargedSessions.current.has(routeId)) {
-        return;
-      }
-      chargedSessions.current.add(routeId);
-      const usageUserKey = profile?.uid || user?.uid || deviceId || 'anonymous';
-      void consumeMapUsage({
-        eventType: 'eta',
-        userKey: usageUserKey,
-        isGuest: true,
-      }).catch(() => {
-        // best-effort: un fallo al registrar el uso no debe romper la experiencia.
-      });
-    },
-    [isAnonymous, profile?.uid, user?.uid, deviceId]
-  );
 
   // Reutiliza el estado del mapa para ubicación, buses y trazado de la ruta seleccionada, sin
   // renderizar el mapa.
@@ -132,6 +98,14 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
     error: optionsError,
     refetch: refetchOptions,
   } = useNearbyBoardingOptions(userCoordinate);
+
+  // Sin nada cerca, se dice cuál es la parada más próxima en vez de dejar un callejón sin salida.
+  const noOptions = !optionsLoading && !optionsError && options.length === 0;
+  const { data: nearestStop } = useQuery({
+    queryKey: ['nearest-stop', userCoordinate?.latitude, userCoordinate?.longitude],
+    queryFn: () => findNearestStop(userCoordinate!),
+    enabled: noOptions && userCoordinate !== null,
+  });
 
   // Tarjeta seleccionada (paso 2). null = se muestra la lista (paso 1) y NO se calcula ETA.
   const [selected, setSelected] = useState<NearbyBoardingOption | null>(null);
@@ -231,9 +205,6 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
     routePolyline,
     stopsAheadCount,
     routeId: selected?.route.id,
-    // El cupo de invitado lo descuenta el panel una vez por sesión de seguimiento
-    // (ver consumeTrackingSession): los refrescos en vivo no deben cobrarse.
-    skipUsageConsumption: true,
   });
 
   const hasBus = Boolean(selectedBusId) && buses.length > 0;
@@ -339,10 +310,8 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
         return;
       }
       setSelected(option);
-      // Abrir el detalle inicia una sesión de seguimiento: se descuenta una sola vez por ruta.
-      consumeTrackingSession(option.route.id);
     },
-    [passedRoutes, consumeTrackingSession]
+    [passedRoutes]
   );
 
   const currentRoutePassed = currentRouteId ? passedRoutes.has(currentRouteId) : false;
@@ -496,6 +465,43 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
         {renderExpandButton()}
       </View>
     );
+  } else if (options.length === 0 && nearestStop) {
+    body = (
+      <View style={styles.centerState}>
+        <Ionicons name="walk-outline" size={44} color={colors.gray400} />
+        <Text style={[styles.stateTitle, { color: colors.gray800 }]}>{t('eta.noStopsNearbyTitle')}</Text>
+        <Text style={[styles.stateText, { color: colors.gray600 }]}>
+          {t('eta.nearestStop')
+            .replace('{stop}', nearestStop.name)
+            .replace('{distance}', formatDistanceMeters(nearestStop.distanceMeters))}
+        </Text>
+        <Text style={[styles.stateText, { color: colors.gray500 }]}>
+          {t('eta.nearestStopRoutes').replace('{routes}', nearestStop.routeNames.join(', '))}
+        </Text>
+        {onOpenMap ? (
+          <TouchableOpacity
+            style={[styles.deniedPrimaryAction, { backgroundColor: colors.primary }]}
+            onPress={onOpenMap}
+            accessibilityRole="button"
+          >
+            <Text style={styles.deniedPrimaryActionText}>{t('eta.searchDestination')}</Text>
+          </TouchableOpacity>
+        ) : null}
+        <TouchableOpacity
+          style={styles.deniedSecondaryAction}
+          onPress={() =>
+            void Linking.openURL(
+              `https://www.google.com/maps/dir/?api=1&destination=${nearestStop.latitude},${nearestStop.longitude}`
+            )
+          }
+          accessibilityRole="link"
+        >
+          <Text style={[styles.deniedSecondaryActionText, { color: colors.primaryText }]}>
+            {t('eta.directionsToStop')}
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
   } else if (visibleOptions.length === 0) {
     body = (
       <View style={styles.centerState}>
@@ -540,16 +546,7 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['left', 'right', 'bottom']}>
       {/* El hueco de la izquierda es para el botón de menú, que flota sobre la cabecera. */}
-      <AppHeader title={t('eta.title')} subtitle={t('eta.subtitle')} reserveLeading>
-        {typeof guestUsageRemaining === 'number' && guestUsageRemaining > 0 ? (
-          <View style={[styles.guestUsageBadge, { backgroundColor: colors.headerControl }]}>
-            <Ionicons name="flash" size={12} color={colors.accent} />
-            <Text style={[styles.guestUsageText, { color: colors.onHeader }]}>
-              {guestUsageRemaining} {t('auth.guestTrialRemainingSuffix')}
-            </Text>
-          </View>
-        ) : null}
-      </AppHeader>
+      <AppHeader title={t('eta.title')} subtitle={t('eta.subtitle')} reserveLeading />
       <View style={styles.content}>{body}</View>
     </SafeAreaView>
   );
@@ -869,20 +866,6 @@ function formatDistanceMeters(meters: number): string {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  guestUsageBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginTop: 10,
-    alignSelf: 'flex-start',
-  },
-  guestUsageText: {
-    fontSize: 11,
-    fontWeight: '600',
   },
   content: {
     flex: 1,

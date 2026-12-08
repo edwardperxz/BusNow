@@ -6,7 +6,6 @@ import { useSettings } from '../../../context/SettingsContext';
 import SkeletonBlock from '../../../components/ui/SkeletonBlock';
 import { SkeletonGroup } from '../../../components/ui/Skeletons';
 import { useDynamicETA } from '../../../hooks/useDynamicETA';
-import { useGuestUsage } from '../../../hooks/useGuestUsage';
 import ArrivalAlertControl, { useArrivalAlert } from '../../arrivalAlert/ArrivalAlertControl';
 import { arrivalAlertKey } from '../../arrivalAlert/arrivalAlert';
 
@@ -26,13 +25,11 @@ interface StopEtaRowProps {
  */
 export default function StopEtaRow({ colors, busId, stopCoordinates, routeId, routeName }: StopEtaRowProps) {
   const { t } = useSettings();
-  const guestUsage = useGuestUsage('eta');
 
-  // Los hooks van antes de cualquier `return`: el cupo puede agotarse con la fila ya montada.
   const { eta, loading, error, busPassed, busFixStale } = useDynamicETA({
     busId: busId ?? '',
     stopLocation: stopCoordinates,
-    enabled: Boolean(busId) && !guestUsage.exhausted,
+    enabled: Boolean(busId),
   });
   const arrivalAlert = useArrivalAlert({
     targetKey: busPassed ? null : arrivalAlertKey(routeId, stopCoordinates),
@@ -40,18 +37,6 @@ export default function StopEtaRow({ colors, busId, stopCoordinates, routeId, ro
     eta,
     routeName,
   });
-
-  // Invitado con cupo agotado: no puede calcular ETA.
-  if (guestUsage.exhausted) {
-    return (
-      <View style={[styles.container, { borderTopColor: colors.gray200 }]}>
-        <View style={styles.labelRow}>
-          <Ionicons name="lock-closed-outline" size={14} color={colors.error} />
-          <Text style={[styles.label, { color: colors.error }]}>{t('auth.guestTrialExhaustedShort')}</Text>
-        </View>
-      </View>
-    );
-  }
 
   const noBus = !busId;
   const isLoading = Boolean(busId) && loading && !eta;

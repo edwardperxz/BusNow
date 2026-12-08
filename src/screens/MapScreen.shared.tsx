@@ -5,11 +5,6 @@ import { usePreferenceMode } from '../hooks/usePreferenceMode';
 import ETAPanel from '../features/map/components/ETAPanel';
 import MapSection from './MapSection';
 
-interface MapScreenSharedProps {
-  /** Cuando se provee, el mapa muestra un badge de usos restantes (invitados). */
-  guestUsageRemaining?: number;
-}
-
 /**
  * Pantalla principal de mapa/ETA. Renderiza según el modo de visualización elegido por el usuario
  * (persistido en AsyncStorage vía `usePreferenceMode`):
@@ -20,12 +15,12 @@ interface MapScreenSharedProps {
  *
  * El cambio de modo desde Configuración se refleja de inmediato, sin reiniciar la app.
  */
-export default function MapScreenShared({ guestUsageRemaining }: MapScreenSharedProps) {
+export default function MapScreenShared() {
   const { preferenceMode } = usePreferenceMode();
   const [mapModalVisible, setMapModalVisible] = useState(false);
 
   if (preferenceMode === 'map_only') {
-    return <MapSection guestUsageRemaining={guestUsageRemaining} />;
+    return <MapSection />;
   }
 
   // 'eta_only' y 'both' comparten el panel de ETA como pantalla principal. La diferencia es que en
@@ -36,7 +31,6 @@ export default function MapScreenShared({ guestUsageRemaining }: MapScreenShared
       <ETAPanel
         onOpenMap={() => setMapModalVisible(true)}
         showExpandButton={preferenceMode === 'both'}
-        guestUsageRemaining={guestUsageRemaining}
       />
 
       <Modal
@@ -45,7 +39,7 @@ export default function MapScreenShared({ guestUsageRemaining }: MapScreenShared
         onRequestClose={() => setMapModalVisible(false)}
         presentationStyle="fullScreen"
       >
-        <MapSection onClose={() => setMapModalVisible(false)} guestUsageRemaining={guestUsageRemaining} />
+        <MapSection onClose={() => setMapModalVisible(false)} />
       </Modal>
     </View>
   );

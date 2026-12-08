@@ -11,6 +11,7 @@ import { decodePolyline } from '../utils/polyline';
 import { filterStopsByDirection } from './routePlanning';
 import { addSearchHistoryEntry } from './searchHistoryStore';
 import { normalizeDepartureTimes, type RouteSchedule } from '../features/routes/utils/schedules';
+import type { RouteFare } from '../features/map/trip/timetable';
 import { translate } from './i18n';
 
 export interface TransportCoordinate {
@@ -1458,4 +1459,57 @@ export async function getRouteSchedules(routeId: string): Promise<RouteSchedule[
       departureTimes: normalizeDepartureTimes(row.departure_times),
     }))
     .filter((schedule) => schedule.departureTimes.length > 0);
+}
+
+/** Tarifas de una ruta por tramo (`stop_order` de subida y de bajada). */
+export async function getRouteFares(routeId: string): Promise<RouteFare[]> {
+  const client = supabase;
+  if (!client) throw new Error('fares-unavailable');
+
+  const { data, error } = await client
+    .from('fares')
+    .select('from_stop_seq, to_stop_seq, price_general')
+    .eq('route_id', routeId);
+
+  if (error?.code === '22P02') return [];
+  if (error) throw new Error(error.message);
+
+  return (data ?? [])
+    .filter((row) => row.price_general !== null)
+    .map((row) => ({
+      fromSeq: Number(row.from_stop_seq),
+      toSeq: Number(row.to_stop_seq),
+      general: Number(row.price_general),
+    }));
+}
+
+export interface NearestStop {
+  name: string;
+  latitude: number;
+  longitude: number;
+  distanceMeters: number;
+  routeNames: string[];
+}
+
+/** La parada donde se puede subir más cercana, sin límite de distancia. */
+export async function findNearestStop(location: TransportCoordinate): Promise<NearestStop | null> {
+  const graph = await loadTransportGraph();
+  let nearest: NearestStop | null = null;
+
+  for (const route of graph.routes) {
+    for (const { stop } of boardableStops(graph.routeStopsByRouteId.get(route.id) ?? [])) {
+      const latitude = Number(stop.lat);
+      const longitude = Number(stop.lng);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) continue;
+      const distanceMeters = haversineDistanceMeters(location, { latitude, longitude });
+
+      if (nearest && stop.name === nearest.name) {
+        if (!nearest.routeNames.includes(route.name)) nearest.routeNames.push(route.name);
+      } else if (!nearest || distanceMeters < nearest.distanceMeters) {
+        nearest = { name: stop.name, latitude, longitude, distanceMeters, routeNames: [route.name] };
+      }
+    }
+  }
+
+  return nearest;
 }

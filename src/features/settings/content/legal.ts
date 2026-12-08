@@ -29,7 +29,7 @@ const FAQ: Record<Language, ContentDocument> = {
       },
       {
         heading: '¿Necesito crear una cuenta para usar la app?',
-        body: 'Te recomendamos crear una cuenta gratis: así usas el mapa y los tiempos de llegada sin límite, y guardas tus favoritos entre dispositivos. Como invitado dispones de 20 consultas de prueba. Cuando las agotes, seguirás pudiendo ver los horarios y las tarifas de las rutas, pero el mapa y el cálculo de tiempos de llegada quedarán disponibles solo al registrarte.',
+        body: 'Puedes usar el mapa, las rutas, los horarios y las tarifas sin cuenta. Si creas una cuenta gratis, además guardas tus favoritos entre dispositivos.',
       },
       {
         heading: '¿Qué significa el tiempo estimado de llegada?',
@@ -63,7 +63,7 @@ const FAQ: Record<Language, ContentDocument> = {
       },
       {
         heading: 'Do I need an account to use the app?',
-        body: 'We recommend creating a free account: that way you use the map and arrival times without limits and keep your favorites across devices. As a guest you get 20 trial lookups. Once you use them up, you can still see route schedules and fares, but the map and arrival-time calculation become available only when you sign up.',
+        body: 'You can use the map, routes, schedules and fares without an account. If you create a free account, you also keep your favorites across devices.',
       },
       {
         heading: 'What does the estimated time of arrival mean?',
@@ -109,7 +109,7 @@ const PRIVACY: Record<Language, ContentDocument> = {
       },
       {
         heading: '4. Historial de búsquedas e identificador del dispositivo',
-        body: 'Tu historial de búsquedas se guarda en tu dispositivo y puedes borrarlo desde la app.\n\nAparte, para mejorar el servicio, enviamos a nuestra base de datos un registro de cada búsqueda sin tu nombre, correo ni cuenta: un identificador aleatorio que la app genera para el dispositivo, las coordenadas de origen y destino, la ruta y paradas elegidas y la fecha. Con ese identificador también contamos las consultas de prueba de los invitados. El texto de los lugares buscados puede guardarse en una caché compartida, sin asociarlo a ti.',
+        body: 'Tu historial de búsquedas se guarda en tu dispositivo y puedes borrarlo desde la app.\n\nAparte, para mejorar el servicio, enviamos a nuestra base de datos un registro de cada búsqueda sin tu nombre, correo ni cuenta: un identificador aleatorio que la app genera para el dispositivo, las coordenadas de origen y destino, la ruta y paradas elegidas y la fecha. El texto de los lugares buscados puede guardarse en una caché compartida, sin asociarlo a ti.',
       },
       {
         heading: '5. Otros datos técnicos',
@@ -151,7 +151,7 @@ const PRIVACY: Record<Language, ContentDocument> = {
       },
       {
         heading: '4. Search history and device identifier',
-        body: 'Your search history is stored on your device and you can delete it from the app.\n\nSeparately, to improve the service, we send our database a record of each search without your name, email or account: a random identifier the app generates for the device, origin and destination coordinates, the chosen route and stops, and the date. We also use that identifier to count guest trial lookups. The text of searched places may be kept in a shared cache that is not linked to you.',
+        body: 'Your search history is stored on your device and you can delete it from the app.\n\nSeparately, to improve the service, we send our database a record of each search without your name, email or account: a random identifier the app generates for the device, origin and destination coordinates, the chosen route and stops, and the date. The text of searched places may be kept in a shared cache that is not linked to you.',
       },
       {
         heading: '5. Other technical data',
