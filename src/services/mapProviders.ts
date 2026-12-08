@@ -8,6 +8,7 @@ import { CachedPlaceRow, getCachedPlaces, normalizeQuery, setCachedPlaces } from
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 import { decodePolyline, encodePolyline } from '../utils/polyline';
 import { createSingleFlight, firstMatch, makeSessionCache, SESSION_CACHE_TTL_MS } from '../utils/sessionCache';
+import { hasGoodMatch } from './placeMatch';
 import { translate } from './i18n';
 
 interface PlacePrediction {
@@ -622,8 +623,8 @@ async function runNominatimStep(params: PlacesQueryParams, normalizedQuery: stri
   }
 }
 
-// Resuelve el autocompletado (Supabase cache → Geoapify + Nominatim EN PARALELO → Google como
-// último recurso). Sin caché en memoria: eso lo envuelve `searchPlaces`.
+// Resuelve el autocompletado (Supabase cache → Geoapify + Nominatim EN PARALELO → Google cuando
+// ninguno acierta). Sin caché en memoria: eso lo envuelve `searchPlaces`.
 async function fetchPlacesFromProviders(
   params: PlacesQueryParams,
   normalizedQuery: string
@@ -641,23 +642,29 @@ async function fetchPlacesFromProviders(
     racers.unshift(runGeoapifyStep(params, normalizedQuery));
   }
 
-  const providerResults = await firstMatch(
-    racers,
-    (results) => results.length > 0,
-    [] as PlacePrediction[]
-  );
+  // Gana el primer proveedor que acierte; que uno devuelva "algo parecido" ya no basta.
+  const isGood = (results: PlacePrediction[]) => results.length > 0 && hasGoodMatch(params.query, results);
+  const goodResults = await firstMatch(racers, isGood, [] as PlacePrediction[]);
 
-  if (providerResults.length > 0) {
+  if (goodResults.length > 0) {
+    return goodResults;
+  }
+
+  // Ninguno acertó (ya han respondido todos): se guarda lo que haya como respaldo.
+  const providerResults = (await Promise.all(racers)).find((results) => results.length > 0) ?? [];
+
+  // Una parada propia con ese nombre ya resuelve la búsqueda sin gastar cuota de Google.
+  if (hasGoodMatch(params.query, await searchStopPredictions(params.query).catch(() => []))) {
     return providerResults;
   }
 
-  // Último recurso: Google Places (New). Solo se llega aquí cuando caché, Geoapify y Nominatim
-  // no devolvieron nada. Va por Cloud Functions (key secreta) y está topado por cuota diaria.
+  // Google Places (New), para lugares de nicho. Va por Cloud Functions (key secreta) y está topado
+  // por cuota diaria; si falla o se agota, quedan los resultados gratuitos.
   // No se cachea aquí: el detalle de Google exige el mismo sessionToken y se resuelve al seleccionar.
   try {
     const googleResults = await searchPlacesGoogle(params);
     if (googleResults.length > 0) {
-      return googleResults;
+      return [...googleResults, ...providerResults];
     }
   } catch (error) {
     console.warn('Google Places fallback failed:', error);
