@@ -976,6 +976,11 @@ export default function MapSection({ onClose }: MapSectionProps) {
   // Alto sobre el que se reparte: el del contenedor real, con la ventana como red de seguridad
   // hasta que llega la primera medida.
   const overlayAreaHeight = mapAreaHeight > 0 ? mapAreaHeight : windowHeight;
+  // Escritorio web: pantalla horizontal, así que buscador y viaje van en una columna lateral fija y
+  // el mapa ocupa el resto, en lugar de apilar una hoja móvil sobre el mapa.
+  const isWideWeb = Platform.OS === 'web' && isDesktop;
+  // Sin botón de cierre (modo mapa) el botón de menú flota sobre la esquina superior izquierda.
+  const sideTopSpace = onClose ? 0 : SIDE_TOP_SPACE;
 
   // --- Reparto vertical de la pantalla, de arriba abajo y sin solapes ---
   // 1) columna de controles (arriba, medida)  2) tarjeta de viaje  3) buscador.
@@ -1137,10 +1142,64 @@ export default function MapSection({ onClose }: MapSectionProps) {
     closeNoRouteModal();
   }, [clearSearchTrace, closeNoRouteModal]);
 
+  const tripCard = tripCardVisible ? (
+          <TripSheetCard
+            colors={colors}
+            title={cardTitle}
+            subtitle={cardSubtitle}
+            steps={tripSteps}
+            locationAction={tripPlan ? locationAction : null}
+            eta={etaHeaderProps}
+            etaFooter={etaFooter}
+            summaryText={tripSummaryText}
+            legs={tripLegViews}
+            selectedLegId={selectedLegId}
+            onSelectLeg={handleSelectLegFromCard}
+            expanded={itineraryExpanded}
+            onToggleExpanded={toggleItineraryExpanded}
+            onClearTrip={closeCard}
+            alternatives={etaAlternatives}
+            onSelectAlternative={handleSelectAlternative}
+            bottomOffset={tripCardBottomOffset}
+            maxHeight={isWideWeb ? Math.max(0, overlayAreaHeight - sideTopSpace - edgeMargin * 2) : tripCardMaxHeight}
+            compactWidth={tripCardNeedsCompactWidth}
+            docked={isWideWeb}
+          />
+  ) : null;
+
+  const searchPanel = (
+    <OpenSourcePlacesSearch
+        docked={isWideWeb}
+        onPlaceSelect={handlePlaceSelect}
+        onRouteSelect={handleRouteSelect}
+        onDestinationResolved={handleDestinationResolved}
+        selectionTarget={selectionTarget}
+        onSelectionTargetChange={handleSelectionTargetChange}
+        placeholder={t('map.whereTo')}
+        countryCode="PA"
+        location={searchLocationParam}
+        hasUserLocation={Boolean(userCoordinate)}
+        radius={50000}
+        onSearchStateChange={handleSearchStateChange}
+        mapInteracting={isMapInteracting}
+        originLabel={originLabel}
+        hasDestination={Boolean(finalDestinationPlace)}
+        onClearSelection={clearSearchTrace}
+        resetKey={noRouteResetKey}
+        onEnableLocation={locationAction?.onPress}
+      />
+  );
+
   return (
     <ScreenShell backgroundColor={colors.gray100} contentStyle={{ flex: 1 }}>
       {/* El mapa no lleva la cabecera verde: sin esto hereda sus iconos blancos sobre fondo claro. */}
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      <View style={isWideWeb ? styles.wideRow : styles.fill}>
+      {isWideWeb ? (
+        <View style={[styles.sidePanel, { backgroundColor: colors.white, borderColor: colors.gray200 }]}>
+          <View style={[styles.sideContent, { marginTop: sideTopSpace }]}>{hasSelection ? tripCard : searchPanel}</View>
+        </View>
+      ) : null}
       <View style={styles.mapContainer} onLayout={handleMapAreaLayout}>
         <OpenFreeMapView
           ref={mapRef}
@@ -1210,29 +1269,7 @@ export default function MapSection({ onClose }: MapSectionProps) {
         />
 
         {/* Única tarjeta inferior: cuándo llega el bus y qué recorrido hay que hacer. */}
-        {tripCardVisible ? (
-          <TripSheetCard
-            colors={colors}
-            title={cardTitle}
-            subtitle={cardSubtitle}
-            steps={tripSteps}
-            locationAction={tripPlan ? locationAction : null}
-            eta={etaHeaderProps}
-            etaFooter={etaFooter}
-            summaryText={tripSummaryText}
-            legs={tripLegViews}
-            selectedLegId={selectedLegId}
-            onSelectLeg={handleSelectLegFromCard}
-            expanded={itineraryExpanded}
-            onToggleExpanded={toggleItineraryExpanded}
-            onClearTrip={closeCard}
-            alternatives={etaAlternatives}
-            onSelectAlternative={handleSelectAlternative}
-            bottomOffset={tripCardBottomOffset}
-            maxHeight={tripCardMaxHeight}
-            compactWidth={tripCardNeedsCompactWidth}
-          />
-        ) : null}
+        {isWideWeb ? null : tripCard}
         {/* Resolviendo un destino: sin esta señal el mapa parece congelado durante la espera. */}
         {resolvingDestination ? (
           <View pointerEvents="none" style={styles.resolvingOverlay}>
@@ -1245,33 +1282,35 @@ export default function MapSection({ onClose }: MapSectionProps) {
           </View>
         ) : null}
       </View>
+      </View>
 
       <NoRouteModal visible={noRouteModalVisible} onDismiss={handleNoRouteDismiss} />
 
-      {hasSelection ? null : <OpenSourcePlacesSearch
-        onPlaceSelect={handlePlaceSelect}
-        onRouteSelect={handleRouteSelect}
-        onDestinationResolved={handleDestinationResolved}
-        selectionTarget={selectionTarget}
-        onSelectionTargetChange={handleSelectionTargetChange}
-        placeholder={t('map.whereTo')}
-        countryCode="PA"
-        location={searchLocationParam}
-        hasUserLocation={Boolean(userCoordinate)}
-        radius={50000}
-        onSearchStateChange={handleSearchStateChange}
-        mapInteracting={isMapInteracting}
-        originLabel={originLabel}
-        hasDestination={Boolean(finalDestinationPlace)}
-        onClearSelection={clearSearchTrace}
-        resetKey={noRouteResetKey}
-        onEnableLocation={locationAction?.onPress}
-      />}
+      {hasSelection || isWideWeb ? null : searchPanel}
     </ScreenShell>
   );
 }
 
+// Hueco superior de la columna lateral: ahí queda el botón de menú, que flota sobre la esquina.
+const SIDE_TOP_SPACE = 72;
+const SIDE_PANEL_WIDTH = 420;
+
 const styles = StyleSheet.create({
+  fill: {
+    flex: 1,
+  },
+  wideRow: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  sidePanel: {
+    width: SIDE_PANEL_WIDTH,
+    borderRightWidth: 1,
+    zIndex: 5,
+  },
+  sideContent: {
+    flex: 1,
+  },
   mapContainer: {
     flex: 1,
     position: 'relative',

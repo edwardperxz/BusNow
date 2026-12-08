@@ -299,6 +299,8 @@
     }
   },
   "routes": {
+    "pickRouteTitle": "Pick a route",
+    "pickRouteHint": "Its stops, map and live buses will show here.",
     "screenTitle": "Bus Routes",
     "searchPlaceholder": "Search route, origin, or destination…",
     "oneResult": "1 result",

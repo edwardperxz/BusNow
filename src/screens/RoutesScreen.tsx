@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, FlatList, TextInput, Pressable, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, FlatList, TextInput, Pressable, RefreshControl, StyleSheet, useWindowDimensions, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getTheme } from '../styles/colors';
 import { contentWidth, radius, spacing, TOUCH_TARGET, type } from '../styles/tokens';
@@ -41,7 +41,9 @@ export default function RoutesScreen({
   const { routes, loading, error, refetch } = useRoutesData();
   const { width } = useWindowDimensions();
   const { horizontalPadding } = useResponsiveLayout();
-  const columns = width >= 720 ? 2 : 1;
+  // Escritorio web: lista y detalle lado a lado, en vez de reemplazar una pantalla por otra.
+  const isWideWeb = Platform.OS === 'web' && width >= 1024;
+  const columns = !isWideWeb && width >= 720 ? 2 : 1;
 
   // Abrir automáticamente el detalle cuando llega una ruta objetivo (ej. un favorito).
   useEffect(() => {
@@ -88,7 +90,7 @@ export default function RoutesScreen({
   }, [selectedRoute, filteredRoutes]);
 
   // Si se está mostrando el detalle, renderizar la pantalla correspondiente
-  if (showRouteDetail) {
+  if (showRouteDetail && !isWideWeb) {
     return (
       <RouteDetailScreen
         routeId={selectedRoute ?? undefined}
@@ -121,7 +123,7 @@ export default function RoutesScreen({
     />
   );
 
-  return (
+  const listView = (
     <ScreenShell backgroundColor={colors.background} edges={['bottom']}>
       <AppHeader
         title={t('routes.screenTitle')}
@@ -178,6 +180,33 @@ export default function RoutesScreen({
       />
     </ScreenShell>
   );
+
+  if (!isWideWeb) {
+    return listView;
+  }
+
+  return (
+    <View style={[styles.wideRow, { backgroundColor: colors.background }]}>
+      <View style={[styles.listPane, { borderColor: colors.border }]}>{listView}</View>
+      <View style={styles.detailPane}>
+        {showRouteDetail && selectedRoute ? (
+          <RouteDetailScreen
+            key={selectedRoute}
+            routeId={selectedRoute}
+            onBack={openedExternally && onExternalBack ? handleBackFromDetail : undefined}
+            routeIndex={selectedRouteIndex >= 0 ? selectedRouteIndex : 0}
+            embedded
+          />
+        ) : (
+          <EmptyState
+            icon="git-branch-outline"
+            title={t('routes.pickRouteTitle')}
+            description={t('routes.pickRouteHint')}
+          />
+        )}
+      </View>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -193,6 +222,9 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 16, paddingVertical: spacing.sm, minWidth: 0 },
   list: { width: '100%', maxWidth: contentWidth.list, alignSelf: 'center', paddingVertical: spacing.md, gap: 12 },
   columnGap: { gap: 12 },
+  wideRow: { flex: 1, flexDirection: 'row' },
+  listPane: { width: 440, borderRightWidth: 1 },
+  detailPane: { flex: 1, justifyContent: 'center' },
   // Mitad del ancho: así una última fila impar no se estira a todo lo ancho.
   cell: { width: '50%', flexShrink: 1 },
 });
