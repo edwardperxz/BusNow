@@ -5,7 +5,7 @@ import maplibregl from 'maplibre-gl';
 import { useSettings } from '../../../context/SettingsContext';
 import type { OpenFreeMapHandle, OpenFreeMapViewProps, TripMapSegment } from './OpenFreeMapView.types';
 import MapSkeleton, { useMapReady } from './MapSkeleton';
-import { getTheme } from '../../../styles/colors';
+import { getTheme, MapTrace } from '../../../styles/colors';
 import { polylineMidpoint, isRenderableCoordinate, sanitizeCoordinates } from '../../../utils/geo';
 import {
   ROUTE_POLYLINE_VISIBLE_WIDTH,
@@ -154,6 +154,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     // El mapa Estándar alterna entre estilo claro y oscuro según el tema elegido en Ajustes.
     const styleUrl = theme === 'dark' ? OPENFREEMAP_STYLE_URL_DARK : OPENFREEMAP_STYLE_URL_LIGHT;
     const colors = getTheme(theme === 'dark');
+    const casingColor = theme === 'dark' ? MapTrace.casingOnDark : ROUTE_POLYLINE_CASING_COLOR;
     const { width, height } = useWindowDimensions();
     const isLandscape = width > height;
     const webMinHeight = isLandscape ? 260 : 320;
@@ -467,7 +468,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             type: 'line',
             source: 'route-source',
             paint: {
-              'line-color': 'rgba(15, 23, 42, 0.35)',
+              'line-color': casingColor,
               'line-width': ROUTE_POLYLINE_VISIBLE_WIDTH + 5,
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -480,7 +481,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             type: 'line',
             source: 'route-source',
             paint: {
-              'line-color': colors.primary,
+              'line-color': MapTrace.bus[0],
               'line-width': ROUTE_POLYLINE_VISIBLE_WIDTH,
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
@@ -497,7 +498,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             source: 'trip-segments-source',
             filter: ['==', ['get', 'kind'], 'bus'],
             paint: {
-              'line-color': ROUTE_POLYLINE_CASING_COLOR,
+              'line-color': casingColor,
               'line-width': [
                 'case',
                 ['get', 'selected'],
@@ -590,7 +591,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
 
         // La ubicación del bus no se dibuja: solo se usa internamente para el ETA.
       });
-    }, [whenStyleReady, mapData, colors.primary, enablePolylineHitArea]);
+    }, [whenStyleReady, mapData, casingColor, enablePolylineHitArea]);
 
     /**
      * Marcadores fijos (usuario, lugar buscado, origen, destino, origen manual). Se reutilizan
@@ -617,7 +618,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           {
             key: 'origin',
             point: routeOrigin ? { latitude: routeOrigin.latitude, longitude: routeOrigin.longitude } : null,
-            color: '#22C55E',
+            color: MapTrace.originPin,
             title: t('map.markerOrigin'),
           },
           {

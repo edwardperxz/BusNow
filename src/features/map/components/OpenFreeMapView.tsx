@@ -6,7 +6,7 @@ import { useSettings } from '../../../context/SettingsContext';
 import type { OpenFreeMapHandle, OpenFreeMapViewProps, TripMapSegment } from './OpenFreeMapView.types';
 import MapSkeleton, { useMapReady } from './MapSkeleton';
 import { polylineMidpoint, isRenderableCoordinate, sanitizeCoordinates } from '../../../utils/geo';
-import { getTheme } from '../../../styles/colors';
+import { getTheme, MapTrace } from '../../../styles/colors';
 import { withAlpha } from '../utils/colorAlpha';
 import {
   ROUTE_POLYLINE_VISIBLE_WIDTH,
@@ -205,6 +205,8 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     const { t, mapType, theme } = useSettings();
     const isDark = theme === 'dark';
     const colors = getTheme(isDark);
+    const isHybrid = mapType === 'hybrid';
+    const casingColor = isHybrid || isDark ? MapTrace.casingOnDark : ROUTE_POLYLINE_CASING_COLOR;
     // Hay algo trazado en el mapa: el viaje por tramos o el trazado simple de una ruta. Mientras lo
     // haya, los encuadres automáticos de "centrar en el usuario"/"centrar en el lugar" ceden el paso.
     const hasActiveTrace = (segments?.length ?? 0) > 0 || routeCoordinates.length >= 2;
@@ -373,8 +375,9 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     const renderSegment = (segment: TripMapSegment) => {
       const isSelected = selectedSegmentId === segment.id;
       const isDimmed = Boolean(selectedSegmentId) && !isSelected;
-      const strokeColor = isDimmed ? withAlpha(segment.color, SEGMENT_DIMMED_OPACITY) : segment.color;
       const isBus = segment.kind === 'bus';
+      const lineColor = !isBus && isHybrid ? MapTrace.walkOnImagery : segment.color;
+      const strokeColor = isDimmed ? withAlpha(lineColor, SEGMENT_DIMMED_OPACITY) : lineColor;
       // El trazo aún se está dibujando: sus coordenadas son un recorte del trazado completo. La
       // capa transparente de toque se omite mientras tanto — es invisible, no se puede tocar un
       // tramo a medio dibujar y duplicaba los puntos enviados al mapa en cada paso.
@@ -413,9 +416,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           {isBus ? (
             <Polyline
               coordinates={segment.coordinates}
-              strokeColor={
-                isDimmed ? withAlpha(ROUTE_POLYLINE_CASING_COLOR, SEGMENT_DIMMED_OPACITY) : ROUTE_POLYLINE_CASING_COLOR
-              }
+              strokeColor={isDimmed ? withAlpha(casingColor, SEGMENT_DIMMED_OPACITY) : casingColor}
               strokeWidth={width + ROUTE_POLYLINE_CASING_EXTRA_WIDTH}
               lineCap="round"
               lineJoin="round"
@@ -558,17 +559,17 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
                   }}
                 />
               )}
-              {/* Casing: borde oscuro y translúcido debajo de la línea principal, resalta el
-                  trazado sobre el mapa base (patrón Rome2Rio/Citymapper). */}
+              {/* Casing: borde debajo de la línea principal que la separa del mapa base
+                  (patrón Rome2Rio/Citymapper): oscuro sobre el mapa claro, blanco sobre el resto. */}
               <Polyline
                 coordinates={safeRouteCoordinates}
-                strokeColor={ROUTE_POLYLINE_CASING_COLOR}
+                strokeColor={casingColor}
                 strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH + ROUTE_POLYLINE_CASING_EXTRA_WIDTH}
                 lineCap="round"
               />
               <Polyline
                 coordinates={safeRouteCoordinates}
-                strokeColor={colors.primary}
+                strokeColor={MapTrace.bus[0]}
                 strokeWidth={ROUTE_POLYLINE_VISIBLE_WIDTH}
                 lineCap="round"
               />
@@ -576,7 +577,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           )}
 
           {isRenderableCoordinate(routeOrigin) && routeOrigin && (
-            <Marker coordinate={routeOrigin} pinColor="#22C55E" title={routeOrigin.address || t('map.markerOrigin')} />
+            <Marker coordinate={routeOrigin} pinColor={MapTrace.originPin} title={routeOrigin.address || t('map.markerOrigin')} />
           )}
 
           {isRenderableCoordinate(routeDestination) && routeDestination && (

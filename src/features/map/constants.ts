@@ -116,7 +116,7 @@ export const SEGMENT_CALLOUT = {
   accentWidth: 3,
 } as const;
 
-// Casing (borde oscuro) de los tramos de bus: da contraste sobre cualquier fondo del mapa.
+// Casing (borde) de los tramos de bus sobre el mapa claro. Sobre fondos oscuros: `MapTrace.casingOnDark`.
 export const ROUTE_POLYLINE_CASING_COLOR = 'rgba(15,23,42,0.35)';
 export const ROUTE_POLYLINE_CASING_EXTRA_WIDTH = 5;
 

@@ -14,6 +14,18 @@ export const Brand = {
   white: '#FFFFFF',
 } as const;
 
+// Líneas sobre el mapa, iguales en tema claro y oscuro. Sin verdes: se perderían en la vegetación
+// de la vista híbrida y en los parques. Todos admiten texto blanco encima.
+export const MapTrace = {
+  bus: ['#1D4ED8', '#BE185D', '#7C3AED', '#B91C1C', '#0369A1', '#86198F'],
+  /** Borde sobre fondos oscuros (híbrido o mapa oscuro): separa la línea del terreno. */
+  casingOnDark: '#FFFFFF',
+  /** Pin del punto de partida. */
+  originPin: '#7C3AED',
+  /** Puntos de caminata sobre la foto aérea. */
+  walkOnImagery: '#FFFFFF',
+} as const;
+
 export const LightTheme = {
   primary: Brand.green700,
   white: '#FFFFFF', // superficie de tarjetas y paneles (en oscuro NO es blanco)
