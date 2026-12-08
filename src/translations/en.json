@@ -674,6 +674,7 @@
     "thenWalkAndTake": "walk to {stop} and take {route}",
     "transferTo": "transfer to {route} at {stop}",
     "getOffAt": "get off at {stop}.",
+    "directTripOnRoad": "Walk to {from}, take {route} and ask to get off by your destination.",
     "directTrip": "Walk to {from}, take {route} and get off at {to}."
   }
 }

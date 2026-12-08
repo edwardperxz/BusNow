@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { shouldAlightAtNearestStop, MAX_ALIGHT_WALK_METERS } from '../supabaseTransport';
+import { shouldAlightAtNearestStop, shouldAlightOnRoad, MAX_ALIGHT_WALK_METERS } from '../supabaseTransport';
 
 // Política de bajada: cuándo bajarse en la parada más cercana al destino vs. seguir hasta el final
 // del recorrido cuando el destino se desvía mucho de la ruta.
@@ -37,4 +37,15 @@ test('la parada más cercana ES la última del trayecto → seguir/bajarse dan l
   // Misma distancia (el destino está más allá del final del recorrido): la política devuelve false
   // ("seguir hasta el final"), pero como la parada más cercana ya ES la última, se baja en la misma.
   assert.equal(shouldAlightAtNearestStop(1500, 1500), false);
+});
+
+test('bajada en la calle: solo si la ruta pasa cerca y ahorra caminata de verdad', () => {
+  // Mezcla Gourmet: la calle a 20 m y la parada a 280 m.
+  assert.equal(shouldAlightOnRoad(280, 20), true);
+  // Parada casi al lado: se usa la parada.
+  assert.equal(shouldAlightOnRoad(120, 20), false);
+  // Parada lejana y la ruta pasa cerca.
+  assert.equal(shouldAlightOnRoad(900, 300), true);
+  // La ruta tampoco pasa cerca.
+  assert.equal(shouldAlightOnRoad(900, MAX_ALIGHT_WALK_METERS + 1), false);
 });
