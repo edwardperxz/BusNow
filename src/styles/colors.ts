@@ -22,8 +22,9 @@ export const MapTrace = {
   casingOnDark: '#FFFFFF',
   /** Pin del punto de partida. */
   originPin: '#7C3AED',
-  /** Puntos de caminata sobre la foto aérea. */
-  walkOnImagery: '#FFFFFF',
+  /** Caminata: línea continua que contrasta con el fondo (oscura en mapa claro, blanca en el resto). */
+  walk: '#374151',
+  walkOnDark: '#FFFFFF',
 } as const;
 
 export const LightTheme = {

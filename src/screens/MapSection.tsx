@@ -297,7 +297,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
 
   const routeAnimation = useAnimatedRouteDrawing(tripPlan?.id ?? null, animatedSegmentInputs);
 
-  const walkSegmentColor = useMemo(() => getWalkSegmentColor(colors), [colors]);
+  const walkSegmentColor = getWalkSegmentColor();
 
   // Último resultado, para reutilizar por identidad los tramos que no se han movido en este paso.
   const previousSegmentsRef = useRef<TripMapSegment[]>(EMPTY_SEGMENTS);

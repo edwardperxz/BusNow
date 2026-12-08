@@ -15,9 +15,6 @@ import {
   ROUTE_POLYLINE_CASING_COLOR,
   ROUTE_POLYLINE_CASING_EXTRA_WIDTH,
   SEGMENT_DIMMED_OPACITY,
-  WALK_LINE_WIDTH,
-  WALK_LINE_SELECTED_WIDTH,
-  getWalkDashPattern,
   SEGMENT_CALLOUT,
   MAP_MIN_ZOOM,
   STOPS_MIN_ZOOM,
@@ -386,19 +383,16 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       const isSelected = selectedSegmentId === segment.id;
       const isDimmed = Boolean(selectedSegmentId) && !isSelected;
       const isBus = segment.kind === 'bus';
-      const lineColor = !isBus && isHybrid ? MapTrace.walkOnImagery : segment.color;
+      // La caminata se pinta como la ruta, con relleno y borde invertidos según el fondo.
+      const onDarkBackground = isHybrid || isDark;
+      const lineColor = isBus ? segment.color : onDarkBackground ? MapTrace.walkOnDark : MapTrace.walk;
+      const borderColor = isBus ? casingColor : onDarkBackground ? MapTrace.walk : MapTrace.walkOnDark;
       const strokeColor = isDimmed ? withAlpha(lineColor, SEGMENT_DIMMED_OPACITY) : lineColor;
       // El trazo aún se está dibujando: sus coordenadas son un recorte del trazado completo. La
       // capa transparente de toque se omite mientras tanto — es invisible, no se puede tocar un
       // tramo a medio dibujar y duplicaba los puntos enviados al mapa en cada paso.
       const isDrawing = Boolean(segment.fullCoordinates) && segment.coordinates !== segment.fullCoordinates;
-      const width = isBus
-        ? isSelected
-          ? ROUTE_POLYLINE_SELECTED_WIDTH
-          : ROUTE_POLYLINE_VISIBLE_WIDTH
-        : isSelected
-        ? WALK_LINE_SELECTED_WIDTH
-        : WALK_LINE_WIDTH;
+      const width = isSelected ? ROUTE_POLYLINE_SELECTED_WIDTH : ROUTE_POLYLINE_VISIBLE_WIDTH;
 
       return (
         <React.Fragment key={`segment-${segment.id}`}>
@@ -423,24 +417,19 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
               }}
             />
           ) : null}
-          {isBus ? (
-            <Polyline
-              coordinates={segment.coordinates}
-              strokeColor={isDimmed ? withAlpha(casingColor, SEGMENT_DIMMED_OPACITY) : casingColor}
-              strokeWidth={width + ROUTE_POLYLINE_CASING_EXTRA_WIDTH}
-              lineCap="round"
-              lineJoin="round"
-            />
-          ) : null}
+          <Polyline
+            coordinates={segment.coordinates}
+            strokeColor={isDimmed ? withAlpha(borderColor, SEGMENT_DIMMED_OPACITY) : borderColor}
+            strokeWidth={width + ROUTE_POLYLINE_CASING_EXTRA_WIDTH}
+            lineCap="round"
+            lineJoin="round"
+          />
           <Polyline
             coordinates={segment.coordinates}
             strokeColor={strokeColor}
             strokeWidth={width}
             lineCap="round"
             lineJoin="round"
-            // Caminata: cadena de puntos separados (estilo Google Maps). El patrón se deriva del
-            // grosor, así que al seleccionar el tramo los puntos crecen sin apelotonarse.
-            lineDashPattern={isBus ? undefined : getWalkDashPattern(Platform.OS, width)}
           />
         </React.Fragment>
       );
