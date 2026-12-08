@@ -1,6 +1,7 @@
 import { auth } from './firebaseApp';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 import { CallableClientError, type CallableErrorLike } from './callableError';
+import { translate } from './i18n';
 
 // Se re-exportan para no romper los imports existentes (`from './callableClient'`).
 export { CallableClientError };
@@ -51,7 +52,7 @@ async function delay(ms: number): Promise<void> {
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return await new Promise<T>((resolve, reject) => {
     const timeoutHandle = setTimeout(() => {
-      reject(new CallableClientError({ code: 'client/timeout', message: 'La operación tardó demasiado. Verifica tu conexión e intenta de nuevo.' }));
+      reject(new CallableClientError({ code: 'client/timeout', message: translate('system.timeout') }));
     }, timeoutMs);
 
     promise

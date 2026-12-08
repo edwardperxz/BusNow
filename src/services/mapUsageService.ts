@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { supabase } from '../utils/supabase';
+import { translate } from './i18n';
 
 const STORAGE_KEY = '@busnow:map-usage';
 /** Consultas de prueba (ETA/mapa) que un invitado puede hacer antes de tener que registrarse. */
@@ -94,8 +95,8 @@ export function mergeUsageState(local: StoredUsageState, remote: StoredUsageStat
 function buildUsageMessage(usageCount: number, limit: number) {
   const remaining = Math.max(0, limit - usageCount);
   return usageCount < limit
-    ? `Prueba gratuita activa · ${remaining}/${limit} usos restantes`
-    : `Has agotado los ${limit} usos de prueba del mapa. Regístrate para seguir usando ETA y rutas.`;
+    ? translate('system.trialActive', { remaining, limit })
+    : translate('system.trialUsedUp', { limit });
 }
 
 export function buildMapUsageStatus(usageCount: number, limit: number, isGuest: boolean): MapUsageStatus {

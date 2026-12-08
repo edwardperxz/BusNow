@@ -34,6 +34,7 @@ import {
   isBackgroundTrackingSupported,
   getTrackingStartedAt,
 } from '../../../services/driverBackgroundLocation';
+import { translate } from '../../../services/i18n';
 
 // En nativo (iOS/Android) el envío de ubicación lo realiza la tarea en segundo plano, que
 // sobrevive a la pantalla apagada y a salir de la app. En web se mantiene el scheduler en
@@ -487,7 +488,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
       if (saved) {
         showAlert(t('driver.incidentReported'), typeDesc[type]);
       } else {
-        showAlert(t('common.error'), t('driver.incidentReportFailed') ?? 'No se pudo guardar el incidente.');
+        showAlert(t('common.error'), t('driver.incidentReportFailed') ?? translate('system.incidentSaveFailed'));
       }
     };
 

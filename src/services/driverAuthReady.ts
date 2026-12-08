@@ -1,4 +1,5 @@
 import { CallableClientError } from './callableError';
+import { translate } from './i18n';
 
 /** Código con el que se marcan los fallos por sesión no autenticada (para reaccionar en la UI). */
 export const DRIVER_UNAUTHENTICATED_CODE = 'functions/unauthenticated';
@@ -39,7 +40,7 @@ export async function ensureDriverAuthReady(authLike: DriverAuthLike): Promise<v
     if (!authLike.currentUser) {
       throw new CallableClientError({
         code: DRIVER_UNAUTHENTICATED_CODE,
-        message: 'Debes iniciar sesión para compartir tu ubicación',
+        message: translate('system.signInToShare'),
       });
     }
   }

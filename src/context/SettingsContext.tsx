@@ -1,9 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import en from '../translations/en.json';
-import es from '../translations/es.json';
+import { setCurrentLanguage, translate, type Language } from '../services/i18n';
 
-export type Language = 'en' | 'es';
+export type { Language };
 export type Theme = 'light' | 'dark';
 // Tipos de mapa soportados por el selector. Subconjunto de los `MapType` de react-native-maps
 // (aplican SOLO en nativo, iOS/Android): en web (MapLibre) el mapa mantiene su estilo vectorial.
@@ -32,8 +31,6 @@ interface SettingsContextType {
 }
 
 const SettingsContext = createContext<SettingsContextType | undefined>(undefined);
-
-const translations = { en, es };
 
 export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [language, setLanguageState] = useState<Language>('es');
@@ -115,17 +112,9 @@ export const SettingsProvider: React.FC<{ children: ReactNode }> = ({ children }
   };
 
   // Función de traducción
-  const t = (key: string): string => {
-    const keys = key.split('.');
-    let value: any = translations[language];
-    
-    for (const k of keys) {
-      value = value?.[k];
-      if (value === undefined) break;
-    }
-    
-    return value || key;
-  };
+  // Antes de pintar a los hijos, para que `translate()` use el mismo idioma que `t()`.
+  setCurrentLanguage(language);
+  const t = (key: string): string => translate(key);
 
   return (
     <SettingsContext.Provider value={{

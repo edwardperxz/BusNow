@@ -8,6 +8,7 @@ import RouteStripe from '../../../components/ui/RouteStripe';
 import { getTheme } from '../../../styles/colors';
 import { contentWidth, radius, spacing, type } from '../../../styles/tokens';
 import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
+import { translate } from '../../../services/i18n';
 
 interface AuthScreenLayoutProps {
   colors: ReturnType<typeof getTheme>;
@@ -43,7 +44,7 @@ export default function AuthScreenLayout({ colors, title, subtitle, onBack, back
       {onBack ? (
         <IconButton
           icon="chevron-back"
-          label={backLabel ?? 'Volver'}
+          label={backLabel ?? translate('system.back')}
           onPress={onBack}
           color={colors.onHeader}
           backgroundColor={colors.headerControl}

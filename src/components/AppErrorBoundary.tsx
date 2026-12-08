@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { translate } from '../services/i18n';
 
 interface Props {
   children: React.ReactNode;
@@ -19,7 +20,7 @@ interface State {
  * cierra de golpe, sin un solo mensaje para el usuario ni rastro de qué falló. Con la barrera, el
  * peor caso pasa a ser una pantalla con el motivo y un botón para volver a intentarlo.
  *
- * Va deliberadamente sin tema ni traducciones: tiene que poder pintarse aunque lo que haya fallado
+ * Va deliberadamente sin tema ni contextos (los textos salen de `translate`, que no usa React): tiene que poder pintarse aunque lo que haya fallado
  * sean precisamente los proveedores de ajustes o de idioma, así que no depende de ningún contexto.
  */
 export default class AppErrorBoundary extends React.Component<Props, State> {
@@ -52,11 +53,11 @@ export default class AppErrorBoundary extends React.Component<Props, State> {
 
     return (
       <View style={styles.container}>
-        <Text style={styles.title}>Algo salió mal</Text>
+        <Text style={styles.title}>{translate('system.errorTitle')}</Text>
         <Text style={styles.message}>
           {canRetry
-            ? 'La pantalla no se pudo mostrar. Puedes reintentar; si vuelve a ocurrir, cierra y abre la aplicación.'
-            : 'El error se repite al reintentar. Cierra la aplicación por completo y vuelve a abrirla.'}
+            ? translate('system.screenFailed')
+            : translate('system.screenFailedAgain')}
         </Text>
         <Text style={styles.detail} numberOfLines={4}>
           {error.message}
@@ -66,9 +67,9 @@ export default class AppErrorBoundary extends React.Component<Props, State> {
             style={styles.button}
             onPress={this.handleRetry}
             accessibilityRole="button"
-            accessibilityLabel="Reintentar"
+            accessibilityLabel={translate('system.retry')}
           >
-            <Text style={styles.buttonText}>Reintentar</Text>
+            <Text style={styles.buttonText}>{translate('system.retry')}</Text>
           </TouchableOpacity>
         ) : null}
       </View>

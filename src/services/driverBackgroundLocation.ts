@@ -5,6 +5,7 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import busTrackingService from './firebaseBusTracking';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
+import { translate } from './i18n';
 
 /**
  * Rastreo de ubicación del conductor en SEGUNDO PLANO.
@@ -252,8 +253,8 @@ export async function startBackgroundTracking(params: DriverTrackingParams): Pro
     // Android: foreground service con notificación persistente. Es lo que mantiene el proceso
     // vivo con la pantalla apagada y la app en segundo plano.
     foregroundService: {
-      notificationTitle: 'BusNow — Servicio activo',
-      notificationBody: 'Compartiendo tu ubicación en tiempo real.',
+      notificationTitle: translate('system.serviceActiveTitle'),
+      notificationBody: translate('system.serviceActiveBody'),
       notificationColor: '#2C3E50',
     },
   });

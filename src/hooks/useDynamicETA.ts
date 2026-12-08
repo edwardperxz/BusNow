@@ -9,6 +9,7 @@ import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 import { haversineDistanceMeters } from '../utils/geo';
 import { getDeviceId } from '../utils/deviceId';
 import { DEMO_MODE, ENABLE_TEST_FEATURES } from '../demo/demoConfig';
+import { translate } from '../services/i18n';
 
 interface LocationCoord {
   latitude: number;
@@ -175,7 +176,7 @@ export function useDynamicETA({
       });
 
       if (data?.usageBlocked || !data?.ok || !data.eta) {
-        const usageMessage = data?.usageStatus?.message || 'No se pudo calcular el tiempo de llegada en este momento.';
+        const usageMessage = data?.usageStatus?.message || translate('system.etaUnavailableNow');
         setEta(null);
         setError(usageMessage);
         setLoading(false);
@@ -204,8 +205,8 @@ export function useDynamicETA({
         distanceMeters: data.eta.distanceMeters,
         distanceText: data.eta.distanceText,
         polyline: data.eta.polyline,
-        startAddress: data.eta.startAddress || 'Posición del bus',
-        endAddress: data.eta.endAddress || 'Destino',
+        startAddress: data.eta.startAddress || translate('system.busPosition'),
+        endAddress: data.eta.endAddress || translate('system.destination'),
         freeFlowDurationSeconds: data.eta.freeFlowDurationSeconds,
         trafficFactor: data.eta.trafficFactor,
         source: data.eta.source,
@@ -227,12 +228,12 @@ export function useDynamicETA({
       const code = String(e?.code || '');
       console.warn('useDynamicETA fallo al calcular ETA:', code || e?.message);
       const message = rawMessage.includes('unauthenticated')
-        ? 'No se pudo validar la sesión. Intenta nuevamente en unos segundos.'
+        ? translate('system.sessionCheckFailed')
         : code === 'functions/permission-denied'
-          ? 'No se pudo obtener el tiempo de llegada. Inténtalo más tarde.'
+          ? translate('system.etaFailedLater')
         : code === 'client/timeout'
-          ? 'La conexión tardó demasiado. Verifica tu red e intenta de nuevo.'
-        : (e?.message || 'No se pudo calcular el tiempo de llegada. Inténtalo de nuevo.');
+          ? translate('system.slowConnection')
+        : (e?.message || translate('system.etaFailed'));
 
       setError(message);
       if (eta !== null) {

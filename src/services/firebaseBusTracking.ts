@@ -9,6 +9,7 @@ import {
   type DriverAuthLike,
 } from './driverAuthReady';
 import { DEMO_MODE, DEMO_BUS_ID, DEMO_PATH, DEMO_HEADINGS, DEMO_UPDATE_INTERVAL_MS, DEMO_SPEED_KMH, DEMO_ROUTE_ID, DEMO_CYCLE_LABEL } from '../demo/demoConfig';
+import { translate } from './i18n';
 
 // Se re-exportan para no romper los imports existentes desde este módulo.
 export { isUnauthenticatedError, DRIVER_UNAUTHENTICATED_CODE };
@@ -129,7 +130,7 @@ class FirebaseBusTrackingService {
     await callCallableWithPolicy(
       (data) => this.updateDriverLocationFn(data),
       { busId, routeId, latitude, longitude, heading, speed, status, busLabel: busId, accuracy },
-      'No se pudo actualizar la ubicación del conductor'
+      translate('system.locationUpdateFailed')
     );
   }
 

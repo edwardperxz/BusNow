@@ -5,6 +5,7 @@ import { supabase } from '../utils/supabase';
 import type { RouteData, RouteItem } from '../features/routes/types';
 import type { TransportRouteStop, TransportStop } from '../services/supabaseTransport';
 import { resolveWithFallback } from '../utils/resolveWithFallback';
+import { translate } from './i18n';
 
 export interface RouteCoordinates {
   latitude: number;
@@ -174,7 +175,7 @@ async function getRoutesFromSupabase(): Promise<RouteItem[]> {
 
   const client = supabase;
   if (!client) {
-    throw new Error('El servicio de rutas no está disponible en este momento.');
+    throw new Error(translate('system.routesUnavailable'));
   }
 
   // Traemos en paralelo las 5 tablas necesarias para resolver NOMBRES (no UUIDs) y tarifas.
@@ -190,7 +191,7 @@ async function getRoutesFromSupabase(): Promise<RouteItem[]> {
   ]);
 
   if (routesRes.error) {
-    throw new Error('No se pudieron cargar las rutas. Inténtalo de nuevo más tarde.');
+    throw new Error(translate('system.routesLoadFailed'));
   }
   if (faresRes.error) {
     console.warn('[routesApi] No se pudieron cargar tarifas (fares):', faresRes.error.message);
@@ -280,7 +281,7 @@ async function getRoutesFromSupabase(): Promise<RouteItem[]> {
 async function getRouteDetailFromSupabase(routeId: string): Promise<RouteData | null> {
   const client = supabase;
   if (!client) {
-    throw new Error('El servicio de rutas no está disponible en este momento.');
+    throw new Error(translate('system.routesUnavailable'));
   }
 
   // 1. Obtener la ruta

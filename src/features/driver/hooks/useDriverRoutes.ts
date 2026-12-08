@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { RouteItem, RouteData, RouteStop } from '../../routes/types';
 import { listTransportRoutes, clearTransportGraphCache } from '../../../services/supabaseTransport';
 import type { RouteSearchResult } from '../../../services/supabaseTransport';
+import { translate } from '../../../services/i18n';
 
 function mapToRouteItem(route: RouteSearchResult['route']): RouteItem {
   return {
@@ -69,7 +70,7 @@ export function useDriverRoutes() {
       setRoutes(items);
       setRouteDetails(details);
     } catch (e: any) {
-      const err = e instanceof Error ? e : new Error(e?.message ?? 'Error cargando rutas desde Supabase');
+      const err = e instanceof Error ? e : new Error(e?.message ?? translate('system.routesLoadFailed'));
       console.error('[useDriverRoutes]', err.message);
       setError(err);
     } finally {

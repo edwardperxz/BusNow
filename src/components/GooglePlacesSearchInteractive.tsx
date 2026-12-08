@@ -28,6 +28,7 @@ import { useAuth } from '../context/AuthContext';
 import { getDeviceId } from '../utils/deviceId';
 import { SAME_STREET_RADIUS_METERS, DESTINATION_RADIUS_METERS } from '../features/map/constants';
 import { getSearchSheetPartialHeight, getSearchSheetPeekHeight } from './searchSheetMetrics';
+import { translate } from '../services/i18n';
 
 interface Place {
   place_id: string;
@@ -627,8 +628,8 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
         onPress={() => handleRoutePress(item)}
         activeOpacity={0.7}
         accessibilityRole="button"
-        accessibilityLabel={`Ruta ${item.route.name}`}
-        accessibilityHint="Muestra el recorrido de la ruta en el mapa"
+        accessibilityLabel={translate('system.routeLabel', { name: item.route.name })}
+        accessibilityHint={translate('system.routeHint')}
         accessibilityState={{ selected: isSelected }}
       >
         <View style={[styles.predictionContent, styles.routeContent]}>

@@ -8,6 +8,7 @@ import { CachedPlaceRow, getCachedPlaces, normalizeQuery, setCachedPlaces } from
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 import { decodePolyline, encodePolyline } from '../utils/polyline';
 import { createSingleFlight, firstMatch, makeSessionCache, SESSION_CACHE_TTL_MS } from '../utils/sessionCache';
+import { translate } from './i18n';
 
 interface PlacePrediction {
   place_id: string;
@@ -234,7 +235,7 @@ async function fetchJson(url: string, timeoutMs?: number) {
     });
 
     if (!response.ok) {
-      throw new Error(`No se pudo completar la búsqueda. Inténtalo de nuevo más tarde.`);
+      throw new Error(translate('system.searchFailed'));
     }
 
     return await response.json();
@@ -260,7 +261,7 @@ function toGeoapifyPrediction(item: {
     return null;
   }
 
-  const mainText = String(item.name || item.address_line1 || item.formatted || 'Lugar').trim();
+  const mainText = String(item.name || item.address_line1 || item.formatted || translate('system.place')).trim();
   const secondaryText = String(
     item.address_line2 || (item.formatted && item.formatted !== mainText ? item.formatted : '')
   ).trim();
@@ -383,7 +384,7 @@ async function fetchRouteBetweenCoordinatesDirect(params: {
 
   const polyline = String(data?.routes?.[0]?.geometry || '');
   if (data?.code !== 'Ok' || !polyline) {
-    throw new Error(`No se pudo trazar la ruta. Inténtalo de nuevo más tarde.`);
+    throw new Error(translate('system.drawRouteFailed'));
   }
 
   return {
@@ -449,7 +450,7 @@ async function searchPlacesGoogle(params: {
   >(
     googlePlacesAutocompleteFn,
     { ...params, sessionToken: getGoogleSessionToken() },
-    'Error en búsqueda de lugares (Google)'
+    translate('system.placeSearchFailed')
   );
 
   const predictions = Array.isArray(response?.predictions) ? response.predictions : [];
@@ -464,7 +465,7 @@ async function fetchGooglePlaceDetails(placeId: string): Promise<PlaceDetailsRes
     >(
       placeDetailsFn,
       { placeId, sessionToken: googleSessionToken ?? undefined },
-      'Error obteniendo detalle del lugar (Google)'
+      translate('system.placeDetailFailed')
     );
     return response?.result ?? null;
   } finally {
@@ -484,7 +485,7 @@ async function fetchPlaceDetailsDirect(placeId: string): Promise<PlaceDetailsRes
     }
 
     return {
-      name: 'Ubicación seleccionada',
+      name: translate('system.selectedLocation'),
       formatted_address: `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
       geometry: { location: { lat, lng } },
     };
@@ -517,7 +518,7 @@ async function fetchPlaceDetailsDirect(placeId: string): Promise<PlaceDetailsRes
   }
 
   return {
-    name: String(item?.name || 'Ubicación seleccionada'),
+    name: String(item?.name || translate('system.selectedLocation')),
     formatted_address: String(item?.display_name || `${lat.toFixed(6)}, ${lng.toFixed(6)}`),
     geometry: { location: { lat, lng } },
   };
@@ -554,9 +555,9 @@ async function reversePlaceLookupDirect(params: {
 
   return {
     place_id: Number.isFinite(lat) && Number.isFinite(lon) ? `coord:${lat},${lon}` : `osm:${item.osm_type || 'node'}:${String(item.osm_id || '0')}`,
-    description: String(item.display_name || item.name || 'Ubicación seleccionada'),
+    description: String(item.display_name || item.name || translate('system.selectedLocation')),
     structured_formatting: {
-      main_text: String(item.name || item.display_name || 'Ubicación seleccionada'),
+      main_text: String(item.name || item.display_name || translate('system.selectedLocation')),
       secondary_text: String(item.display_name || '').replace(String(item.name || ''), '').replace(/^,\s*/, ''),
     },
     latitude: Number.isFinite(lat) ? lat : params.latitude,
@@ -744,7 +745,7 @@ export async function getRouteDirections(params: {
   return callCallableWithPolicy<typeof params, RouteDirectionsResponse>(
     getRouteDirectionsFn,
     params,
-    'Error obteniendo direcciones'
+    translate('system.directionsFailed')
   );
 }
 
@@ -787,7 +788,7 @@ async function fetchOsrmLegPolyline(
 
   const polyline = String(data?.routes?.[0]?.geometry || '');
   if (data?.code !== 'Ok' || !polyline) {
-    throw new Error(`No se pudo trazar la ruta. Inténtalo de nuevo más tarde.`);
+    throw new Error(translate('system.drawRouteFailed'));
   }
   return polyline;
 }
@@ -812,7 +813,7 @@ export async function getRoadDirectionsThroughWaypoints(params: {
   );
 
   if (validWaypoints.length < 2) {
-    throw new Error('Se necesitan al menos dos puntos para trazar una ruta.');
+    throw new Error(translate('system.twoPointsNeeded'));
   }
 
   // Cacheado por sesión: el mismo conjunto de paradas produce siempre la misma geometría.
@@ -903,7 +904,7 @@ export async function calculateEta(params: {
   return callCallableWithPolicy<typeof params, EtaResponse>(
     calculateEtaFn,
     params,
-    'Error calculando ETA'
+    translate('system.etaFailed')
   );
 }
 

@@ -10,6 +10,7 @@ import {
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth, db } from '../services/firebaseApp';
+import { translate } from '../services/i18n';
 
 export type AuthenticatedUserRole = 'passenger' | 'driver' | 'admin';
 export type UserRole = AuthenticatedUserRole | null;
@@ -152,16 +153,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (!userDoc.exists()) {
         await firebaseSignOut(auth);
-        throw new Error('Tu cuenta no tiene un perfil configurado');
+        throw new Error(translate('system.noProfile'));
       }
 
       const role = normalizeUserRole(userDoc.data()?.role);
       if (!role) {
         await firebaseSignOut(auth);
-        throw new Error('Tu cuenta no tiene un rol válido configurado');
+        throw new Error(translate('system.noRole'));
       }
     } catch (error: any) {
-      rethrowWithCode(error, 'Error al iniciar sesión');
+      rethrowWithCode(error, translate('system.signInFailed'));
     }
   };
 
@@ -182,7 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       await setDoc(doc(db, 'users', uid), userProfile);
     } catch (error: any) {
-      rethrowWithCode(error, 'Error al registrarse');
+      rethrowWithCode(error, translate('system.signUpFailed'));
     }
   };
 
@@ -190,7 +191,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await sendPasswordResetEmail(auth, email);
     } catch (error: any) {
-      rethrowWithCode(error, 'No se pudo enviar el correo de recuperación');
+      rethrowWithCode(error, translate('system.resetFailed'));
     }
   };
 
@@ -204,7 +205,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(null);
       setIsAnonymous(false);
     } catch (error: any) {
-      throw new Error(error.message || 'Error al cerrar sesión');
+      throw new Error(error.message || translate('system.signOutFailed'));
     }
   };
 
@@ -215,7 +216,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const elapsed = Date.now() - lastUpdate;
       if (elapsed < PROFILE_UPDATE_COOLDOWN_MS) {
         const remaining = Math.ceil((PROFILE_UPDATE_COOLDOWN_MS - elapsed) / (24 * 60 * 60 * 1000));
-        throw new Error(`Podrás volver a editar tu perfil en ${remaining} día${remaining !== 1 ? 's' : ''}.`);
+        throw new Error(remaining === 1 ? translate('system.profileCooldownOne') : translate('system.profileCooldownMany', { days: remaining }));
       }
     }
   };
@@ -225,9 +226,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const updateProfile = async (name: string) => {
-    if (!user?.uid) throw new Error('No hay sesión activa');
+    if (!user?.uid) throw new Error(translate('system.noSession'));
     const trimmed = name.trim();
-    if (!trimmed) throw new Error('El nombre no puede estar vacío');
+    if (!trimmed) throw new Error(translate('system.emptyName'));
     await checkProfileUpdateCooldown();
     await setDoc(doc(db, 'users', user.uid), { name: trimmed }, { merge: true });
     await recordProfileUpdate();
@@ -235,7 +236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const updateUserProfile = async (updates: Partial<UserProfile>) => {
-    if (!user?.uid) throw new Error('No hay sesión activa');
+    if (!user?.uid) throw new Error(translate('system.noSession'));
     await checkProfileUpdateCooldown();
     await setDoc(doc(db, 'users', user.uid), updates, { merge: true });
     await recordProfileUpdate();

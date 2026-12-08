@@ -11,6 +11,7 @@ import {
   suggestRouteForDestination,
   TransportCoordinate,
 } from '../../../services/supabaseTransport';
+import { translate } from '../../../services/i18n';
 
 export type SearchMode = 'destination' | 'routes';
 export type SearchViewState = 'idle' | 'searching' | 'results' | 'no_results' | 'error';
@@ -81,14 +82,14 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
 
       if (!destination) {
         setState('error');
-        setError('No pudimos encontrar la dirección seleccionada. Intenta con otro término.');
+        setError(translate('system.addressNotFound'));
         return null;
       }
 
       const origin = originOverride ?? selection.origin ?? fallbackOrigin ?? null;
       if (!origin) {
         setState('error');
-        setError('Necesitamos saber tu ubicación de partida. Activa la ubicación o selecciona un punto de inicio.');
+        setError(translate('system.originNeeded'));
         return null;
       }
 
@@ -143,7 +144,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
     } catch (caughtError) {
       console.error('[useSearchController] destination search failed', caughtError);
       setState('error');
-      setError('No pudimos buscar direcciones. Verifica tu conexión e intenta de nuevo.');
+      setError(translate('system.addressSearchFailed'));
       return null;
     }
   }, [deviceId, fallbackOrigin, passengerId, selection.origin, selection.originLabel]);
@@ -155,7 +156,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
     const origin = selection.origin ?? fallbackOrigin ?? null;
     if (!origin) {
       setState('error');
-      setError('Necesitamos saber tu ubicación de partida. Activa la ubicación o selecciona un punto de inicio.');
+      setError(translate('system.originNeeded'));
       setDestinationSuggestion(null);
       return null;
     }
@@ -206,7 +207,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
     } catch (caughtError) {
       console.error('[useSearchController] destination resolution failed', caughtError);
       setState('error');
-      setError('No pudimos calcular la ruta. Verifica tu conexión e intenta de nuevo.');
+      setError(translate('system.tripFailed'));
       setDestinationSuggestion(null);
       throw caughtError;
     }
@@ -236,7 +237,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
     } catch (caughtError) {
       console.error('[useSearchController] route search failed', caughtError);
       setState('error');
-      setError('No pudimos buscar rutas. Inténtalo de nuevo más tarde.');
+      setError(translate('system.routeSearchFailed'));
       throw caughtError;
     }
   }, [deviceId, passengerId]);

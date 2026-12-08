@@ -1,3 +1,5 @@
+import { translate } from './i18n';
+
 /**
  * Error tipado para las llamadas a Cloud Functions callables.
  *
@@ -11,15 +13,12 @@ export interface CallableErrorLike {
   message?: string;
 }
 
-/** Mensaje por defecto cuando el error no trae información legible. */
-const DEFAULT_MESSAGE = 'Ocurrió un error inesperado. Inténtalo de nuevo más tarde.';
-
 export class CallableClientError extends Error {
   code?: string;
   details?: unknown;
 
   constructor(error: CallableErrorLike) {
-    super(error.message ?? DEFAULT_MESSAGE);
+    super(error.message ?? translate('system.unexpected'));
     this.name = 'CallableClientError';
     this.code = error.code;
     this.details = error.details;
