@@ -300,6 +300,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             {t('settings.appTagline')}
           </Text>
           <Text style={[styles.aboutMeta, { color: colors.textMuted }]}>{`© ${COPYRIGHT_YEAR} BusNow Team`}</Text>
+          <Text style={[styles.aboutMeta, { color: colors.textMuted }]}>{t('settings.createdBy')}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

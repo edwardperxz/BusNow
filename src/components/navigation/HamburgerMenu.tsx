@@ -329,6 +329,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
           <Text style={[styles.version, { color: colors.textMuted }]}>
             BusNow v{APP_VERSION} · {t('settings.appTagline')}
           </Text>
+          <Text style={[styles.version, { color: colors.textMuted }]}>{t('settings.createdBy')}</Text>
         </View>
       </Animated.View>
     </>
