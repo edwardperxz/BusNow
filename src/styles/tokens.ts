@@ -37,9 +37,10 @@ export const fonts = {
   displaySemi: 'BarlowCondensed_600SemiBold',
 } as const;
 
+// Android recorta los descendentes de la condensada con un interlineado ajustado: ~1.25 del tamaño.
 export const type = {
-  display: { fontFamily: fonts.display, fontSize: 34, lineHeight: 38 },
-  title: { fontFamily: fonts.display, fontSize: 26, lineHeight: 30 },
+  display: { fontFamily: fonts.display, fontSize: 34, lineHeight: 43 },
+  title: { fontFamily: fonts.display, fontSize: 26, lineHeight: 33 },
   heading: { fontSize: 17, lineHeight: 23, fontWeight: '700' },
   body: { fontSize: 15, lineHeight: 22 },
   bodyStrong: { fontSize: 15, lineHeight: 22, fontWeight: '600' },

@@ -218,7 +218,9 @@ function toPrediction(item: {
 
 async function fetchJson(url: string, timeoutMs?: number) {
   const headers: Record<string, string> = {};
-  if (typeof window === 'undefined') {
+  // En React Native `window` existe, así que no servía para distinguir el navegador: el móvil no
+  // mandaba User-Agent y Nominatim lo rechazaba. En web el navegador pone el suyo.
+  if (typeof document === 'undefined') {
     headers['User-Agent'] = NOMINATIM_USER_AGENT;
   }
 
@@ -328,7 +330,8 @@ async function searchPlacesGeoapify(params: {
     apiKey: GEOAPIFY_API_KEY,
   });
 
-  queryParams.set('filter', `countrycode:${(params.countryCode || NOMINATIM_COUNTRYCODES).toLowerCase()},rect:${CHIRIQUI_RECT}`);
+  // Geoapify separa los filtros con '|': con coma respondía 400 y nunca devolvía nada.
+  queryParams.set('filter', `countrycode:${(params.countryCode || NOMINATIM_COUNTRYCODES).toLowerCase()}|rect:${CHIRIQUI_RECT}`);
 
   if (origin) {
     queryParams.set('bias', `proximity:${origin.longitude},${origin.latitude}`);

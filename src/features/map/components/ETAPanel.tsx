@@ -902,6 +902,7 @@ const styles = StyleSheet.create({
     minHeight: 84,
     borderRadius: 20,
     borderWidth: 1,
+    overflow: 'hidden',
     paddingVertical: CommonStyles.spacing.md,
     paddingLeft: CommonStyles.spacing.md + 6,
     paddingRight: CommonStyles.spacing.md,
@@ -975,7 +976,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  cardEtaText: { ...type.title, fontSize: 20, lineHeight: 24 },
+  cardEtaText: { ...type.title, fontSize: 20, lineHeight: 26 },
   // --- Detalle ---
   backButton: {
     flexDirection: 'row',
@@ -1009,7 +1010,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  etaHero: { ...type.display, fontSize: 68, lineHeight: 74, textAlign: 'center', marginTop: 2 },
+  etaHero: { ...type.display, fontSize: 68, lineHeight: 84, textAlign: 'center', marginTop: 2 },
   arrivalText: {
     fontSize: 15,
     fontWeight: '600',
@@ -1062,6 +1063,7 @@ const styles = StyleSheet.create({
     gap: 8,
     borderRadius: 16,
     paddingVertical: 15,
+    paddingHorizontal: CommonStyles.spacing.lg,
     marginTop: CommonStyles.spacing.lg,
   },
   mapButtonText: {

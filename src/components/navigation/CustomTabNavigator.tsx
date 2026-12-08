@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, ActivityIndicator, BackHandler } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 
 import MapScreen from '../../screens/MapScreen';
 import RoutesScreen from '../../screens/RoutesScreen';
@@ -373,6 +374,7 @@ const CustomTabNavigator: React.FC = () => {
       flex: 1,
       backgroundColor: colors.gray100
     }}>
+      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       {/* Contenido de la pantalla */}
       <View style={{ flex: 1 }}>
         <ScreenFade screenKey={activeScreen}>

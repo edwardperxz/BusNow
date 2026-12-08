@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
+import { StatusBar } from 'expo-status-bar';
 import BrandLogo from '../brand/BrandLogo';
 import { getTheme } from '../../styles/colors';
 import { elevation, radius, spacing, type } from '../../styles/tokens';
@@ -236,6 +237,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
         ]}
       >
         <View style={[styles.header, { backgroundColor: colors.header, paddingTop: insets.top + spacing.md }]}>
+          <StatusBar style="light" />
           <View style={styles.headerTop}>
             <BrandLogo surface="dark" width={96} withClearSpace={false} />
             <View style={styles.headerActions}>

@@ -125,5 +125,5 @@ const styles = StyleSheet.create({
   places: { flex: 1, justifyContent: 'space-between', gap: spacing.sm },
   fares: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg, borderTopWidth: 1, paddingTop: 12 },
   fare: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  fareValue: { ...type.title, fontSize: 20, lineHeight: 24 },
+  fareValue: { ...type.title, fontSize: 20, lineHeight: 26 },
 });

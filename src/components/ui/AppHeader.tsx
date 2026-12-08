@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import { useAppTheme } from '../../hooks/useAppTheme';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { useSettings } from '../../context/SettingsContext';
@@ -53,6 +54,7 @@ export default function AppHeader({
         },
       ]}
     >
+      <StatusBar style="light" />
       <View style={[styles.column, { maxWidth, paddingHorizontal: horizontalPadding }]}>
         <View style={styles.row}>
           {onBack ? (

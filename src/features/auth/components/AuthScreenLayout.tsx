@@ -1,6 +1,7 @@
 import React from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { StatusBar } from 'expo-status-bar';
 import BrandLogo from '../../../components/brand/BrandLogo';
 import IconButton from '../../../components/ui/IconButton';
 import RouteStripe from '../../../components/ui/RouteStripe';
@@ -38,6 +39,7 @@ export default function AuthScreenLayout({ colors, title, subtitle, onBack, back
         { backgroundColor: colors.header, paddingTop: insets.top + spacing.sm, paddingLeft: insets.left + horizontalPadding },
       ]}
     >
+      <StatusBar style="light" />
       {onBack ? (
         <IconButton
           icon="chevron-back"
