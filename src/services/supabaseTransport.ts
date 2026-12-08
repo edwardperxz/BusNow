@@ -285,6 +285,19 @@ async function loadTransportGraph(): Promise<TransportGraph> {
   }
 }
 
+/** Nombres de los extremos: la terminal o, en las rutas que no acaban en una, su parada extrema. */
+export function routeEndNames(
+  originTerminal: string | undefined,
+  destinationTerminal: string | undefined,
+  routeStops: Array<{ stopOrder: number; stop: { name: string } }>
+) {
+  const ordered = [...routeStops].sort((a, b) => a.stopOrder - b.stopOrder);
+  return {
+    originTerminalName: originTerminal ?? ordered[0]?.stop.name ?? '',
+    destinationTerminalName: destinationTerminal ?? ordered[ordered.length - 1]?.stop.name ?? '',
+  };
+}
+
 async function loadTransportGraphUncached(): Promise<TransportGraph> {
   const client = supabase;
   if (!client) {
@@ -379,8 +392,11 @@ async function loadTransportGraphUncached(): Promise<TransportGraph> {
       origin: route.origin,
       destination: route.destination,
       polyline: route.polyline ?? null,
-      originTerminalName: terminalsById.get(route.origin)?.name ?? '',
-      destinationTerminalName: terminalsById.get(route.destination)?.name ?? '',
+      ...routeEndNames(
+        terminalsById.get(route.origin)?.name,
+        terminalsById.get(route.destination)?.name,
+        routeStopsByRouteId.get(route.id) ?? []
+      ),
     })),
     routeStopsByRouteId,
     segmentsByRouteId,

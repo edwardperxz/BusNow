@@ -8,7 +8,8 @@
  *   node scripts/seed-test-routes.js --apply   # escribe (requiere SUPABASE_SERVICE_ROLE_KEY)
  *   node scripts/seed-test-routes.js --undo    # borra lo que este script creó
  *
- * Después: node scripts/regenerate-route-polylines.js (traza por carretera las de San Carlitos).
+ * Después: node scripts/regenerate-route-polylines.js (traza por carretera las de San Carlitos;
+ * no usar --force, que volvería a enrutar David - Boquete parada a parada).
  */
 
 'use strict';
@@ -55,9 +56,10 @@ async function insert(table, rows, label) {
   if (APPLY) await request('POST', table, rows);
 }
 
-/** Recorre una polyline codificada (precisión 5) en sentido contrario. */
-function reversePolyline(encoded) {
+function decodePolyline(encoded) {
   let index = 0;
+  let lat = 0;
+  let lng = 0;
   const next = () => {
     let result = 0;
     let shift = 0;
@@ -70,29 +72,54 @@ function reversePolyline(encoded) {
     return result & 1 ? ~(result >> 1) : result >> 1;
   };
   const points = [];
-  let lat = 0;
-  let lng = 0;
   while (index < encoded.length) {
     lat += next();
     lng += next();
-    points.push([lat, lng]);
+    points.push([lat / 1e5, lng / 1e5]);
   }
+  return points;
+}
 
-  const encode = (value) => {
-    let current = value < 0 ? ~(value << 1) : value << 1;
-    let output = '';
-    while (current >= 0x20) {
-      output += String.fromCharCode((0x20 | (current & 0x1f)) + 63);
-      current >>= 5;
-    }
-    return output + String.fromCharCode(current + 63);
-  };
-  let previous = [0, 0];
-  return points.reverse().reduce((output, point) => {
-    const chunk = encode(point[0] - previous[0]) + encode(point[1] - previous[1]);
-    previous = point;
-    return output + chunk;
-  }, '');
+const toRadians = (degrees) => (degrees * Math.PI) / 180;
+
+const meters = (a, b) =>
+  6371000 * Math.hypot(toRadians(b[1] - a[1]) * Math.cos(toRadians((a[0] + b[0]) / 2)), toRadians(b[0] - a[0]));
+
+/**
+ * Traza por carretera el recorrido de otra polyline en sentido contrario. No basta con invertirla:
+ * en calzadas separadas y calles de un solo sentido quedaría sobre el carril opuesto y el cálculo de
+ * llegada daría rodeos. Se toman puntos de paso cada 3 km, desplazados 15 m al carril derecho y con
+ * su rumbo, para que el enrutador siga el mismo camino por el lado correcto.
+ */
+async function routeOppositeDirection(encoded) {
+  const line = decodePolyline(encoded).reverse();
+  const waypoints = [{ point: line[0], bearing: '' }];
+  let travelled = 0;
+  for (let i = 1; i < line.length - 1; i += 1) {
+    travelled += meters(line[i - 1], line[i]);
+    if (travelled < 3000 || meters(line[i], line[i + 1]) <= 15) continue;
+    const [lat, lng] = line[i];
+    const heading = Math.atan2((line[i + 1][1] - lng) * Math.cos(toRadians(lat)), line[i + 1][0] - lat);
+    const right = heading + Math.PI / 2;
+    waypoints.push({
+      point: [lat + (Math.cos(right) * 15) / 111320, lng + (Math.sin(right) * 15) / (111320 * Math.cos(toRadians(lat)))],
+      bearing: `${Math.round((heading * 180) / Math.PI + 360) % 360},45`,
+    });
+    travelled = 0;
+  }
+  waypoints.push({ point: line[line.length - 1], bearing: '' });
+
+  const query = new URLSearchParams({
+    overview: 'full',
+    geometries: 'polyline',
+    continue_straight: 'true',
+    bearings: waypoints.map((w) => w.bearing).join(';'),
+  });
+  const coordinates = waypoints.map((w) => `${w.point[1]},${w.point[0]}`).join(';');
+  const response = await fetch(`https://router.project-osrm.org/route/v1/driving/${coordinates}?${query}`);
+  const data = await response.json();
+  if (data.code !== 'Ok') throw new Error(`OSRM: ${data.code}`);
+  return data.routes[0].geometry;
 }
 
 /** Paradas del sentido contrario, renumeradas desde 1. */
@@ -137,10 +164,11 @@ async function main() {
     await insert('schedules', schedules, 'horario David → Boquete');
   }
 
-  // El trazado validado de la vuelta, invertido: enrutar parada a parada daba un rodeo de 30 km.
+  // Trazado a partir del de vuelta: enrutar parada a parada daba un rodeo de 30 km, porque las
+  // paradas están registradas en el lado de bajada.
   const [source] = await select('routes', `id=eq.${ROUTE.boqueteDavid}`);
   const [target] = await select('routes', `id=eq.${ROUTE.davidBoquete}`);
-  const polyline = reversePolyline(source.polyline);
+  const polyline = await routeOppositeDirection(source.polyline);
   if (target.polyline !== polyline) {
     console.log(`${APPLY ? 'Actualizando' : '[simulación] Actualizaría'} el trazado de David - Boquete`);
     if (APPLY) await request('PATCH', `routes?id=eq.${ROUTE.davidBoquete}`, { polyline });

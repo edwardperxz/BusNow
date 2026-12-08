@@ -178,3 +178,15 @@ test('un tramo sin medición se estima a velocidad interurbana', async () => {
   const minutes = (22 * estimateSegmentSeconds(39000 / 22)) / 60;
   assert.ok(minutes > 50 && minutes < 80, `${minutes} min`);
 });
+
+test('una ruta sin terminal se nombra por sus paradas extremas', async () => {
+  const { routeEndNames } = await import('../supabaseTransport');
+  const stops = [
+    { stopOrder: 2, stop: { name: 'Mini Super Don Mauro' } },
+    { stopOrder: 1, stop: { name: 'Terminal de David' } },
+  ];
+  assert.deepEqual(routeEndNames('Terminal de David', undefined, stops), {
+    originTerminalName: 'Terminal de David',
+    destinationTerminalName: 'Mini Super Don Mauro',
+  });
+});
