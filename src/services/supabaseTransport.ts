@@ -155,6 +155,15 @@ const END_OF_LINE_METERS = 300;
 //   contrario el pasajero sigue hasta la última parada del recorrido en vez de quedar en medio de la
 //   nada. ~5-6 min de caminata a paso normal.
 export const MAX_ALIGHT_WALK_METERS = 400;
+// El bus para donde se le pide: si bajarse en la calle, frente al destino, ahorra al menos esto
+// respecto a la parada más cercana, se propone ese punto.
+export const MIN_ROAD_ALIGHT_SAVING_METERS = 150;
+
+/** ¿Bajarse en el punto de la calle más cercano al destino en vez de en una parada? Exportada para pruebas. */
+export function shouldAlightOnRoad(nearestStopMeters: number, roadMeters: number): boolean {
+  if (roadMeters > MAX_ALIGHT_WALK_METERS) return false;
+  return nearestStopMeters > MAX_ALIGHT_WALK_METERS || nearestStopMeters - roadMeters >= MIN_ROAD_ALIGHT_SAVING_METERS;
+}
 
 // Al elegir entre rutas se MINIMIZA la caminata TOTAL del viaje (al abordaje + final al destino).
 // Diferencias de caminata total por debajo de este epsilon se consideran empate; ahí se prefiere la
@@ -885,9 +894,12 @@ export function buildCandidatesFromGraph(
     const geometry = getRouteGeometry(route);
     let alightPoint: TransportCoordinate | null = null;
     let alightPointDistanceMeters: number | null = null;
-    if (geometry && nearestToDestination.destinationDistanceMeters > MAX_ALIGHT_WALK_METERS) {
+    if (geometry) {
       const roadProjection = nearestPointOnPolyline(destination, geometry);
-      if (roadProjection && roadProjection.distanceMeters <= MAX_ALIGHT_WALK_METERS) {
+      if (
+        roadProjection &&
+        shouldAlightOnRoad(nearestToDestination.destinationDistanceMeters, roadProjection.distanceMeters)
+      ) {
         alightPoint = { latitude: roadProjection.latitude, longitude: roadProjection.longitude };
         alightPointDistanceMeters = roadProjection.distanceMeters;
       }
@@ -934,6 +946,9 @@ export function buildCandidatesFromGraph(
       // en un punto de la ruta sin parada, es la distancia de ESE punto al destino (más corta).
       destinationStopDistanceMeters: alightPointDistanceMeters ?? effectiveDestinationPick.destinationDistanceMeters,
       alightPoint,
+      explanation: alightPoint
+        ? translate('system.directTripOnRoad', { from: originPick.routeStop.stop.name, route: route.name })
+        : suggestion.explanation,
     });
   }
 
