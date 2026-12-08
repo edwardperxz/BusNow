@@ -14,9 +14,6 @@ import {
   ROUTE_POLYLINE_CASING_COLOR,
   ROUTE_POLYLINE_CASING_EXTRA_WIDTH,
   SEGMENT_DIMMED_OPACITY,
-  WALK_LINE_WIDTH,
-  WALK_LINE_SELECTED_WIDTH,
-  WALK_DASH_WEB,
   SEGMENT_CALLOUT,
   MAP_MIN_ZOOM,
   STOPS_MIN_ZOOM,
@@ -501,16 +498,19 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
         }
 
         // --- Tramos del viaje ---------------------------------------------------------------
-        // Bus y caminata van en capas separadas porque MapLibre NO admite `line-dasharray`
-        // data-driven: el patrón punteado de la caminata no puede salir de `properties`.
+        // Bus y caminata comparten capas: misma línea, solo cambian el relleno y el borde.
         if (!map.getLayer('trip-segment-casing')) {
           map.addLayer({
             id: 'trip-segment-casing',
             type: 'line',
             source: 'trip-segments-source',
-            filter: ['==', ['get', 'kind'], 'bus'],
             paint: {
-              'line-color': casingColor,
+              'line-color': [
+                'case',
+                ['==', ['get', 'kind'], 'walk'],
+                theme === 'dark' ? MapTrace.walk : MapTrace.walkOnDark,
+                casingColor,
+              ],
               'line-width': [
                 'case',
                 ['get', 'selected'],
@@ -528,9 +528,13 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
             id: 'trip-segment-bus',
             type: 'line',
             source: 'trip-segments-source',
-            filter: ['==', ['get', 'kind'], 'bus'],
             paint: {
-              'line-color': ['get', 'color'],
+              'line-color': [
+                'case',
+                ['==', ['get', 'kind'], 'walk'],
+                theme === 'dark' ? MapTrace.walkOnDark : MapTrace.walk,
+                ['get', 'color'],
+              ],
               'line-width': [
                 'case',
                 ['get', 'selected'],
@@ -538,25 +542,6 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
                 ROUTE_POLYLINE_VISIBLE_WIDTH,
               ],
               'line-opacity': ['case', ['get', 'dimmed'], SEGMENT_DIMMED_OPACITY, 1],
-            },
-            layout: { 'line-cap': 'round', 'line-join': 'round' },
-          });
-        }
-
-        if (!map.getLayer('trip-segment-walk')) {
-          map.addLayer({
-            id: 'trip-segment-walk',
-            type: 'line',
-            source: 'trip-segments-source',
-            filter: ['==', ['get', 'kind'], 'walk'],
-            paint: {
-              'line-color': ['get', 'color'],
-              'line-width': ['case', ['get', 'selected'], WALK_LINE_SELECTED_WIDTH, WALK_LINE_WIDTH],
-              'line-opacity': ['case', ['get', 'dimmed'], SEGMENT_DIMMED_OPACITY, 1],
-              // Trazo de longitud 0 + extremos redondeados = círculos: la cadena de puntos de
-              // Google Maps. El patrón va en múltiplos del ancho, así que la separación se
-              // mantiene proporcional cuando el tramo seleccionado engorda.
-              'line-dasharray': [...WALK_DASH_WEB],
             },
             layout: { 'line-cap': 'round', 'line-join': 'round' },
           });

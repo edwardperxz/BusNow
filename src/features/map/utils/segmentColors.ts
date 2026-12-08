@@ -1,4 +1,4 @@
-import { getTheme, MapTrace } from '../../../styles/colors';
+import { MapTrace } from '../../../styles/colors';
 
 /**
  * Número de la ruta a partir de su nombre ("Ruta 3 – David" → 3). Sin número reconocible devuelve
@@ -32,7 +32,7 @@ export function getBusSegmentColor(route: { id: string; name: string }, busIndex
   return getTraceColor(busIndex + 1);
 }
 
-/** Color de los tramos a pie: gris neutro del tema, como en Google Maps. */
-export function getWalkSegmentColor(colors: ReturnType<typeof getTheme>): string {
-  return colors.gray600;
+/** Color de los tramos a pie en la lista y los marcadores; la línea del mapa se invierte según el fondo. */
+export function getWalkSegmentColor(): string {
+  return MapTrace.walk;
 }

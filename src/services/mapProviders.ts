@@ -142,6 +142,10 @@ const NOMINATIM_BASE_URL = process.env.EXPO_PUBLIC_NOMINATIM_BASE_URL || 'https:
 const NOMINATIM_USER_AGENT = 'BusNow/1.0 (+https://github.com/edwardperxz/BusNow)';
 const NOMINATIM_COUNTRYCODES = process.env.EXPO_PUBLIC_NOMINATIM_COUNTRYCODES || 'pa';
 const OSRM_BASE_URL = 'https://router.project-osrm.org';
+// El servidor de demostración de OSRM solo tiene datos de carro e ignora el perfil de la URL: las
+// caminatas van al servidor peatonal de OpenStreetMap (uso moderado, sin clave).
+const OSRM_FOOT_BASE_URL = 'https://routing.openstreetmap.de/routed-foot';
+const osrmBaseUrl = (profile: 'driving' | 'foot') => (profile === 'foot' ? OSRM_FOOT_BASE_URL : OSRM_BASE_URL);
 const GEOAPIFY_BASE_URL = process.env.EXPO_PUBLIC_GEOAPIFY_BASE_URL || 'https://api.geoapify.com';
 const GEOAPIFY_API_KEY = process.env.EXPO_PUBLIC_GEOAPIFY_API_KEY || '';
 
@@ -378,7 +382,7 @@ async function fetchRouteBetweenCoordinatesDirect(params: {
     geometries: 'polyline',
   });
 
-  const data = await fetchJson(`${OSRM_BASE_URL}/route/v1/${profile}/${coordinates}?${queryParams.toString()}`) as {
+  const data = await fetchJson(`${osrmBaseUrl(profile)}/route/v1/${profile}/${coordinates}?${queryParams.toString()}`) as {
     code?: string;
     routes?: Array<{ geometry?: string }>;
   };
@@ -788,7 +792,7 @@ async function fetchOsrmLegPolyline(
     continue_straight: 'true',
   });
 
-  const data = (await fetchJson(`${OSRM_BASE_URL}/route/v1/${profile}/${coordinates}?${queryParams.toString()}`)) as {
+  const data = (await fetchJson(`${osrmBaseUrl(profile)}/route/v1/${profile}/${coordinates}?${queryParams.toString()}`)) as {
     code?: string;
     routes?: Array<{ geometry?: string }>;
   };
