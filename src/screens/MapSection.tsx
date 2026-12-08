@@ -41,6 +41,8 @@ import { useRoadRouteCoordinates } from '../features/map/hooks/useRoadRouteCoord
 import { useAnimatedRouteDrawing, AnimatedRouteSegmentInput } from '../features/map/hooks/useAnimatedRouteDrawing';
 import { buildTripPlan } from '../features/map/trip/buildTripPlan';
 import { useTripPlanGeometry } from '../features/map/trip/useTripPlanGeometry';
+import { alightFocus, boardingFocus } from '../features/map/trip/tripFocus';
+import { STATIC_BUS_ID_PREFIX } from '../features/map/constants';
 import { isBusLeg } from '../features/map/trip/types';
 import type { TripPlan } from '../features/map/trip/types';
 import { getWalkSegmentColor } from '../features/map/utils/segmentColors';
@@ -66,6 +68,9 @@ import { useActiveIncidents } from '../features/incidents/hooks/useActiveInciden
 import { getMappableIncidents } from '../features/incidents/utils/incidents';
 import ArrivalAlertControl, { useArrivalAlert } from '../features/arrivalAlert/ArrivalAlertControl';
 import { arrivalAlertKey } from '../features/arrivalAlert/arrivalAlert';
+
+/** Respiro para que se vea el recorrido completo antes de acercarse a la parada. */
+const LIVE_FOCUS_DELAY_MS = 2500;
 
 interface MapSectionProps {
   /**
@@ -787,8 +792,10 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       const target =
         next === null ? bounds : segments.find((segment) => segment.id === next)?.fullCoordinates ?? [];
       if (target.length >= 2) {
-        mapRef.current?.fitToCoordinates(target, { padding: 90 });
+        mapRef.current?.fitToCoordinates(target);
       }
+      // Desplegada, la tarjeta taparía justo el tramo que se acaba de pedir ver.
+      setItineraryExpanded(false);
       setSelectedLegId(next);
       setSegmentCallout(next === null ? null : buildSegmentCallout(next));
     },
@@ -891,6 +898,23 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     [locationDenied, location, canAskLocation, retryLocation, t]
   );
 
+  const coordinatesOfLeg = useCallback((legId: string) => {
+    const segment = segmentLookupRef.current.segments.find((candidate) => candidate.id === legId);
+    return segment?.fullCoordinates ?? segment?.coordinates ?? [];
+  }, []);
+
+  const focusBoarding = useCallback(() => {
+    if (tripPlan) {
+      mapRef.current?.fitToCoordinates(boardingFocus(tripPlan, coordinatesOfLeg, userCoordinate));
+    }
+  }, [tripPlan, coordinatesOfLeg, userCoordinate]);
+
+  const focusAlight = useCallback(() => {
+    if (tripPlan) {
+      mapRef.current?.fitToCoordinates(alightFocus(tripPlan, coordinatesOfLeg));
+    }
+  }, [tripPlan, coordinatesOfLeg]);
+
   const tripSteps = useMemo(() => {
     const busLegs = (tripPlan?.legs ?? []).filter(isBusLeg);
     if (busLegs.length === 0) {
@@ -899,10 +923,45 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     const first = busLegs[0];
     const last = busLegs[busLegs.length - 1];
     return [
-      t('map.legBoardAt').replace('{stop}', first.from.label),
-      last.alightPoint ? t('map.getOffOnRoute') : t('map.legGetOffAt').replace('{stop}', last.to.label),
+      { text: t('map.legBoardAt').replace('{stop}', first.from.label), onPress: focusBoarding },
+      {
+        text: last.alightPoint ? t('map.getOffOnRoute') : t('map.legGetOffAt').replace('{stop}', last.to.label),
+        onPress: focusAlight,
+      },
     ];
-  }, [tripPlan, t]);
+  }, [tripPlan, t, focusBoarding, focusAlight]);
+
+  // Con un bus en vivo la pregunta es "¿dónde lo espero?": una vez por viaje, tras ver el recorrido
+  // entero, el mapa se acerca al pasajero y a su parada. Después no vuelve a moverse solo.
+  const liveFocusedPlanRef = useRef<string | null>(null);
+  // El bus sintético de la terminal (cuando nadie transmite) no cuenta como bus en vivo.
+  const hasLiveBus =
+    Boolean(selectedBusId && !selectedBusId.startsWith(STATIC_BUS_ID_PREFIX)) &&
+    !noBusesActive &&
+    !busFixStale &&
+    busApproaching !== false;
+  const geometryReady = Boolean(tripPlan?.legs.every((leg) => (tripGeometry[leg.id]?.coordinates.length ?? 0) >= 2));
+  useEffect(() => {
+    if (!tripPlan || !hasLiveBus || !geometryReady || liveFocusedPlanRef.current === tripPlan.id) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      liveFocusedPlanRef.current = tripPlan.id;
+      focusBoarding();
+    }, LIVE_FOCUS_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [tripPlan, hasLiveBus, geometryReady, focusBoarding]);
+
+  // 1) Al cerrar la tarjeta el mapa vuelve a donde está el pasajero (o a la terminal sin GPS).
+  const closeCard = useCallback(() => {
+    clearSearchTrace();
+    liveFocusedPlanRef.current = null;
+    if (userCoordinate) {
+      mapRef.current?.centerOnUser();
+    } else {
+      mapRef.current?.fitToCoordinates([defaultCoordinates]);
+    }
+  }, [clearSearchTrace, userCoordinate, defaultCoordinates]);
 
   const cardTitle = tripPlan
     ? finalDestinationPlace?.structured_formatting.main_text ?? ''
@@ -1187,7 +1246,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
             onSelectLeg={handleSelectLegFromCard}
             expanded={itineraryExpanded}
             onToggleExpanded={toggleItineraryExpanded}
-            onClearTrip={clearSearchTrace}
+            onClearTrip={closeCard}
             alternatives={etaAlternatives}
             onSelectAlternative={handleSelectAlternative}
             bottomOffset={tripCardBottomOffset}

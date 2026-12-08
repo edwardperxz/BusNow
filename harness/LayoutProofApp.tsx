@@ -368,7 +368,10 @@ function LayoutProofScreen() {
             colors={colors}
             title="Hospital Chiriquí"
             subtitle="Ruta 5 – David"
-            steps={['Sube en Terminal de David', 'Bájate en Parque de Dolega']}
+            steps={[
+              { text: 'Sube en Terminal de David', onPress: () => {} },
+              { text: 'Bájate en Parque de Dolega', onPress: () => {} },
+            ]}
             eta={{
               selectedBusId: eta === 'live' ? 'bus-1' : null,
               hasStopLocation: true,

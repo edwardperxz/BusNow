@@ -33,7 +33,7 @@ interface TripSheetCardProps {
   /** Bus que hay que tomar, o terminales de la ruta explorada. */
   subtitle?: string | null;
   /** Dónde subir y dónde bajar, a la vista sin desplegar nada. */
-  steps?: string[];
+  steps?: Array<{ text: string; onPress: () => void }>;
   /** Solo sin permiso de ubicación: de dónde sale el viaje y cómo activarla. */
   locationAction?: { text: string; actionLabel: string; onPress: () => void } | null;
   /** Estado del tiempo de llegada; se pinta como cabecera de esta misma tarjeta. */
@@ -186,12 +186,18 @@ function TripSheetCard({
           {steps.length > 0 && !isExpanded ? (
             <View style={styles.body}>
               {steps.map((step) => (
-                <View key={step} style={styles.step}>
+                <TouchableOpacity
+                  key={step.text}
+                  style={styles.step}
+                  onPress={step.onPress}
+                  accessibilityRole="button"
+                >
                   <View style={[styles.stepDot, { backgroundColor: colors.primary }]} />
                   <Text style={[styles.stepText, { color: colors.gray800 }]} numberOfLines={2}>
-                    {step}
+                    {step.text}
                   </Text>
-                </View>
+                  <Ionicons name="locate-outline" size={16} color={colors.primaryText} />
+                </TouchableOpacity>
               ))}
             </View>
           ) : null}
@@ -357,7 +363,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingVertical: 2,
+    minHeight: 36,
   },
   stepDot: {
     width: 8,
