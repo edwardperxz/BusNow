@@ -4,6 +4,7 @@
   "author": "edwardcode",
   "main": "index.js",
   "scripts": {
+    "demo:build": "expo export -p web --clear --output-dir dist-demo && node scripts/prepare-demo-pages.js",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",

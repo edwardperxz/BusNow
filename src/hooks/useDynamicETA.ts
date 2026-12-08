@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { onSnapshot, doc, getDoc } from 'firebase/firestore';
-import { db } from '../services/firebaseApp';
 import busTrackingService from '../services/firebaseBusTracking';
 import { calculateEta } from '../services/mapProviders';
 import { useAuth } from '../context/AuthContext';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 import { haversineDistanceMeters } from '../utils/geo';
-import { DEMO_MODE, ENABLE_TEST_FEATURES } from '../demo/demoConfig';
 import { translate } from '../services/i18n';
 
 interface LocationCoord {
@@ -234,34 +231,10 @@ export function useDynamicETA({
   useEffect(() => {
     if (!enabled || !appActive || !busId || !stopLocation || authLoading) return;
 
-    // Modo demo: usar la posición local del bus simulado en lugar de Firestore.
-    if (DEMO_MODE || ENABLE_TEST_FEATURES) {
-      const demoLocation = busTrackingService.getDemoBusLocation();
-      if (demoLocation) {
-        calculate(demoLocation);
-      }
-      const unsub = busTrackingService.onDemoBusLocationChange((loc) => {
-        if (loc) {
-          latestBusFix.current = { location: loc, reportedAtMs: Date.now() };
-          calculate(loc);
-        }
-      });
-      return () => {
-        unsub();
-        requestVersion.current += 1;
-        if (staleTimer.current) clearTimeout(staleTimer.current);
-      };
-    }
-
-    // Producción: suscribirse a Firestore.
-    const ref = doc(db, 'buses', busId);
-    const unsub = onSnapshot(ref, (snap) => {
-      const data = snap.data();
-      if (data?.latitude && data?.longitude) {
-        const fix = { latitude: data.latitude, longitude: data.longitude };
-        latestBusFix.current = { location: fix, reportedAtMs: Number(data.updatedAt) || Date.now() };
-        calculate(fix);
-      }
+    const unsub = busTrackingService.onBus(busId, (bus) => {
+      const fix = { latitude: bus.latitude, longitude: bus.longitude };
+      latestBusFix.current = { location: fix, reportedAtMs: bus.updatedAt };
+      calculate(fix);
     });
 
     return () => {
@@ -300,26 +273,9 @@ export function useDynamicETA({
   const refetch = useCallback(async () => {
     if (!busId || !stopLocation) return;
 
-    // Modo demo: usar posición local directamente
-    if (DEMO_MODE || ENABLE_TEST_FEATURES) {
-      const demoLocation = busTrackingService.getDemoBusLocation();
-      if (demoLocation) {
-        await calculate(demoLocation, true);
-      }
-      return;
-    }
-
-    try {
-      const ref = doc(db, 'buses', busId);
-      const snap = await getDoc(ref);
-      const d = snap.data();
-      if (d?.latitude && d?.longitude) {
-        const fix = { latitude: d.latitude, longitude: d.longitude };
-        latestBusFix.current = { location: fix, reportedAtMs: Number(d.updatedAt) || Date.now() };
-        await calculate(fix, true);
-      }
-    } catch (e) {
-      // noop — error ya gestionado en calculate
+    const bus = busTrackingService.getBus(busId);
+    if (bus) {
+      await calculate({ latitude: bus.latitude, longitude: bus.longitude }, true);
     }
   }, [busId, stopLocation, calculate]);
 

@@ -320,8 +320,8 @@
     "noRoutesHint": "Puede que aún no haya rutas cargadas o que falle la conexión. Desliza hacia abajo para actualizar.",
     "addFavorite": "Agregar a favoritos",
     "removeFavorite": "Quitar de favoritos",
-    "favoriteLoginRequired": "Inicia sesión para guardar rutas favoritas",
-    "favoriteLoginRequiredTitle": "Crea una cuenta para guardar favoritos",
+    "favoriteLoginRequired": "Los favoritos necesitan una cuenta, y esta demo no tiene inicio de sesión.",
+    "favoriteLoginRequiredTitle": "No disponible en la demo",
     "followBus": "Seguir bus",
     "busAtStop": "Bus en esta parada",
     "arriving": "Llegando",
@@ -715,5 +715,9 @@
     "status_in_progress": "En revisión",
     "status_resolved": "Resuelta",
     "status_closed": "Cerrada"
+  },
+  "demo": {
+    "banner": "Demo · buses simulados · ubicación fija en David",
+    "tour": "Ver recorrido"
   }
 }

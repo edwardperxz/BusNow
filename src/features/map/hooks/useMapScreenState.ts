@@ -16,6 +16,7 @@ import {
 import { DAVID_TERMINAL_COORDINATES, DEFAULT_MAP_COORDINATES, STATIC_BUS_ID_PREFIX, STATIC_BUS_LABEL } from '../constants';
 import { DEMO_BUS_ID, DEMO_PATH, DEMO_ROUTE_ID, DEMO_STOPS, ENABLE_TEST_FEATURES } from '../../../demo/demoConfig';
 import { buildRouteMapShape } from '../utils/routeShape';
+import { DEMO_USER_LOCATION } from '../../../demo/data';
 import { distanceToPolylineMeters } from '../../../utils/geo';
 import { selectBusTowardStop } from '../utils/selectBus';
 import { nearestRouteByShape } from '../utils/nearestRoute';
@@ -362,17 +363,8 @@ export function useMapScreenState() {
   // sigue funcionando: no se encadena ningún diálogo propio encima.
   const initializeLocation = async () => {
     try {
-      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
-      setCanAskLocation(canAskAgain !== false);
-      if (status !== 'granted') {
-        // Sin permiso de ubicación: se centra el mapa en la Terminal de David como fallback.
-        setRegion(DAVID_TERMINAL_COORDINATES);
-        setLocationDenied(true);
-        setIsLoading(false);
-        return;
-      }
-
-      const currentLocation = await Location.getCurrentPositionAsync({});
+      // Rama demo: ubicación fija en David; no se pide permiso al navegador.
+      const currentLocation = { coords: DEMO_USER_LOCATION, timestamp: Date.now() } as Location.LocationObject;
       setLocationDenied(false);
       setLocation(currentLocation);
       setRegion({

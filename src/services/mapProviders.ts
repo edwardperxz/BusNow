@@ -3,6 +3,8 @@ import { searchStopPredictions } from './supabaseTransport';
 
 import { fn } from './firebaseApp';
 import { callCallableWithPolicy } from './callableClient';
+import { estimateArrival } from '../demo/simulation';
+import { demoRoutePath } from '../demo/data';
 import { CachedPlaceRow, getCachedPlaces, normalizeQuery, setCachedPlaces } from './placeSearchCache';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 import { decodePolyline, encodePolyline } from '../utils/polyline';
@@ -670,11 +672,8 @@ async function fetchPlacesFromProviders(
 /** Destinos sugeridos: primero las paradas propias que coinciden y después los lugares del mapa. */
 export async function searchPlaces(params: PlacesQueryParams): Promise<PlacePrediction[]> {
   // Sin datos de transporte (o sin conexión) el buscador de lugares sigue funcionando.
-  const [stops, places] = await Promise.all([
-    searchStopPredictions(params.query).catch(() => []),
-    searchExternalPlaces(params),
-  ]);
-  return [...stops, ...places];
+  // Rama demo: solo las paradas propias, sin proveedores de pago ni límites de terceros.
+  return searchStopPredictions(params.query).catch(() => []);
 }
 
 async function searchExternalPlaces(params: PlacesQueryParams): Promise<PlacePrediction[]> {
@@ -871,12 +870,19 @@ export async function calculateEta(params: {
   stopsAheadCount?: number;
   routeId?: string;
 }): Promise<EtaResponse> {
-  // El refresh de token se delega a `callableClient`, que solo lo fuerza ante
-  // `functions/unauthenticated`. Refrescarlo aquí en cada llamada era una petición
-  // de red redundante (el SDK ya rota el token cuando expira).
-  return callCallableWithPolicy<typeof params, EtaResponse>(
-    calculateEtaFn,
-    params,
-    translate('system.etaFailed')
-  );
+  // Rama demo: el tiempo se calcula en el navegador, sin Cloud Functions.
+  const path = params.routePolyline ? decodePolyline(params.routePolyline) : demoRoutePath(params.routeId ?? '');
+  const arrival = estimateArrival(params.busLocation, params.stopLocation, path, params.stopsAheadCount);
+  return {
+    ok: true,
+    eta: {
+      durationSeconds: arrival.durationSeconds,
+      durationText: `${Math.max(1, Math.round(arrival.durationSeconds / 60))} min`,
+      distanceMeters: arrival.distanceMeters,
+      distanceText: `${(arrival.distanceMeters / 1000).toFixed(1)} km`,
+      busPassed: arrival.busPassed,
+      source: 'route',
+      calculatedAtMs: Date.now(),
+    },
+  } as EtaResponse;
 }

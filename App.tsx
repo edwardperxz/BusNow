@@ -16,6 +16,7 @@ import { NavChromeProvider } from './src/context/NavChromeContext';
 import { AuthProvider } from './src/context/AuthContext';
 import { FavoritesProvider } from './src/context/FavoritesContext';
 import AppQueryProvider from './src/providers/AppQueryProvider';
+import DemoExperience from './src/demo/tour/DemoExperience';
 import { configureNotificationHandler } from './src/services/notificationService';
 import { installGlobalErrorHandler } from './src/services/globalErrorHandler';
 // Importado por su efecto secundario: registra la tarea de ubicación en segundo plano del
@@ -54,7 +55,9 @@ export default function App() {
                   <SearchProvider>
                     <NavChromeProvider>
                       <AnimatedSplashGate>
-                        <CustomTabNavigator />
+                        <DemoExperience>
+                          <CustomTabNavigator />
+                        </DemoExperience>
                       </AnimatedSplashGate>
                     </NavChromeProvider>
                     {/* Host de diálogos: dentro de SettingsProvider para heredar el tema, y como

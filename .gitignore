@@ -69,3 +69,4 @@ assets/brand/source/
 .layout-proof.log
 .perf-proof/
 .perf-proof-profile*/
+dist-demo/

@@ -30,6 +30,7 @@ export default function StopEtaRow({ colors, busId, stopCoordinates, routeId, ro
     busId: busId ?? '',
     stopLocation: stopCoordinates,
     enabled: Boolean(busId),
+    routeId,
   });
   const arrivalAlert = useArrivalAlert({
     targetKey: busPassed ? null : arrivalAlertKey(routeId, stopCoordinates),

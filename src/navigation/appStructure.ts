@@ -95,18 +95,6 @@ export const PASSENGER_NAV_SECTIONS: NavSection[] = [
     ],
   },
   {
-    title: 'Sesión',
-    visibleFor: ['anonymous'],
-    items: [
-      {
-        key: 'login',
-        label: 'Iniciar sesión',
-        icon: 'log-in-outline',
-        hint: 'Accede a tu cuenta',
-      },
-    ],
-  },
-  {
     title: 'Mi Cuenta',
     visibleFor: ['passenger', 'driver', 'admin'],
     items: [
