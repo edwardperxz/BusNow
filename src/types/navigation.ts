@@ -2,7 +2,7 @@
 export type AppMode = 'passenger' | 'driver';
 
 /** Pantallas accesibles en modo pasajero */
-export type AppScreen = 'map' | 'routes' | 'home' | 'settings' | 'auth' | 'driver' | 'favorites' | 'profile' | 'search-history' | 'faq' | 'privacy' | 'terms';
+export type AppScreen = 'map' | 'routes' | 'home' | 'settings' | 'auth' | 'driver' | 'favorites' | 'profile' | 'search-history' | 'faq' | 'privacy' | 'terms' | 'notices' | 'support';
 
 /**
  * Parámetros opcionales que una pantalla puede recibir al navegar.

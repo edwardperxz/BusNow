@@ -47,6 +47,8 @@ export const PRODUCT_SCREENS: ProductScreenDefinition[] = [
   { id: 'faq', section: 'account', title: 'Preguntas frecuentes', status: 'implemented' },
   { id: 'privacy', section: 'account', title: 'Política de privacidad', status: 'implemented' },
   { id: 'terms', section: 'account', title: 'Términos de uso', status: 'implemented' },
+  { id: 'notices', section: 'account', title: 'Avisos', status: 'implemented', requiresAuth: true, reachableOnlyByCode: true },
+  { id: 'support', section: 'account', title: 'Mis consultas', status: 'implemented', requiresAuth: true, reachableOnlyByCode: true },
 ];
 
 /** Item individual del sidebar */

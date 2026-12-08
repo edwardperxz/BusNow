@@ -228,6 +228,26 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
 
         {/* AYUDA Y SOPORTE */}
         <SettingsGroup colors={colors} title={t('settings.sectionSupport')}>
+          {!isAnonymous ? (
+            <>
+              <SettingsRow
+                colors={colors}
+                icon="megaphone-outline"
+                iconColor={colors.primaryText}
+                title={t('notices.title')}
+                variant="nav"
+                onPress={() => navigation.navigate('notices')}
+              />
+              <SettingsRow
+                colors={colors}
+                icon="chatbubbles-outline"
+                iconColor={colors.primaryText}
+                title={t('support.title')}
+                variant="nav"
+                onPress={() => navigation.navigate('support')}
+              />
+            </>
+          ) : null}
           <SettingsRow
             colors={colors}
             icon="help-circle-outline"

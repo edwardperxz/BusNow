@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import busTrackingService, { BusLocation } from '../../../services/firebaseBusTracking';
+import busTrackingService from '../../../services/firebaseBusTracking';
 import { getRoutes } from '../../../services/routesApi';
 import { HomeStat } from '../types';
 import { useSettings } from '../../../context/SettingsContext';
 import { getTheme } from '../../../styles/colors';
-import { translate } from '../../../services/i18n';
 
 function extractFrequencyMinutes(frequency: string): number | null {
   const match = frequency.match(/\d+/);
@@ -28,30 +27,14 @@ export function useHomeOverviewData() {
     gcTime: 5 * 60_000,
     refetchOnWindowFocus: false,
   });
-  const [activeBuses, setActiveBuses] = useState<BusLocation[]>([]);
-  const [busesLoading, setBusesLoading] = useState(true);
-  const [busesError, setBusesError] = useState<Error | null>(null);
-
-  useEffect(() => {
-    const unsubscribe = busTrackingService.onActiveBuses(
-      (list) => {
-        setActiveBuses(list);
-        setBusesLoading(false);
-        setBusesError(null);
-      },
-      (error) => {
-        console.warn('[Home] No se pudieron leer buses activos', error);
-        setActiveBuses([]);
-        setBusesLoading(false);
-        setBusesError(error instanceof Error ? error : new Error(translate('system.activeBusesFailed')));
-      },
-      { onlyActive: true }
-    );
-
-    return () => {
-      unsubscribe && unsubscribe();
-    };
-  }, []);
+  // Solo se muestra la cifra: se cuenta en el servidor en vez de escuchar toda la flota.
+  const busesQuery = useQuery({
+    queryKey: ['active-bus-count'],
+    queryFn: () => busTrackingService.countActiveBuses(),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+  });
+  const activeBusCount = busesQuery.data ?? 0;
 
   const stats = useMemo<HomeStat[]>(() => {
     const routes = routesQuery.data ?? [];
@@ -65,7 +48,7 @@ export function useHomeOverviewData() {
 
     // Colores del tema en lugar de hardcodeados.
     return [
-      { label: t('home.statActiveBuses'), value: String(activeBuses.length), color: themeColors.busActive },
+      { label: t('home.statActiveBuses'), value: String(activeBusCount), color: themeColors.busActive },
       { label: t('home.statAvailableRoutes'), value: String(routes.length), color: themeColors.primary },
       {
         label: t('home.statAverageTime'),
@@ -73,13 +56,16 @@ export function useHomeOverviewData() {
         color: themeColors.accent,
       },
     ];
-  }, [activeBuses.length, routesQuery.data, t, themeColors.busActive, themeColors.primary, themeColors.accent]);
+  }, [activeBusCount, routesQuery.data, t, themeColors.busActive, themeColors.primary, themeColors.accent]);
 
   return {
     stats,
-    loading: routesQuery.isLoading || busesLoading,
+    loading: routesQuery.isLoading || busesQuery.isLoading,
     refreshing: routesQuery.isRefetching,
-    error: routesQuery.error ?? busesError,
-    refetch: routesQuery.refetch,
+    error: routesQuery.error ?? busesQuery.error,
+    refetch: () => {
+      void busesQuery.refetch();
+      return routesQuery.refetch();
+    },
   };
 }

@@ -687,5 +687,29 @@
     "checkingRoutes": "Revisando las rutas…",
     "boarding": "Subiendo pasajeros…",
     "almostThere": "Un momentito más, ya casi llegamos"
+  },
+  "notices": {
+    "title": "Avisos",
+    "empty": "No hay avisos por ahora.",
+    "error": "No se pudieron cargar los avisos."
+  },
+  "support": {
+    "title": "Mis consultas",
+    "newTicket": "Nueva consulta",
+    "subject": "Asunto",
+    "description": "Cuéntanos qué pasó",
+    "send": "Enviar",
+    "mine": "Consultas enviadas",
+    "empty": "Todavía no has enviado consultas.",
+    "reply": "Responder",
+    "replyPlaceholder": "Escribe tu respuesta",
+    "you": "Tú",
+    "fromSupport": "Soporte BusNow",
+    "sendError": "No se pudo enviar. Inténtalo de nuevo.",
+    "signInRequired": "Inicia sesión para escribir a soporte.",
+    "status_open": "Abierta",
+    "status_in_progress": "En revisión",
+    "status_resolved": "Resuelta",
+    "status_closed": "Cerrada"
   }
 }

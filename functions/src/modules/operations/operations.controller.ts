@@ -669,8 +669,9 @@ export const sendTopicNotification = onCall(async (request) => {
 export const createTicket = onCall(async (request) => {
   try {
     const actorUid = await assertSignedIn(request.auth?.uid);
-    const subject = asString(request.data?.subject, "subject");
-    const description = asString(request.data?.description, "description");
+    await checkRateLimit(actorUid, "createTicket", { maxRequests: 5, windowSeconds: 3600 });
+    const subject = asString(request.data?.subject, "subject").slice(0, 120);
+    const description = asString(request.data?.description, "description").slice(0, 2000);
     const priority = asTicketPriority(request.data?.priority);
     const cityId = asOptionalString(request.data?.cityId);
 
@@ -699,7 +700,7 @@ export const createTicket = onCall(async (request) => {
 export const addTicketResponse = onCall(async (request) => {
   try {
     const ticketId = asString(request.data?.ticketId, "ticketId");
-    const message = asString(request.data?.message, "message");
+    const message = asString(request.data?.message, "message").slice(0, 2000);
     const nextStatus = asOptionalString(request.data?.status);
     const access = await assertTicketAccess(ticketId, request.auth?.uid);
 

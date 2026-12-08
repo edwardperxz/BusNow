@@ -1,4 +1,4 @@
-import { onSnapshot, collection, query } from 'firebase/firestore';
+import { onSnapshot, collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { httpsCallable } from 'firebase/functions';
 import { auth, db, fn } from './firebaseApp';
 import { callCallableWithPolicy } from './callableClient';
@@ -142,7 +142,11 @@ class FirebaseBusTrackingService {
     if (DEMO_MODE) {
       return this.startLocalSimulation(callback);
     } else {
-      const q = query(collection(db, 'buses'));
+      // El filtro va en la consulta: Firestore cobra cada posición que entrega, así que quien mira
+      // una ruta no debe recibir las demás.
+      const q = options?.routeId
+        ? query(collection(db, 'buses'), where('routeId', '==', options.routeId))
+        : query(collection(db, 'buses'));
       const unsubscribe = onSnapshot(
         q,
         (snapshot) => {
@@ -158,10 +162,6 @@ class FirebaseBusTrackingService {
 
             const status = data.status as BusLocation['status'];
             const isActive = data.isActive !== false && status !== 'inactive';
-
-            if (options?.routeId && data.routeId !== options.routeId) {
-              return;
-            }
 
             if (options?.onlyActive !== false && !isActive) {
               return;
@@ -190,6 +190,13 @@ class FirebaseBusTrackingService {
       this.unsubscribes.push(unsubscribe);
       return unsubscribe;
     }
+  }
+
+  /** Cuántos buses están en servicio, sin descargar sus posiciones. */
+  async countActiveBuses(): Promise<number> {
+    if (DEMO_MODE) return 1;
+    const snapshot = await getCountFromServer(query(collection(db, 'buses'), where('isActive', '==', true)));
+    return snapshot.data().count;
   }
 
   cleanup() {

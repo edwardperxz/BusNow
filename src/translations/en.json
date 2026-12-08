@@ -687,5 +687,29 @@
     "checkingRoutes": "Checking the routes…",
     "boarding": "Boarding passengers…",
     "almostThere": "Hang tight, almost there"
+  },
+  "notices": {
+    "title": "Announcements",
+    "empty": "No announcements for now.",
+    "error": "Announcements could not be loaded."
+  },
+  "support": {
+    "title": "My requests",
+    "newTicket": "New request",
+    "subject": "Subject",
+    "description": "Tell us what happened",
+    "send": "Send",
+    "mine": "Sent requests",
+    "empty": "You have not sent any requests yet.",
+    "reply": "Reply",
+    "replyPlaceholder": "Write your reply",
+    "you": "You",
+    "fromSupport": "BusNow support",
+    "sendError": "Could not send. Please try again.",
+    "signInRequired": "Sign in to contact support.",
+    "status_open": "Open",
+    "status_in_progress": "In review",
+    "status_resolved": "Resolved",
+    "status_closed": "Closed"
   }
 }

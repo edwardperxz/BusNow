@@ -1,5 +1,6 @@
 import { matchStops } from './stopSearch';
 import { supabase } from '../utils/supabase';
+import { fetchAllRows } from '../utils/fetchAllRows';
 import {
   haversineDistanceMeters,
   distanceToPolylineMeters,
@@ -316,11 +317,16 @@ async function loadTransportGraphUncached(): Promise<TransportGraph> {
   }
 
   const [routesResponse, terminalsResponse, stopsResponse, routeStopsResponse, segmentsResponse] = await Promise.all([
-    client.from('routes').select('id, name, origin, destination, polyline').order('name'),
-    client.from('terminals').select('id, name, opening_time, closing_time').order('name'),
-    client.from('stops').select('id, name, type, has_shelter, global_index, lat, lng').order('name'),
-    client.from('route_stops').select('route_id, stop_id, stop_order').order('route_id').order('stop_order'),
-    client.from('stop_segments').select('route_id, from_stop, to_stop, avg_seconds, distance_meters').order('route_id'),
+    fetchAllRows((from, to) =>
+      client.from('routes').select('id, name, origin, destination, polyline').order('name').order('id').range(from, to)),
+    fetchAllRows((from, to) =>
+      client.from('terminals').select('id, name, opening_time, closing_time').order('name').order('id').range(from, to)),
+    fetchAllRows((from, to) =>
+      client.from('stops').select('id, name, type, has_shelter, global_index, lat, lng').order('name').order('id').range(from, to)),
+    fetchAllRows((from, to) =>
+      client.from('route_stops').select('route_id, stop_id, stop_order').order('route_id').order('stop_order').order('stop_id').range(from, to)),
+    fetchAllRows((from, to) =>
+      client.from('stop_segments').select('route_id, from_stop, to_stop, avg_seconds, distance_meters').order('route_id').order('id').range(from, to)),
   ]);
 
   // Los errores de Supabase (p. ej. RLS) dejaban el grafo vacío en silencio: ahora se registran.

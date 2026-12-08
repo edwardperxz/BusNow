@@ -18,6 +18,7 @@ import { DEMO_BUS_ID, DEMO_PATH, DEMO_ROUTE_ID, DEMO_STOPS, ENABLE_TEST_FEATURES
 import { buildRouteMapShape } from '../utils/routeShape';
 import { distanceToPolylineMeters } from '../../../utils/geo';
 import { selectBusTowardStop } from '../utils/selectBus';
+import { nearestRouteByShape } from '../utils/nearestRoute';
 import { MapStopMarker } from '../components/OpenFreeMapView.types';
 import { DestinationRouteSuggestion } from '../../../services/supabaseTransport';
 
@@ -96,19 +97,29 @@ export function useMapScreenState() {
     return () => subscription.remove();
   }, [locationDenied]);
 
+  // Solo las funciones de prueba usan el bus simulado; fuera de ellas no debe reabrir la escucha.
+  const testBusLocation = ENABLE_TEST_FEATURES ? simulatedBusLocation : null;
+
   useEffect(() => {
+    // El mapa no dibuja la flota: sin una ruta elegida no hay nada que escuchar. En las funciones de
+    // prueba la ruta se activa sola.
+    if (!activeRouteId && !testBusLocation) {
+      setBuses([]);
+      return;
+    }
+
     const unsubscribe = busTrackingService.onActiveBuses(
       (list) => {
         const nextList = [...list];
         const hasSimulatedBus = nextList.some((bus) => bus.busId === DEMO_BUS_ID);
 
-        if (ENABLE_TEST_FEATURES && !hasSimulatedBus && simulatedBusLocation) {
+        if (!hasSimulatedBus && testBusLocation) {
           nextList.push({
             busId: DEMO_BUS_ID,
             routeId: activeRouteId || 'demo-route',
             driverUid: 'demo-driver',
-            latitude: simulatedBusLocation.latitude,
-            longitude: simulatedBusLocation.longitude,
+            latitude: testBusLocation.latitude,
+            longitude: testBusLocation.longitude,
             heading: 90,
             speed: 35,
             status: 'active',
@@ -119,20 +130,20 @@ export function useMapScreenState() {
         }
 
         setBuses(nextList);
-        if (selectedBusId && !nextList.find((b) => b.busId === selectedBusId)) {
-          setSelectedBusId(null);
-        }
+        setSelectedBusId((current) =>
+          current && !nextList.some((b) => b.busId === current) ? null : current
+        );
       },
       (error) => {
         console.warn('[Map] No se pudieron leer buses desde Firestore. Usando fallback local.', error);
-        if (ENABLE_TEST_FEATURES && simulatedBusLocation) {
+        if (testBusLocation) {
           setBuses([
             {
               busId: DEMO_BUS_ID,
               routeId: activeRouteId || 'demo-route',
               driverUid: 'demo-driver',
-              latitude: simulatedBusLocation.latitude,
-              longitude: simulatedBusLocation.longitude,
+              latitude: testBusLocation.latitude,
+              longitude: testBusLocation.longitude,
               heading: 90,
               speed: 35,
               status: 'active',
@@ -152,7 +163,7 @@ export function useMapScreenState() {
     return () => {
       unsubscribe && unsubscribe();
     };
-  }, [selectedBusId, activeRouteId, simulatedBusLocation]);
+  }, [activeRouteId, testBusLocation]);
 
   // MVP: si no hay buseros reales para la ruta activa, se sintetiza un bus estático en el
   // terminal de origen para poder calcular el ETA. Los buses reales tienen prioridad.
@@ -257,42 +268,31 @@ export function useMapScreenState() {
 
     const selectNearestRoute = async () => {
       try {
-        const candidates = await Promise.all(
-          selectableRoutes.map(async (route) => {
-            // Reutiliza el caché de React Query (['route-detail', id]) en lugar de repedir
-            // el detalle de cada ruta cada vez que cambia el punto de origen del pasajero.
-            const routeDetail = await queryClient.fetchQuery({
-              queryKey: ['route-detail', route.id],
-              queryFn: () => getRouteDetail(route.id),
-              staleTime: 60_000,
-              gcTime: 5 * 60_000,
-            });
-            if (!routeDetail) {
-              return null;
-            }
+        let nearestRouteId = nearestRouteByShape(passengerPoint, selectableRoutes);
 
-            const routeShape = buildRouteMapShape(routeDetail);
-            if (routeShape.coordinates.length === 0) {
-              return null;
-            }
-
-            return {
-              routeId: route.id,
-              distanceMeters: distanceToPolylineMeters(passengerPoint, routeShape.coordinates),
-            };
-          })
-        );
-
-        const validCandidates = candidates.filter((candidate): candidate is { routeId: string; distanceMeters: number } => Boolean(candidate));
-        if (validCandidates.length === 0 || cancelled) {
-          return;
+        // Solo si ninguna ruta trae trazado se recurre a sus paradas, pidiendo cada detalle.
+        if (!nearestRouteId) {
+          const candidates = await Promise.all(
+            selectableRoutes.map(async (route) => {
+              const routeDetail = await queryClient.fetchQuery({
+                queryKey: ['route-detail', route.id],
+                queryFn: () => getRouteDetail(route.id),
+                staleTime: 60_000,
+                gcTime: 5 * 60_000,
+              });
+              const coordinates = routeDetail ? buildRouteMapShape(routeDetail).coordinates : [];
+              return coordinates.length
+                ? { routeId: route.id, distanceMeters: distanceToPolylineMeters(passengerPoint, coordinates) }
+                : null;
+            })
+          );
+          const valid = candidates.filter((c): c is { routeId: string; distanceMeters: number } => Boolean(c));
+          valid.sort((a, b) => a.distanceMeters - b.distanceMeters);
+          nearestRouteId = valid[0]?.routeId ?? null;
         }
 
-        validCandidates.sort((a, b) => a.distanceMeters - b.distanceMeters);
-        const nearestRoute = validCandidates[0];
-
-        if (nearestRoute.routeId && nearestRoute.routeId !== activeRouteId) {
-          setActiveRouteId(nearestRoute.routeId);
+        if (!cancelled && nearestRouteId && nearestRouteId !== activeRouteId) {
+          setActiveRouteId(nearestRouteId);
         }
       } catch (error) {
         console.warn('[Map] No se pudo seleccionar la ruta más cercana.', error);

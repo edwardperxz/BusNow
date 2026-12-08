@@ -2,6 +2,7 @@ import { httpsCallable } from 'firebase/functions';
 import { collection, doc, getDoc, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { db, fn } from './firebaseApp';
 import { supabase } from '../utils/supabase';
+import { fetchAllRows } from '../utils/fetchAllRows';
 import type { RouteData, RouteItem } from '../features/routes/types';
 import type { TransportRouteStop, TransportStop } from '../services/supabaseTransport';
 import { resolveWithFallback } from '../utils/resolveWithFallback';
@@ -182,12 +183,15 @@ async function getRoutesFromSupabase(): Promise<RouteItem[]> {
   // Hacemos el JOIN en el cliente porque `routes.origin`/`routes.destination` guardan IDs de
   // terminal (UUID) y `fares` referencia paradas por `stop_order` (from_stop_seq / to_stop_seq).
   const [routesRes, terminalsRes, routeStopsRes, stopsRes, faresRes] = await Promise.all([
-    client.from('routes').select('id, name, origin, destination, polyline').order('name'),
-    client.from('terminals').select('id, name'),
-    client.from('route_stops').select('route_id, stop_id, stop_order'),
-    client.from('stops').select('id, name'),
+    fetchAllRows((from, to) =>
+      client.from('routes').select('id, name, origin, destination, polyline').order('name').order('id').range(from, to)),
+    fetchAllRows((from, to) => client.from('terminals').select('id, name').order('id').range(from, to)),
+    fetchAllRows((from, to) =>
+      client.from('route_stops').select('route_id, stop_id, stop_order').order('route_id').order('stop_order').order('stop_id').range(from, to)),
+    fetchAllRows((from, to) => client.from('stops').select('id, name').order('id').range(from, to)),
     // `fares` es opcional: si la tabla no existe o RLS la bloquea, seguimos sin tarifas.
-    client.from('fares').select('route_id, from_stop_seq, to_stop_seq, price_general, price_student'),
+    fetchAllRows((from, to) =>
+      client.from('fares').select('route_id, from_stop_seq, to_stop_seq, price_general, price_student').order('id').range(from, to)),
   ]);
 
   if (routesRes.error) {

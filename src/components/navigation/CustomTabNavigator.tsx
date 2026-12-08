@@ -13,6 +13,8 @@ import FavoritesScreen from '../../screens/FavoritesScreen';
 import ProfileScreen from '../../screens/ProfileScreen';
 import SearchHistoryScreen from '../../screens/SearchHistoryScreen';
 import FAQScreen from '../../screens/FAQScreen';
+import NoticesScreen from '../../screens/NoticesScreen';
+import SupportScreen from '../../screens/SupportScreen';
 import PrivacyPolicyScreen from '../../screens/PrivacyPolicyScreen';
 import TermsScreen from '../../screens/TermsScreen';
 import HamburgerMenu from './HamburgerMenu';
@@ -34,7 +36,7 @@ import { getLandingScreenForRole } from '../../navigation/landing';
  * Pantallas que un conductor en servicio sí puede abrir sin salir del modo conductor.
  * El resto se redirige al panel de servicio.
  */
-const DRIVER_ALLOWED_SCREENS: AppScreen[] = ['driver', 'settings', 'faq', 'privacy', 'terms'];
+const DRIVER_ALLOWED_SCREENS: AppScreen[] = ['driver', 'settings', 'faq', 'privacy', 'terms', 'notices', 'support'];
 
 const CustomTabNavigator: React.FC = () => {
   const { profile, loading, isAnonymous, signOut } = useAuth();
@@ -334,6 +336,10 @@ const CustomTabNavigator: React.FC = () => {
         return <SearchHistoryScreen navigation={{ navigate: navigateTo, goBack }} />;
       case 'profile':
         return <ProfileScreen navigation={{ navigate: navigateTo, goBack }} />;
+      case 'notices':
+        return <NoticesScreen navigation={{ navigate: navigateTo, goBack }} />;
+      case 'support':
+        return <SupportScreen navigation={{ navigate: navigateTo, goBack }} />;
       case 'faq':
         return <FAQScreen navigation={{ navigate: navigateTo, goBack }} />;
       case 'privacy':
@@ -359,7 +365,7 @@ const CustomTabNavigator: React.FC = () => {
   };
 
   /** Pantallas con su propio header (back propio) — ocultan la hamburguesa */
-  const screensWithoutHamburger: AppScreen[] = ['settings', 'auth', 'faq', 'privacy', 'terms', 'favorites', 'search-history', 'profile'];
+  const screensWithoutHamburger: AppScreen[] = ['settings', 'auth', 'faq', 'privacy', 'terms', 'favorites', 'search-history', 'profile', 'notices', 'support'];
   const hideHamburger = screensWithoutHamburger.includes(activeScreen);
   // El panel del conductor tiene su propio botón de menú integrado en la barra superior,
   // así que se oculta el botón flotante global para que no tape el contenido.
