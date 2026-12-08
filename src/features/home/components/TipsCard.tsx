@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../../../styles/colors';
 
 interface TipsCardProps {
@@ -16,7 +17,7 @@ export default function TipsCard({ colors, title, description }: TipsCardProps) 
         borderRadius: 20,
         padding: CommonStyles.spacing.lg,
         alignItems: 'center',
-        marginBottom: CommonStyles.spacing.xxl,
+        marginBottom: CommonStyles.spacing.lg,
         borderWidth: 1,
         borderColor: `${colors.accent}18`,
         shadowColor: '#000',
@@ -37,7 +38,7 @@ export default function TipsCard({ colors, title, description }: TipsCardProps) 
           marginBottom: CommonStyles.spacing.md,
         }}
       >
-        <Text style={{ fontSize: 20, color: colors.accent }}>💡</Text>
+        <Ionicons name="bulb-outline" size={26} color={colors.accentText} />
       </View>
 
       <Text

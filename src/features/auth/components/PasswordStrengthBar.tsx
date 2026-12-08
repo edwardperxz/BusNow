@@ -16,7 +16,7 @@ export default function PasswordStrengthBar({ colors, strength }: PasswordStreng
   const config: Record<PasswordStrength, { segments: number; color: string; label: string }> = {
     weak: { segments: 1, color: colors.error, label: t('auth.passwordStrengthWeak') },
     medium: { segments: 2, color: colors.accent, label: t('auth.passwordStrengthMedium') },
-    strong: { segments: 3, color: colors.primary, label: t('auth.passwordStrengthStrong') },
+    strong: { segments: 3, color: colors.primaryText, label: t('auth.passwordStrengthStrong') },
   };
 
   const { segments, color, label } = config[strength];

@@ -17,7 +17,7 @@ export default function RouteIncidentsCard({ colors, routeId }: RouteIncidentsCa
   const { incidents, loading, failed, refetch } = useActiveIncidents(routeId);
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.white }]}>
+    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}>
       <Text style={[styles.title, { color: colors.gray500 }]}>{t('incidents.title')}</Text>
       {loading ? (
         <Text style={[styles.message, { color: colors.gray500 }]}>{t('incidents.loading')}</Text>
@@ -27,7 +27,7 @@ export default function RouteIncidentsCard({ colors, routeId }: RouteIncidentsCa
             {t('incidents.error')}
           </Text>
           <Pressable onPress={refetch} accessibilityRole="button" hitSlop={10}>
-            <Text style={[styles.retry, { color: colors.primary }]}>{t('common.retry')}</Text>
+            <Text style={[styles.retry, { color: colors.primaryText }]}>{t('common.retry')}</Text>
           </Pressable>
         </View>
       ) : incidents.length === 0 ? (

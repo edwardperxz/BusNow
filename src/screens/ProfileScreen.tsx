@@ -15,6 +15,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
+import AppHeader from '../components/ui/AppHeader';
+import EmptyState from '../components/ui/EmptyState';
+import { contentWidth } from '../styles/tokens';
 import { useAuth } from '../context/AuthContext';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { AppNavigation } from '../types/navigation';
@@ -187,24 +190,13 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
   };
 
   const renderAnonymous = () => (
-    <View style={styles.emptyContainer}>
-      <Ionicons name="lock-closed-outline" size={48} color={colors.gray300} />
-      <Text style={[styles.emptyTitle, { color: colors.gray500 }]}>
-        {t('profile.loginRequired')}
-      </Text>
-      <Text style={[styles.emptySubtitle, { color: colors.gray400 }]}>
-        {t('profile.loginSubtitle')}
-      </Text>
-      <TouchableOpacity
-        onPress={() => navigation.navigate('auth')}
-        style={[styles.loginButton, { backgroundColor: colors.primary }]}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.loginButtonText}>
-          {t('auth.loginButton')}
-        </Text>
-      </TouchableOpacity>
-    </View>
+    <EmptyState
+      icon="lock-closed-outline"
+      title={t('profile.loginRequired')}
+      description={t('profile.loginSubtitle')}
+      actionLabel={t('auth.loginButton')}
+      onAction={() => navigation.navigate('auth')}
+    />
   );
 
   const getInitial = (): string => {
@@ -213,21 +205,8 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.gray100 }]}>
-      {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.white }]}>
-        <Pressable
-          onPress={handleBack}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel={t('common.back')}
-        >
-          <Ionicons name="arrow-back" size={22} color={colors.primary} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.gray800 }]} numberOfLines={1}>
-          {t('profile.title')}
-        </Text>
-      </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['bottom']}>
+      <AppHeader title={t('profile.title')} onBack={handleBack} />
 
       {isAnonymous || !profile ? (
         renderAnonymous()
@@ -247,8 +226,8 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
               {profile.name || t('profile.noName')}
             </Text>
             <View style={[styles.roleBadge, { backgroundColor: `${colors.primary}15` }]}>
-              <Ionicons name={getRoleBadgeIcon() as any} size={14} color={colors.primary} />
-              <Text style={[styles.roleBadgeText, { color: colors.primary }]}>
+              <Ionicons name={getRoleBadgeIcon() as any} size={14} color={colors.primaryText} />
+              <Text style={[styles.roleBadgeText, { color: colors.primaryText }]}>
                 {getRoleBadgeLabel()}
               </Text>
             </View>
@@ -256,13 +235,13 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
 
           {/* Personal Info */}
           <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.gray400 }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
               {t('profile.personalInfo')}
             </Text>
-            <View style={[styles.infoCard, { backgroundColor: colors.white }]}>
+            <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
               {/* Name */}
               <View style={styles.infoRow}>
-                <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
                   {t('profile.name')}
                 </Text>
                 {editingName ? (
@@ -309,7 +288,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
                       <Ionicons name="close-circle-outline" size={22} color={colors.gray400} />
                     </TouchableOpacity>
                   </View>
-                  <Text style={[styles.editHint, { color: colors.gray400 }]}>
+                  <Text style={[styles.editHint, { color: colors.textMuted }]}>
                     {t('profile.editNameHint')}
                   </Text>
                   </>
@@ -324,7 +303,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
                     <Text style={[styles.infoValue, { color: colors.gray800 }]} numberOfLines={1}>
                       {profile.name || t('profile.noName')}
                     </Text>
-                    <Ionicons name="pencil-outline" size={16} color={colors.primary} />
+                    <Ionicons name="pencil-outline" size={16} color={colors.primaryText} />
                   </TouchableOpacity>
                 )}
               </View>
@@ -333,7 +312,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
 
               {/* Email */}
               <View style={styles.infoRow}>
-                <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
                   {t('profile.email')}
                 </Text>
                 <Text style={[styles.infoValue, { color: colors.gray800 }]} numberOfLines={1}>
@@ -345,11 +324,11 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
 
               {/* Role */}
               <View style={styles.infoRow}>
-                <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
                   {t('profile.role')}
                 </Text>
                 <View style={styles.roleInfoRow}>
-                  <Ionicons name={getRoleBadgeIcon() as any} size={16} color={colors.primary} style={{ marginRight: 6 }} />
+                  <Ionicons name={getRoleBadgeIcon() as any} size={16} color={colors.primaryText} style={{ marginRight: 6 }} />
                   <Text style={[styles.infoValue, { color: colors.gray800 }]}>
                     {getRoleBadgeLabel()}
                   </Text>
@@ -361,11 +340,11 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
                 <>
                   <View style={[styles.divider, { backgroundColor: colors.gray200 }]} />
                   <View style={styles.infoRow}>
-                    <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                    <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
                       {t('profile.busNumber')}
                     </Text>
                     <View style={styles.roleInfoRow}>
-                      <Ionicons name="bus-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+                      <Ionicons name="bus-outline" size={16} color={colors.primaryText} style={{ marginRight: 6 }} />
                       <Text style={[styles.infoValue, { color: colors.gray800 }]}>
                         {profile.busNumber}
                       </Text>
@@ -379,7 +358,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
                 <>
                   <View style={[styles.divider, { backgroundColor: colors.gray200 }]} />
                   <View style={styles.infoRow}>
-                    <Text style={[styles.infoLabel, { color: colors.gray400 }]}>
+                    <Text style={[styles.infoLabel, { color: colors.textMuted }]}>
                       {t('profile.memberSince')}
                     </Text>
                     <Text style={[styles.infoValue, { color: colors.gray800 }]}>
@@ -393,16 +372,16 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
 
           {/* Preferences */}
           <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.gray400 }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
               {t('profile.preferences')}
             </Text>
             <TouchableOpacity
               onPress={() => navigation.navigate('settings')}
-              style={[styles.actionCard, { backgroundColor: colors.white }]}
+              style={[styles.actionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
               activeOpacity={0.7}
             >
-              <View style={[styles.actionIconContainer, { backgroundColor: `${colors.secondary}12` }]}>
-                <Ionicons name="settings-outline" size={20} color={colors.secondary} />
+              <View style={[styles.actionIconContainer, { backgroundColor: colors.primarySoft }]}>
+                <Ionicons name="settings-outline" size={20} color={colors.primaryText} />
               </View>
               <Text style={[styles.actionLabel, { color: colors.gray800 }]}>
                 {t('profile.goToSettings')}
@@ -413,24 +392,24 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
 
           {/* Account Actions */}
           <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: colors.gray400 }]}>
+            <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
               {t('profile.accountActions')}
             </Text>
             {profile.email ? (
               <TouchableOpacity
                 onPress={handleChangePassword}
                 disabled={sendingReset}
-                style={[styles.actionCard, { backgroundColor: colors.white, opacity: sendingReset ? 0.6 : 1 }]}
+                style={[styles.actionCard, { backgroundColor: colors.surface, borderColor: colors.border, opacity: sendingReset ? 0.6 : 1 }]}
                 activeOpacity={0.7}
               >
-                <View style={[styles.actionIconContainer, { backgroundColor: `${colors.secondary}12` }]}>
-                  <Ionicons name="key-outline" size={20} color={colors.secondary} />
+                <View style={[styles.actionIconContainer, { backgroundColor: colors.primarySoft }]}>
+                  <Ionicons name="key-outline" size={20} color={colors.primaryText} />
                 </View>
                 <Text style={[styles.actionLabel, { color: colors.gray800 }]}>
                   {t('profile.changePassword')}
                 </Text>
                 {sendingReset ? (
-                  <ActivityIndicator size="small" color={colors.secondary} />
+                  <ActivityIndicator size="small" color={colors.primaryText} />
                 ) : (
                   <Ionicons name="chevron-forward" size={18} color={colors.gray300} />
                 )}
@@ -438,7 +417,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
             ) : null}
             <TouchableOpacity
               onPress={handleLogout}
-              style={[styles.actionCard, styles.logoutCard, { backgroundColor: colors.white }]}
+              style={[styles.actionCard, { backgroundColor: colors.surface, borderColor: colors.errorSoft }]}
               activeOpacity={0.7}
             >
               <View style={[styles.actionIconContainer, { backgroundColor: `${colors.error}12` }]}>
@@ -450,7 +429,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
             </TouchableOpacity>
 
             {confirmingDeletion ? (
-              <View style={[styles.infoCard, { backgroundColor: colors.white }]}>
+              <View style={[styles.infoCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                 <Text style={[styles.infoValue, { color: colors.gray800 }]}>
                   {t('profile.deleteAccountPasswordPrompt')}
                 </Text>
@@ -501,7 +480,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
             ) : (
               <TouchableOpacity
                 onPress={handleDeleteAccount}
-                style={[styles.actionCard, { backgroundColor: colors.white }]}
+                style={[styles.actionCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
                 accessibilityRole="button"
                 activeOpacity={0.7}
               >
@@ -528,56 +507,16 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    ...CommonStyles.cardShadow,
-  },
-  backButton: {
-    padding: 8,
-    marginRight: 12,
-  },
-  headerTitle: {
-    ...CommonStyles.typography.h2,
-    flex: 1,
-  },
   scrollContent: {
+    width: '100%',
+    maxWidth: contentWidth.reading,
+    alignSelf: 'center',
     paddingTop: 16,
     paddingBottom: 24,
-  },
-  emptyContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 80,
-    paddingHorizontal: 32,
-  },
-  emptyTitle: {
-    ...CommonStyles.typography.h3,
-    textAlign: 'center',
-    marginTop: 16,
-  },
-  emptySubtitle: {
-    ...CommonStyles.typography.body,
-    textAlign: 'center',
-    marginTop: 8,
   },
   editHint: {
     ...CommonStyles.typography.small,
     marginTop: 8,
-  },
-  loginButton: {
-    marginTop: 24,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  loginButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 16,
   },
   avatarSection: {
     alignItems: 'center',
@@ -625,8 +564,7 @@ const styles = StyleSheet.create({
   infoCard: {
     borderRadius: 14,
     padding: 16,
-    gap: 0,
-    ...CommonStyles.cardShadow,
+    borderWidth: 1,
   },
   infoRow: {
     paddingVertical: 12,
@@ -678,7 +616,8 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 14,
     marginBottom: 10,
-    ...CommonStyles.cardShadow,
+    minHeight: 60,
+    borderWidth: 1,
   },
   actionIconContainer: {
     width: 40,
@@ -691,10 +630,6 @@ const styles = StyleSheet.create({
   actionLabel: {
     ...CommonStyles.typography.bodyMedium,
     flex: 1,
-  },
-  logoutCard: {
-    borderColor: `${getTheme(false).error}30`,
-    borderWidth: 1,
   },
   deletePasswordInput: {
     borderWidth: 1,

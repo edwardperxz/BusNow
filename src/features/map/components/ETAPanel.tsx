@@ -20,18 +20,15 @@ import { useNearbyBoardingOptions, type NearbyBoardingOption } from '../../../ho
 import { useMapScreenState } from '../hooks/useMapScreenState';
 import { selectBusTowardStop, allBusesPassedStop, countStopsBetween } from '../utils/selectBus';
 import { formatArrivalTime, formatEtaMinutes, getFriendlyEtaError, remainingSeconds } from '../utils/eta';
-import { CommonStyles } from '../../../styles/colors';
+import { Brand, CommonStyles } from '../../../styles/colors';
+import { contentWidth, radius, type } from '../../../styles/tokens';
+import AppHeader from '../../../components/ui/AppHeader';
 import { getDeviceId } from '../../../utils/deviceId';
 import { consumeMapUsage } from '../../../services/mapUsageService';
 import { encodePolyline } from '../../../utils/polyline';
 import type { MapCoordinate } from '../types';
 import ArrivalAlertControl, { useArrivalAlert } from '../../arrivalAlert/ArrivalAlertControl';
 import { arrivalAlertKey } from '../../arrivalAlert/arrivalAlert';
-
-// El botón hamburguesa (CustomTabNavigator) flota en la esquina superior izquierda con estas
-// medidas fijas. El header del panel reserva ese espacio para no quedar tapado por él.
-const HAMBURGER_TOP = Platform.OS === 'ios' ? 54 : 44;
-const HAMBURGER_BUTTON_SIZE = 46;
 
 // Tiempo que una tarjeta "el bus ya pasó" permanece visible antes de retirarse de la lista.
 const PASSED_CARD_TTL_MS = 45_000; // 45 s
@@ -384,7 +381,7 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
         accessibilityRole="button"
         accessibilityLabel={t('eta.viewMap')}
       >
-        <Ionicons name="map-outline" size={20} color="#FFFFFF" />
+        <Ionicons name="map-outline" size={20} color={colors.onPrimary} />
         <Text style={styles.mapButtonText}>{t('eta.viewMap')}</Text>
       </TouchableOpacity>
     ) : null;
@@ -393,7 +390,7 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
   const renderMapWithoutLocation = () =>
     onOpenMap ? (
       <TouchableOpacity style={styles.deniedSecondaryAction} onPress={onOpenMap} accessibilityRole="button">
-        <Text style={[styles.deniedSecondaryActionText, { color: colors.primary }]}>
+        <Text style={[styles.deniedSecondaryActionText, { color: colors.primaryText }]}>
           {t('eta.useMapWithoutLocation')}
         </Text>
       </TouchableOpacity>
@@ -448,6 +445,7 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
   } else if (selected) {
     // Paso 2: detalle con el tiempo de llegada del bus a la parada elegida.
     body = (
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.listContent}>
       <EtaDetail
         option={selected}
         colors={colors}
@@ -471,6 +469,7 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
         alertControl={<ArrivalAlertControl colors={colors} alert={arrivalAlert} />}
         expandButton={renderExpandButton()}
       />
+      </ScrollView>
     );
   } else if (optionsLoading && visibleOptions.length === 0) {
     body = (
@@ -537,26 +536,18 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
   }
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.gray100 }]} edges={['left', 'right']}>
-      {/* Header como barra superior: deja libre la esquina superior izquierda para la hamburguesa. */}
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.headerTitle, { color: colors.gray900 }]} numberOfLines={1}>
-            {t('eta.title')}
-          </Text>
-          <Text style={[styles.headerSubtitle, { color: colors.gray500 }]} numberOfLines={1}>
-            {t('eta.subtitle')}
-          </Text>
-        </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['left', 'right', 'bottom']}>
+      {/* El hueco de la izquierda es para el botón de menú, que flota sobre la cabecera. */}
+      <AppHeader title={t('eta.title')} subtitle={t('eta.subtitle')} reserveLeading>
         {typeof guestUsageRemaining === 'number' && guestUsageRemaining > 0 ? (
-          <View style={[styles.guestUsageBadge, { backgroundColor: `${colors.accent}12` }]}>
-            <Ionicons name="flash-outline" size={12} color={colors.accent} />
-            <Text style={[styles.guestUsageText, { color: colors.gray600 }]}>
+          <View style={[styles.guestUsageBadge, { backgroundColor: colors.headerControl }]}>
+            <Ionicons name="flash" size={12} color={colors.accent} />
+            <Text style={[styles.guestUsageText, { color: colors.onHeader }]}>
               {guestUsageRemaining} {t('auth.guestTrialRemainingSuffix')}
             </Text>
           </View>
         ) : null}
-      </View>
+      </AppHeader>
       <View style={styles.content}>{body}</View>
     </SafeAreaView>
   );
@@ -589,7 +580,7 @@ function BoardingCard({ option, colors, t, passed, remainingSeconds: remaining, 
   // Solo el estado "ya pasó" bloquea la tarjeta; seguir una ruta ya seguida no cuesta cupo extra.
   const disabled = passed;
   // Color de acento de la tarjeta: rojo cuando el bus ya pasó, primario en caso normal.
-  const accent = passed ? colors.error : colors.primary;
+  const accent = passed ? colors.error : colors.primaryText;
   const accessibilityLabel = passed
     ? `${route.name} · ${t('eta.busPassed')}`
     : showsEta
@@ -599,7 +590,7 @@ function BoardingCard({ option, colors, t, passed, remainingSeconds: remaining, 
     <TouchableOpacity
       style={[
         styles.card,
-        { backgroundColor: colors.white, borderColor: `${accent}14` },
+        { backgroundColor: colors.surface, borderColor: colors.border },
         passed && styles.cardPassed,
       ]}
       onPress={onPress}
@@ -636,9 +627,9 @@ function BoardingCard({ option, colors, t, passed, remainingSeconds: remaining, 
       <View style={styles.cardTrailing}>
         {showsEta ? (
           // Ruta en seguimiento: el tiempo en vivo ocupa el lugar del indicador de selección.
-          <View style={[styles.cardEtaPill, { backgroundColor: `${colors.primary}12` }]}>
-            <Ionicons name="time" size={14} color={colors.primary} />
-            <Text style={[styles.cardEtaText, { color: colors.primary }]} numberOfLines={1}>
+          <View style={[styles.cardEtaPill, { backgroundColor: colors.accentSoft }]}>
+            <Ionicons name="time" size={14} color={colors.accentText} />
+            <Text style={[styles.cardEtaText, { color: colors.accentText }]} numberOfLines={1}>
               {etaText}
             </Text>
           </View>
@@ -718,6 +709,17 @@ function EtaDetail({
   expandButton,
 }: EtaDetailProps) {
   const { route, stop } = option;
+  // La tarjeta es el letrero del bus: fondo verde, cifras en ámbar y texto claro en ambos temas.
+  const board = {
+    ...colors,
+    gray900: Brand.amber300,
+    gray700: Brand.white,
+    gray600: 'rgba(255,255,255,0.86)',
+    gray500: 'rgba(255,255,255,0.74)',
+    gray400: 'rgba(255,255,255,0.6)',
+    primaryText: Brand.amber300,
+    error: '#FFB4AB',
+  };
   const directionLabel = `${route.originTerminalName || route.origin} → ${route.destinationTerminalName || route.destination}`;
   // Con parada: nombre de la parada. Sin parada: punto de abordaje sobre la ruta (proyección).
   const boardingValue = stop ? stop.name : t('eta.boardingOnRoute');
@@ -727,38 +729,38 @@ function EtaDetail({
     // El bus ya rebasó la parada de abordaje: no hay ETA que ofrecer, se informa que se fue.
     etaContent = (
       <>
-        <Ionicons name="close-circle-outline" size={32} color={colors.error} />
-        <Text style={[styles.noBusText, { color: colors.error }]}>{t('eta.busPassed')}</Text>
-        <Text style={[styles.hintText, { color: colors.gray500 }]}>{t('eta.busPassedHint')}</Text>
+        <Ionicons name="close-circle-outline" size={32} color={board.error} />
+        <Text style={[styles.noBusText, { color: board.error }]}>{t('eta.busPassed')}</Text>
+        <Text style={[styles.hintText, { color: board.gray500 }]}>{t('eta.busPassedHint')}</Text>
       </>
     );
   } else if (busFixStale) {
     // El bus dejó de reportar: seguir contando sobre su última posición sería inventar un número.
     etaContent = (
       <>
-        <Ionicons name="cellular-outline" size={32} color={colors.gray400} />
-        <Text style={[styles.noBusText, { color: colors.gray700 }]}>{t('eta.busSignalLost')}</Text>
-        <Text style={[styles.hintText, { color: colors.gray500 }]}>{t('eta.busSignalLostHint')}</Text>
+        <Ionicons name="cellular-outline" size={32} color={board.gray400} />
+        <Text style={[styles.noBusText, { color: board.gray700 }]}>{t('eta.busSignalLost')}</Text>
+        <Text style={[styles.hintText, { color: board.gray500 }]}>{t('eta.busSignalLostHint')}</Text>
       </>
     );
   } else if (!hasBus) {
     etaContent = (
       <>
-        <Text style={[styles.noBusText, { color: colors.gray700 }]}>{t('map.noBusesActive')}</Text>
-        <Text style={[styles.hintText, { color: colors.gray500 }]}>{t('map.noBusesHint')}</Text>
+        <Text style={[styles.noBusText, { color: board.gray700 }]}>{t('map.noBusesActive')}</Text>
+        <Text style={[styles.hintText, { color: board.gray500 }]}>{t('map.noBusesHint')}</Text>
       </>
     );
   } else if (etaLoading && !eta) {
-    etaContent = <Text style={[styles.etaHero, { color: colors.gray400 }]}>{t('map.calculating')}</Text>;
+    etaContent = <Text style={[styles.etaHero, { color: board.gray400 }]}>{t('map.calculating')}</Text>;
   } else if (etaError && !eta) {
     etaContent = (
       <>
-        <Text style={[styles.errorText, { color: colors.gray700 }]}>{getFriendlyEtaError(etaError, t)}</Text>
+        <Text style={[styles.errorText, { color: board.gray700 }]}>{getFriendlyEtaError(etaError, t)}</Text>
         <TouchableOpacity
           style={[
             styles.secondaryButton,
-            { borderColor: colors.primary },
-            retryDisabled && { borderColor: colors.gray300, opacity: 0.6 },
+            { borderColor: Brand.amber300 },
+            retryDisabled && { borderColor: board.gray400, opacity: 0.6 },
           ]}
           onPress={onRetry}
           disabled={retryDisabled}
@@ -767,8 +769,8 @@ function EtaDetail({
           accessibilityLabel={t('map.arrivalRetry')}
           accessibilityState={{ disabled: retryDisabled }}
         >
-          <Ionicons name="refresh" size={16} color={retryDisabled ? colors.gray400 : colors.primary} />
-          <Text style={[styles.secondaryButtonText, { color: retryDisabled ? colors.gray400 : colors.primary }]}>
+          <Ionicons name="refresh" size={16} color={retryDisabled ? board.gray400 : board.primaryText} />
+          <Text style={[styles.secondaryButtonText, { color: retryDisabled ? board.gray400 : board.primaryText }]}>
             {t('map.arrivalRetry')}
           </Text>
         </TouchableOpacity>
@@ -779,75 +781,71 @@ function EtaDetail({
     const confidence = CONFIDENCE[source ?? 'estimate'];
     etaContent = (
       <>
-        <Text style={[styles.etaLabel, { color: colors.gray500 }]}>{t('map.busArrivalHeadline')}</Text>
+        <Text style={[styles.etaLabel, { color: board.gray500 }]}>{t('map.busArrivalHeadline')}</Text>
         {/* Lo único grande de la pantalla: los minutos que faltan. El "±" va pegado (p. ej. "±5 min")
             para que no se lea como un rango. Por debajo del minuto se dice "está llegando". */}
         {minutes === null ? (
-          <Text style={[styles.etaHero, { color: colors.gray900 }]}>{t('eta.arrivingNow')}</Text>
+          <Text style={[styles.etaHero, { color: board.gray900 }]}>{t('eta.arrivingNow')}</Text>
         ) : (
-          <Text style={[styles.etaHero, { color: colors.gray900 }]}>±{minutes} min</Text>
+          <Text style={[styles.etaHero, { color: board.gray900 }]}>±{minutes} min</Text>
         )}
         {arrivalTime ? (
-          <Text style={[styles.arrivalText, { color: colors.gray600 }]}>
+          <Text style={[styles.arrivalText, { color: board.gray600 }]}>
             {t('eta.arrivesAt')} {arrivalTime}
           </Text>
         ) : null}
         {/* Indicador sutil de confianza: un punto y una palabra, sin factores ni distancias. */}
         <View style={styles.liveRow}>
           <View style={[styles.liveDot, { backgroundColor: confidence.color }]} />
-          <Text style={[styles.hintText, { color: colors.gray500, marginTop: 0 }]}>
+          <Text style={[styles.hintText, { color: board.gray500, marginTop: 0 }]}>
             {t(confidence.key)}
           </Text>
         </View>
       </>
     );
   } else {
-    etaContent = <Text style={[styles.hintText, { color: colors.gray500 }]}>{t('map.calculating')}</Text>;
+    etaContent = <Text style={[styles.hintText, { color: board.gray500 }]}>{t('map.calculating')}</Text>;
   }
 
   return (
     <>
-      <View style={[styles.etaCard, { backgroundColor: colors.white, borderColor: `${colors.primary}1F` }]}>
-        <View style={[styles.busIcon, { backgroundColor: `${colors.primary}14` }]}>
-          <Ionicons name="bus" size={32} color={colors.primary} />
-        </View>
-
-        <Text style={[styles.routeName, { color: colors.primary }]} numberOfLines={1}>
+      <View style={[styles.etaCard, { backgroundColor: Brand.green800 }]}>
+        <Text style={[type.overline, styles.routeName, { color: Brand.white }]} numberOfLines={2}>
           {route.name}
         </Text>
 
         <View style={styles.etaContent}>{etaContent}</View>
 
-        {alertControl}
-
         <View style={styles.infoRow}>
-          <Ionicons name="location-outline" size={16} color={colors.gray500} />
-          <Text style={[styles.infoText, { color: colors.gray600 }]} numberOfLines={1}>
+          <Ionicons name="location-outline" size={16} color={board.gray500} />
+          <Text style={[styles.infoText, { color: board.gray600 }]} numberOfLines={2}>
             {t('eta.boardingPoint')}: {boardingValue}
           </Text>
         </View>
 
         <View style={styles.infoRow}>
-          <Ionicons name="navigate-outline" size={16} color={colors.gray500} />
-          <Text style={[styles.infoText, { color: colors.gray600 }]} numberOfLines={1}>
+          <Ionicons name="navigate-outline" size={16} color={board.gray500} />
+          <Text style={[styles.infoText, { color: board.gray600 }]} numberOfLines={2}>
             {directionLabel}
           </Text>
         </View>
       </View>
 
+      {alertControl}
+
       {expandButton}
 
       {/* Acción secundaria: recolocada debajo del panel de ETA, con área táctil amplia y buen contraste. */}
       <TouchableOpacity
-        style={[styles.backButton, { backgroundColor: `${colors.primary}10`, borderColor: `${colors.primary}22` }]}
+        style={[styles.backButton, { backgroundColor: colors.primarySoft, borderColor: colors.border }]}
         onPress={onBack}
         activeOpacity={0.8}
         accessibilityRole="button"
         accessibilityLabel={t('eta.back')}
         hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
       >
-        <Ionicons name="chevron-back" size={18} color={colors.primary} />
-        <Text style={[styles.backText, { color: colors.primary }]}>{t('eta.back')}</Text>
+        <Ionicons name="chevron-back" size={18} color={colors.primaryText} />
+        <Text style={[styles.backText, { color: colors.primaryText }]}>{t('eta.back')}</Text>
       </TouchableOpacity>
     </>
   );
@@ -865,30 +863,14 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    // El título arranca por debajo de la hamburguesa (que flota arriba a la izquierda) y comparte
-    // el mismo margen izquierdo que el contenido, para que todo quede alineado y sin solaparse.
-    paddingTop: HAMBURGER_TOP + HAMBURGER_BUTTON_SIZE + CommonStyles.spacing.xs,
-    paddingHorizontal: CommonStyles.spacing.lg,
-    paddingBottom: CommonStyles.spacing.sm,
-  },
-  headerTitle: {
-    fontSize: 24,
-    fontWeight: '800',
-  },
-  headerSubtitle: {
-    fontSize: 14,
-    fontWeight: '500',
-    marginTop: 2,
-  },
   guestUsageBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    borderRadius: 8,
-    paddingHorizontal: 8,
+    gap: 6,
+    borderRadius: radius.pill,
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    marginLeft: 8,
+    marginTop: 10,
     alignSelf: 'flex-start',
   },
   guestUsageText: {
@@ -897,8 +879,11 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-    paddingHorizontal: CommonStyles.spacing.lg,
-    paddingTop: CommonStyles.spacing.sm,
+    width: '100%',
+    maxWidth: contentWidth.reading,
+    alignSelf: 'center',
+    paddingHorizontal: CommonStyles.spacing.md,
+    paddingTop: CommonStyles.spacing.md,
   },
   listHint: {
     fontSize: 14,
@@ -990,11 +975,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 7,
   },
-  cardEtaText: {
-    fontSize: 15,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
+  cardEtaText: { ...type.title, fontSize: 20, lineHeight: 24 },
   // --- Detalle ---
   backButton: {
     flexDirection: 'row',
@@ -1013,27 +994,12 @@ const styles = StyleSheet.create({
   },
   etaCard: {
     borderRadius: 28,
-    borderWidth: 1,
-    paddingVertical: CommonStyles.spacing.xl,
+    paddingVertical: CommonStyles.spacing.lg,
     paddingHorizontal: CommonStyles.spacing.lg,
     alignItems: 'center',
     ...CommonStyles.cardShadow,
   },
-  busIcon: {
-    width: 68,
-    height: 68,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: CommonStyles.spacing.md,
-  },
-  routeName: {
-    fontSize: 13,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
-    marginBottom: 4,
-  },
+  routeName: { textAlign: 'center', marginBottom: 8 },
   etaContent: {
     alignItems: 'center',
     minHeight: 90,
@@ -1043,12 +1009,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  etaHero: {
-    fontSize: 52,
-    fontWeight: '800',
-    letterSpacing: -1,
-    marginTop: 2,
-  },
+  etaHero: { ...type.display, fontSize: 68, lineHeight: 74, textAlign: 'center', marginTop: 2 },
   arrivalText: {
     fontSize: 15,
     fontWeight: '600',

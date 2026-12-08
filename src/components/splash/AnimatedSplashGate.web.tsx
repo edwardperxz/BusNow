@@ -13,7 +13,7 @@ import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
 import { BRAND_LOCKUP, BRAND_LOCKUP_ASPECT_RATIO } from '../brand/BrandLogo';
 import { useAuth } from '../../context/AuthContext';
 
-/** Logo del splash: versión blanca, sobre el fondo negro. */
+/** Logo del splash: versión blanca, sobre el verde de marca. */
 const LOGO = BRAND_LOCKUP.dark;
 
 /** Sonidos de la animación. */
@@ -35,8 +35,8 @@ const ENGINE_SOUND = require('../../../assets/sounds/bus-engine.wav');
 const LOGO_WIDTH = 190;
 /** Alto correspondiente. */
 const LOGO_HEIGHT = Math.round(LOGO_WIDTH / BRAND_LOCKUP_ASPECT_RATIO);
-/** Fondo negro. */
-const SPLASH_BACKGROUND = '#000000';
+/** Verde de marca: el mismo del splash nativo (app.json), para que no haya salto de color. */
+const SPLASH_BACKGROUND = '#003D2D';
 
 /** Duración del pop-in, en ms. */
 const ENTRANCE_DURATION = 480;

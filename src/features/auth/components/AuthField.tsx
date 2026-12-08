@@ -37,8 +37,9 @@ export default function AuthField({
 }: AuthFieldProps) {
   const { t } = useSettings();
   const [secure, setSecure] = useState(isPassword);
+  const [focused, setFocused] = useState(false);
 
-  const borderColor = error ? colors.error : colors.gray300;
+  const borderColor = error ? colors.error : focused ? colors.primaryText : colors.border;
 
   return (
     <View style={styles.wrapper}>
@@ -47,11 +48,19 @@ export default function AuthField({
       <View style={styles.inputRow}>
         <TextInput
           {...props}
+          onFocus={(event) => {
+            setFocused(true);
+            props.onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            props.onBlur?.(event);
+          }}
           secureTextEntry={isPassword ? secure : props.secureTextEntry}
           style={[
             styles.input,
             {
-              backgroundColor: colors.gray100,
+              backgroundColor: colors.background,
               borderColor,
               color: colors.gray900,
               paddingRight: isPassword ? 48 : 16,
@@ -81,7 +90,7 @@ export default function AuthField({
       {error ? (
         <Text style={[styles.message, { color: colors.error }]}>{error}</Text>
       ) : hint ? (
-        <Text style={[styles.message, { color: colors.primary }]}>{hint}</Text>
+        <Text style={[styles.message, { color: colors.primaryText }]}>{hint}</Text>
       ) : null}
     </View>
   );
@@ -101,10 +110,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   input: {
-    height: 56,
+    height: 54,
     fontSize: 16,
     paddingHorizontal: 16,
-    borderWidth: 1,
+    borderWidth: 1.5,
     borderRadius: 14,
   },
   eyeButton: {

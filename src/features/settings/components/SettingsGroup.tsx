@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { CommonStyles, getTheme } from '../../../styles/colors';
+import { radius, type } from '../../../styles/tokens';
 
 interface SettingsGroupProps {
   colors: ReturnType<typeof getTheme>;
@@ -20,10 +21,10 @@ export default function SettingsGroup({ colors, title, children, footer }: Setti
   return (
     <View style={styles.wrapper}>
       {title ? (
-        <Text style={[styles.title, { color: colors.gray500 }]}>{title}</Text>
+        <Text style={[type.overline, styles.title, { color: colors.textMuted }]}>{title}</Text>
       ) : null}
 
-      <View style={[styles.card, { backgroundColor: colors.white }]}>{children}</View>
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>{children}</View>
 
       {footer ? (
         <Text style={[styles.footer, { color: colors.gray500 }]}>{footer}</Text>
@@ -37,17 +38,13 @@ const styles = StyleSheet.create({
     marginBottom: CommonStyles.spacing.lg,
   },
   title: {
-    fontSize: 12,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
     marginBottom: CommonStyles.spacing.sm,
     marginLeft: CommonStyles.spacing.xs,
   },
   card: {
-    borderRadius: CommonStyles.borderRadius.large,
+    borderRadius: radius.lg,
+    borderWidth: 1,
     overflow: 'hidden',
-    ...CommonStyles.cardShadow,
   },
   footer: {
     fontSize: 12,

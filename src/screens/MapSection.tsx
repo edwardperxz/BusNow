@@ -1147,7 +1147,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         {resolvingDestination ? (
           <View pointerEvents="none" style={styles.resolvingOverlay}>
             <View style={[styles.resolvingPill, { backgroundColor: colors.white }]}>
-              <ActivityIndicator size="small" color={colors.primary} />
+              <ActivityIndicator size="small" color={colors.primaryText} />
               <Text style={[styles.resolvingText, { color: colors.gray700 }]}>
                 {t('map.calculating')}
               </Text>

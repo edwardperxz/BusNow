@@ -134,9 +134,9 @@ export default function ArrivalAlertControl({ colors, alert }: ControlProps) {
         <Ionicons
           name={alert.armed ? 'notifications' : 'notifications-outline'}
           size={16}
-          color={alert.armed ? '#FFFFFF' : colors.primary}
+          color={alert.armed ? colors.onPrimary : colors.primaryText}
         />
-        <Text style={[styles.buttonText, { color: alert.armed ? '#FFFFFF' : colors.primary }]}>
+        <Text style={[styles.buttonText, { color: alert.armed ? colors.onPrimary : colors.primaryText }]}>
           {alert.armed ? t('arrivalAlert.cancel') : t('arrivalAlert.arm').replace('{minutes}', minutes)}
         </Text>
       </TouchableOpacity>

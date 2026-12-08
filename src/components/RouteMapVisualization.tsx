@@ -136,18 +136,18 @@ const RouteMapVisualization: React.FC<RouteMapProps> = ({
               styles.stopIcon,
               {
                 backgroundColor: stop.isActive ? '#DC2626' : finalRouteColor,
-                borderColor: colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white,
+                borderColor: colors.onPrimary,
               }
             ]}>
               {stop.isActive ? (
                 <View style={styles.busIndicator}>
                   <View style={[styles.busShape, {
-                    backgroundColor: colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white
+                    backgroundColor: colors.onPrimary
                   }]} />
                 </View>
               ) : (
                 <View style={[styles.stopDot, {
-                  backgroundColor: colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white
+                  backgroundColor: colors.onPrimary
                 }]} />
               )}
             </View>

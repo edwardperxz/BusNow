@@ -29,7 +29,7 @@ export default function RouteDetailLiveStatus({
   const { t } = useSettings();
   const hasBuses = count > 0;
 
-  const accentColor = error ? colors.gray400 : hasBuses ? colors.primary : colors.gray400;
+  const accentColor = error ? colors.gray400 : hasBuses ? colors.primaryText : colors.gray400;
   const iconName = error ? 'cloud-offline-outline' : hasBuses ? 'bus' : 'bus-outline';
 
   const primaryText = (() => {
@@ -49,7 +49,7 @@ export default function RouteDetailLiveStatus({
     <View style={[styles.container, { backgroundColor: colors.white, borderColor: colors.gray200 }]}>
       <View style={[styles.iconWrap, { backgroundColor: `${accentColor}18` }]}>
         {loading ? (
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color={colors.primaryText} />
         ) : (
           <Ionicons name={iconName as keyof typeof Ionicons.glyphMap} size={18} color={accentColor} />
         )}
@@ -58,7 +58,7 @@ export default function RouteDetailLiveStatus({
       <View style={styles.textWrap}>
         <View style={styles.titleRow}>
           <Text style={[styles.title, { color: colors.gray500 }]}>{t('routes.liveTitle')}</Text>
-          {hasBuses && !error ? <View style={[styles.liveDot, { backgroundColor: colors.primary }]} /> : null}
+          {hasBuses && !error ? <View style={[styles.liveDot, { backgroundColor: colors.accent }]} /> : null}
         </View>
         <Text style={[styles.primary, { color: colors.gray800 }]} numberOfLines={1}>
           {primaryText}
@@ -72,7 +72,7 @@ export default function RouteDetailLiveStatus({
 
       {hasBuses && !error ? (
         <View style={[styles.countBadge, { backgroundColor: `${colors.primary}18` }]}>
-          <Text style={[styles.countText, { color: colors.primary }]}>{count}</Text>
+          <Text style={[styles.countText, { color: colors.primaryText }]}>{count}</Text>
         </View>
       ) : null}
     </View>
@@ -83,8 +83,6 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: CommonStyles.spacing.md,
-    marginBottom: CommonStyles.spacing.sm,
     paddingVertical: CommonStyles.spacing.sm,
     paddingHorizontal: CommonStyles.spacing.md,
     borderRadius: 14,
@@ -113,9 +111,9 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   primary: {
     fontSize: 15,

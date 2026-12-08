@@ -18,7 +18,7 @@ import HamburgerMenu from './HamburgerMenu';
 import HamburgerButton from './HamburgerButton';
 import ScreenFade from './ScreenFade';
 import GuestTrialBanner from '../GuestTrialBanner';
-import { BusNowColors, getTheme } from '../../styles/colors';
+import { getTheme } from '../../styles/colors';
 import { useSettings } from '../../context/SettingsContext';
 import { useSearch } from '../../context/SearchContext';
 import { useNavChrome } from '../../context/NavChromeContext';
@@ -203,7 +203,7 @@ const CustomTabNavigator: React.FC = () => {
   if (loading) {
     return (
       <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.gray100 }}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <ActivityIndicator size="large" color={colors.primaryText} />
       </View>
     );
   }
@@ -323,10 +323,11 @@ const CustomTabNavigator: React.FC = () => {
             initialRouteId={pendingRouteId}
             onInitialRouteConsumed={() => setPendingRouteId(null)}
             onExternalBack={goBack}
+            onOpenMenu={toggleMenu}
           />
         );
       case 'home':
-        return <HomeScreen navigation={{ navigate: navigateTo, goBack }} />;
+        return <HomeScreen navigation={{ navigate: navigateTo, goBack }} onOpenMenu={toggleMenu} />;
       case 'settings':
         return <SettingsScreen navigation={{ navigate: navigateTo, goBack }} />;
       case 'favorites':
@@ -364,7 +365,8 @@ const CustomTabNavigator: React.FC = () => {
   const hideHamburger = screensWithoutHamburger.includes(activeScreen);
   // El panel del conductor tiene su propio botón de menú integrado en la barra superior,
   // así que se oculta el botón flotante global para que no tape el contenido.
-  const hideFloatingButton = hideHamburger || activeScreen === 'driver';
+  // 'routes' y 'home' llevan el botón dentro de su cabecera de marca.
+  const hideFloatingButton = hideHamburger || ['driver', 'routes', 'home'].includes(activeScreen);
 
   return (
     <View style={{
@@ -380,10 +382,7 @@ const CustomTabNavigator: React.FC = () => {
 
       {/* Botón hamburguesa */}
       {!hideFloatingButton && !isMenuOpen && searchState !== 'expanded' && !chromeHidden && (
-        <HamburgerButton
-          onPress={toggleMenu}
-          isOpen={isMenuOpen}
-        />
+        <HamburgerButton onPress={toggleMenu} />
       )}
 
       {/* Menú lateral - Solo mostrar si no estamos en configuración ni en pantallas con header propio */}

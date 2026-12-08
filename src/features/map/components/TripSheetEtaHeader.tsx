@@ -201,7 +201,7 @@ function TripSheetEtaHeader({
             {getFriendlyEtaError(error, t)}
           </Text>
           {usageMessage ? (
-            <Text style={[styles.meta, { color: colors.primary, fontSize: metaSize }]}>
+            <Text style={[styles.meta, { color: colors.primaryText, fontSize: metaSize }]}>
               {t('map.limitReachedHint')}
             </Text>
           ) : onRetry ? (
@@ -212,8 +212,8 @@ function TripSheetEtaHeader({
               accessibilityRole="button"
               accessibilityLabel={t('map.arrivalRetry')}
             >
-              <Ionicons name="refresh" size={14} color={colors.primary} />
-              <Text style={[styles.retryText, { color: colors.primary, fontSize: metaSize }]}>
+              <Ionicons name="refresh" size={14} color={colors.primaryText} />
+              <Text style={[styles.retryText, { color: colors.primaryText, fontSize: metaSize }]}>
                 {t('map.arrivalRetry')}
               </Text>
             </TouchableOpacity>

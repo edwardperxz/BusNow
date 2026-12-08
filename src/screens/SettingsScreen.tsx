@@ -10,7 +10,8 @@ import type { PreferenceMode } from '../context/SettingsContext';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { useAuth } from '../context/AuthContext';
 import { AppNavigation } from '../types/navigation';
-import SettingsHeader from '../features/settings/components/SettingsHeader';
+import AppHeader from '../components/ui/AppHeader';
+import { contentWidth } from '../styles/tokens';
 import SettingsGroup from '../features/settings/components/SettingsGroup';
 import SettingsRow from '../features/settings/components/SettingsRow';
 import { SUPPORT_EMAIL } from '../features/settings/content/legal';
@@ -33,9 +34,9 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
 
   // Opciones del selector de modo de visualización (icono + color por modo).
   const preferenceOptions: Array<{ mode: PreferenceMode; icon: string; iconColor: string }> = [
-    { mode: 'eta_only', icon: 'time-outline', iconColor: colors.primary },
-    { mode: 'map_only', icon: 'map-outline', iconColor: colors.secondary },
-    { mode: 'both', icon: 'layers-outline', iconColor: colors.accent },
+    { mode: 'eta_only', icon: 'time-outline', iconColor: colors.primaryText },
+    { mode: 'map_only', icon: 'map-outline', iconColor: colors.primaryText },
+    { mode: 'both', icon: 'layers-outline', iconColor: colors.primaryText },
   ];
   const { isAnonymous, signOut } = useAuth();
   const isDark = theme === 'dark';
@@ -125,8 +126,8 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: colors.gray100 }} edges={['left', 'right']}>
-      <SettingsHeader colors={colors} title={t('settings.title')} onBack={() => (navigation.goBack ? navigation.goBack() : navigation.navigate('map'))} />
+    <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['bottom']}>
+      <AppHeader title={t('settings.title')} onBack={() => (navigation.goBack ? navigation.goBack() : navigation.navigate('map'))} />
 
       <ScrollView
         style={{ flex: 1 }}
@@ -134,6 +135,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           paddingHorizontal: CommonStyles.spacing.md,
           paddingTop: CommonStyles.spacing.lg,
           paddingBottom: CommonStyles.spacing.xxl,
+          width: '100%', maxWidth: contentWidth.reading, alignSelf: 'center',
         }}
       >
         {/* PANTALLA DE INICIO */}
@@ -163,7 +165,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           <SettingsRow
             colors={colors}
             icon="language-outline"
-            iconColor={colors.primary}
+            iconColor={colors.primaryText}
             title={t('settings.language')}
             variant="value"
             value={language === 'es' ? t('settings.spanish') : t('settings.english')}
@@ -176,7 +178,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           <SettingsRow
             colors={colors}
             icon={isDark ? 'moon-outline' : 'sunny-outline'}
-            iconColor={colors.secondary}
+            iconColor={colors.primaryText}
             title={t('settings.theme')}
             subtitle={isDark ? t('settings.darkInterfaceActive') : t('settings.lightInterfaceActive')}
             variant="toggle"
@@ -188,7 +190,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             <SettingsRow
               colors={colors}
               icon="notifications-outline"
-              iconColor={colors.accent}
+              iconColor={colors.primaryText}
               title={t('settings.busArrivalTitle')}
               subtitle={t('settings.busArrivalSubtitle')}
               variant="toggle"
@@ -206,7 +208,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             <SettingsRow
               colors={colors}
               icon="person-outline"
-              iconColor={colors.secondary}
+              iconColor={colors.primaryText}
               title={t('settings.myProfile')}
               variant="nav"
               onPress={() => navigation.navigate('profile')}
@@ -229,7 +231,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           <SettingsRow
             colors={colors}
             icon="help-circle-outline"
-            iconColor={colors.primary}
+            iconColor={colors.primaryText}
             title={t('settings.faq')}
             variant="nav"
             onPress={() => navigation.navigate('faq')}
@@ -237,7 +239,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           <SettingsRow
             colors={colors}
             icon="mail-outline"
-            iconColor={colors.accent}
+            iconColor={colors.primaryText}
             title={t('settings.contact')}
             subtitle={SUPPORT_EMAIL}
             variant="external"
@@ -251,7 +253,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           <SettingsRow
             colors={colors}
             icon="shield-checkmark-outline"
-            iconColor={colors.secondary}
+            iconColor={colors.primaryText}
             title={t('settings.privacyPolicy')}
             variant="nav"
             onPress={() => navigation.navigate('privacy')}
@@ -259,7 +261,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           <SettingsRow
             colors={colors}
             icon="document-text-outline"
-            iconColor={colors.gray500}
+            iconColor={colors.primaryText}
             title={t('settings.terms')}
             variant="nav"
             onPress={() => navigation.navigate('terms')}
@@ -277,7 +279,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           <Text style={[styles.aboutMeta, { color: colors.gray500 }]}>
             {t('settings.appTagline')}
           </Text>
-          <Text style={[styles.aboutMeta, { color: colors.gray400 }]}>{`© ${COPYRIGHT_YEAR} BusNow Team`}</Text>
+          <Text style={[styles.aboutMeta, { color: colors.textMuted }]}>{`© ${COPYRIGHT_YEAR} BusNow Team`}</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

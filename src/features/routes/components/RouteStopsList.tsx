@@ -10,6 +10,8 @@ import StopEtaRow from './StopEtaRow';
 interface RouteStopsListProps {
   colors: ReturnType<typeof getTheme>;
   route: RouteData;
+  /** Color de la línea de la ruta. */
+  accentColor: string;
   selectedStop: string | null;
   setSelectedStop: (stopId: string | null) => void;
   currentTime: Date;
@@ -24,6 +26,7 @@ interface RouteStopsListProps {
 export default function RouteStopsList({
   colors,
   route,
+  accentColor,
   selectedStop,
   setSelectedStop,
   currentTime,
@@ -47,13 +50,13 @@ export default function RouteStopsList({
       case 'soon':
         return colors.accent;
       default:
-        return colors.primary;
+        return colors.primaryText;
     }
   };
 
   return (
     <ScrollView
-      style={[styles.container, { backgroundColor: colors.gray100 }]}
+      style={styles.container}
       contentContainerStyle={styles.content}
       showsVerticalScrollIndicator={false}
     >
@@ -72,10 +75,10 @@ export default function RouteStopsList({
             key={stop.id}
             style={[
               styles.stopItem,
-              { backgroundColor: colors.white },
+              { backgroundColor: colors.surface },
               isHighlighted && {
-                backgroundColor: `${colors.primary}08`,
-                borderColor: colors.primary,
+                backgroundColor: colors.primarySoft,
+                borderColor: colors.primaryText,
                 borderWidth: 1.5,
               },
             ]}
@@ -88,18 +91,18 @@ export default function RouteStopsList({
               {/* Línea de tiempo visual */}
               <View style={styles.timelineColumn}>
                 {isFirst ? (
-                  <View style={[styles.originCircle, { backgroundColor: colors.primary }]}>
-                    <Ionicons name="navigate" size={14} color={colors.white} />
+                  <View style={[styles.originCircle, { backgroundColor: accentColor }]}>
+                    <Ionicons name="navigate" size={14} color={colors.surface} />
                   </View>
                 ) : isLast ? (
                   <View style={[styles.destCircle, { backgroundColor: colors.error }]}>
-                    <Ionicons name="flag" size={12} color={colors.white} />
+                    <Ionicons name="flag" size={12} color={colors.onPrimary} />
                   </View>
                 ) : (
-                  <View style={[styles.dot, { borderColor: colors.gray300, backgroundColor: colors.white }]} />
+                  <View style={[styles.dot, { borderColor: accentColor, backgroundColor: colors.surface }]} />
                 )}
                 {!isLast && (
-                  <View style={[styles.connector, { backgroundColor: colors.gray200 }]} />
+                  <View style={[styles.connector, { backgroundColor: accentColor }]} />
                 )}
               </View>
 
@@ -117,8 +120,8 @@ export default function RouteStopsList({
                 </Text>
                 {isHighlighted && (
                   <View style={[styles.boardingTag, { backgroundColor: `${colors.primary}15` }]}>
-                    <Ionicons name="person-outline" size={10} color={colors.primary} />
-                    <Text style={[styles.boardingTagText, { color: colors.primary }]}>
+                    <Ionicons name="person-outline" size={10} color={colors.primaryText} />
+                    <Text style={[styles.boardingTagText, { color: colors.primaryText }]}>
                       {t('routes.boardingStop')}
                     </Text>
                   </View>
@@ -169,8 +172,9 @@ const styles = StyleSheet.create({
     paddingBottom: CommonStyles.spacing.md,
   },
   stopItem: {
-    borderRadius: 12,
-    marginBottom: 4,
+    borderRadius: 14,
+    marginBottom: 6,
+    minHeight: 52,
     paddingHorizontal: CommonStyles.spacing.md,
     paddingVertical: CommonStyles.spacing.sm,
   },
@@ -205,7 +209,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
   },
   connector: {
-    width: 2,
+    width: 3,
     height: 28,
     borderRadius: 1,
     marginTop: 2,

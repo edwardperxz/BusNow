@@ -638,7 +638,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
               { backgroundColor: isSelected ? colors.primary : colors.primary + '18' },
             ]}
           >
-            <Ionicons name="bus" size={16} color={isSelected ? colors.white : colors.primary} />
+            <Ionicons name="bus" size={16} color={isSelected ? colors.onPrimary : colors.primaryText} />
           </View>
           <View style={styles.textContent}>
             <Text style={[styles.mainText, { color: colors.gray800 }]} numberOfLines={1}>
@@ -656,7 +656,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
           <Ionicons
             name={isSelected ? 'checkmark-circle' : 'chevron-forward'}
             size={20}
-            color={isSelected ? colors.primary : colors.gray400}
+            color={isSelected ? colors.primaryText : colors.gray400}
             style={styles.routeTrailingIcon}
           />
         </View>
@@ -807,7 +807,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
               ]}
               onPress={() => handleModeChange('destination')}
             >
-              <Text style={[styles.modeTabText, { color: panelMode === 'destination' ? colors.white : colors.gray700 }]}>
+              <Text style={[styles.modeTabText, { color: panelMode === 'destination' ? colors.onPrimary : colors.gray700 }]}>
                 {t('map.tabDestination')}
               </Text>
             </TouchableOpacity>
@@ -821,7 +821,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
               ]}
               onPress={() => handleModeChange('routes')}
             >
-              <Text style={[styles.modeTabText, { color: panelMode === 'routes' ? colors.white : colors.gray700 }]}>
+              <Text style={[styles.modeTabText, { color: panelMode === 'routes' ? colors.onPrimary : colors.gray700 }]}>
                 {t('map.tabRoutes')}
               </Text>
             </TouchableOpacity>
@@ -894,7 +894,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
           <View style={[styles.routeSetupCard, { backgroundColor: colors.gray100, borderColor: colors.gray200 }]}>
             {/* Simplificado: origen siempre GPS. El Modo 2 (elegir en mapa) se oculta hasta tener UX completa. */}
             <View style={styles.originInfoRow}>
-              <Ionicons name="navigate" size={14} color={colors.primary} />
+              <Ionicons name="navigate" size={14} color={colors.primaryText} />
               <Text style={[styles.originInfoText, { color: colors.gray700 }]} numberOfLines={1}>
                 {hasUserLocation ? t('map.fromCurrentLocation') : t('map.fromDefaultTerminal')}
               </Text>
@@ -905,7 +905,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
         <View style={styles.expandedContent}>
           {panelState === 'searching' && (
             <View style={styles.centerState}>
-              <ActivityIndicator size="small" color={colors.primary} />
+              <ActivityIndicator size="small" color={colors.primaryText} />
               <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('map.searching')}</Text>
             </View>
           )}
@@ -915,7 +915,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
               <Ionicons name="alert-circle-outline" size={22} color={colors.gray500} />
               <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('map.searchError')}</Text>
               <TouchableOpacity onPress={() => retryRef.current()} accessibilityRole="button" hitSlop={10}>
-                <Text style={[styles.centerStateText, { color: colors.primary, fontWeight: '700' }]}>
+                <Text style={[styles.centerStateText, { color: colors.primaryText, fontWeight: '700' }]}>
                   {t('common.retry')}
                 </Text>
               </TouchableOpacity>
@@ -928,7 +928,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
                 <View style={[styles.resultCard, { backgroundColor: colors.gray100, borderColor: colors.gray200 }]}>
                   <View style={styles.resultCardHeader}>
                     <View style={styles.resultCardIconWrap}>
-                      <Ionicons name="bus-outline" size={18} color={colors.white} />
+                      <Ionicons name="bus-outline" size={18} color={colors.onPrimary} />
                     </View>
                     <View style={styles.resultCardHeaderText}>
                       <Text style={[styles.resultCardTitle, { color: colors.gray900 }]}>{t('map.suggestedRoute')}</Text>
@@ -937,7 +937,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
                       </Text>
                     </View>
                     <View style={[styles.resultCardBadge, { backgroundColor: colors.primary + '18' }]}>
-                      <Text style={[styles.resultCardBadgeText, { color: colors.primary }]}>
+                      <Text style={[styles.resultCardBadgeText, { color: colors.primaryText }]}>
                         {Math.max(1, Math.round(controller.destinationSuggestion.approxDurationSeconds / 60))} min
                       </Text>
                     </View>
@@ -1064,7 +1064,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
             <>
               {routesLoading && routesToDisplay.length === 0 ? (
                 <View style={styles.centerState}>
-                  <ActivityIndicator size="small" color={colors.primary} />
+                  <ActivityIndicator size="small" color={colors.primaryText} />
                   <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('map.loadingRoutes')}</Text>
                 </View>
               ) : routesFailed && routesToDisplay.length === 0 ? (
@@ -1072,7 +1072,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
                   <Ionicons name="cloud-offline-outline" size={22} color={colors.gray500} />
                   <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('common.loadErrorHint')}</Text>
                   <TouchableOpacity onPress={() => void loadAllRoutes()} accessibilityRole="button" hitSlop={10}>
-                    <Text style={[styles.centerStateText, { color: colors.primary, fontWeight: '700' }]}>
+                    <Text style={[styles.centerStateText, { color: colors.primaryText, fontWeight: '700' }]}>
                       {t('common.retry')}
                     </Text>
                   </TouchableOpacity>

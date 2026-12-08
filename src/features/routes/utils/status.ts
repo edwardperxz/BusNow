@@ -4,7 +4,7 @@ import { RouteItem } from '../types';
 export const getRouteStatusColor = (status: RouteItem['status'], colors: ReturnType<typeof getTheme>) => {
   switch (status) {
     case 'active':
-      return colors.primary;
+      return colors.busActive;
     case 'limited':
       return colors.accent;
     case 'maintenance':

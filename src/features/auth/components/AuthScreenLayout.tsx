@@ -1,24 +1,17 @@
 import React from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BrandLogo from '../../../components/brand/BrandLogo';
+import IconButton from '../../../components/ui/IconButton';
+import RouteStripe from '../../../components/ui/RouteStripe';
 import { getTheme } from '../../../styles/colors';
+import { contentWidth, radius, spacing, type } from '../../../styles/tokens';
 import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
 
 interface AuthScreenLayoutProps {
   colors: ReturnType<typeof getTheme>;
   title: string;
   subtitle: string;
-  scrollable?: boolean;
   /**
    * Vuelta atrás. Sin esto la pantalla es un callejón sin salida: aquí no se pinta el menú
    * hamburguesa y en Android el botón físico tampoco tenía a dónde ir, así que un invitado que
@@ -29,95 +22,79 @@ interface AuthScreenLayoutProps {
   children: React.ReactNode;
 }
 
-export default function AuthScreenLayout({
-  colors,
-  title,
-  subtitle,
-  scrollable = false,
-  onBack,
-  backLabel,
-  children,
-}: AuthScreenLayoutProps) {
-  const { horizontalPadding, contentMaxWidth, titleSize, subtitleSize, isSmallPhone } = useResponsiveLayout();
+/** Acceso y registro: panel de marca arriba (o a la izquierda si hay ancho) y formulario. */
+export default function AuthScreenLayout({ colors, title, subtitle, onBack, backLabel, children }: AuthScreenLayoutProps) {
+  const { width, height } = useWindowDimensions();
+  const { horizontalPadding } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
+  const split = width >= 840 || (width > height && width >= 600);
+  const compact = height < 700;
 
-  const content = (
+  const brand = (
     <View
       style={[
-        styles.content,
-        {
-          paddingHorizontal: horizontalPadding,
-          width: '100%',
-          maxWidth: contentMaxWidth ?? 520,
-          alignSelf: 'center',
-        },
+        styles.brand,
+        split ? styles.brandSplit : styles.brandTop,
+        { backgroundColor: colors.header, paddingTop: insets.top + spacing.sm, paddingLeft: insets.left + horizontalPadding },
       ]}
     >
-      {/* El fondo de esta pantalla es siempre `colors.white`, así que el logo va en su versión oscura. */}
-      <BrandLogo surface="light" width={isSmallPhone ? 132 : 156} style={styles.brand} />
-      <Text style={[styles.title, { color: colors.gray900, fontSize: titleSize }]}>{title}</Text>
-      <Text style={[styles.subtitle, { color: colors.gray600, fontSize: subtitleSize, marginBottom: isSmallPhone ? 20 : 24 }]}>{subtitle}</Text>
+      {onBack ? (
+        <IconButton
+          icon="chevron-back"
+          label={backLabel ?? 'Volver'}
+          onPress={onBack}
+          color={colors.onHeader}
+          backgroundColor={colors.headerControl}
+        />
+      ) : null}
+      <View style={styles.brandBody}>
+        <BrandLogo surface="dark" width={split ? 180 : compact ? 104 : 136} withClearSpace={false} />
+        <RouteStripe width={88} />
+      </View>
+    </View>
+  );
+
+  const form = (
+    <View style={[styles.form, { paddingHorizontal: horizontalPadding, paddingBottom: insets.bottom + spacing.lg }]}>
+      <Text style={[type.display, { color: colors.text }]} accessibilityRole="header">
+        {title}
+      </Text>
+      <Text style={[type.body, styles.subtitle, { color: colors.textMuted }]}>{subtitle}</Text>
       {children}
     </View>
   );
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: colors.white }]}
+      style={[styles.flex, { backgroundColor: colors.surface }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {onBack ? (
-        <TouchableOpacity
-          style={[styles.backButton, { top: insets.top + 8, left: Math.max(horizontalPadding - 8, 8) }]}
-          onPress={onBack}
-          accessibilityRole="button"
-          accessibilityLabel={backLabel ?? 'Volver'}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Ionicons name="arrow-back" size={24} color={colors.gray700} />
-        </TouchableOpacity>
-      ) : null}
-
-      {scrollable ? (
-        <ScrollView contentContainerStyle={styles.scrollContent}>{content}</ScrollView>
+      {split ? (
+        <View style={styles.row}>
+          {brand}
+          <ScrollView style={styles.flex} contentContainerStyle={styles.centered} keyboardShouldPersistTaps="handled">
+            {form}
+          </ScrollView>
+        </View>
       ) : (
-        content
+        <ScrollView contentContainerStyle={styles.grow} keyboardShouldPersistTaps="handled" bounces={false}>
+          {brand}
+          {form}
+        </ScrollView>
       )}
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  backButton: {
-    position: 'absolute',
-    zIndex: 10,
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  content: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingVertical: 32,
-  },
-  brand: {
-    alignSelf: 'center',
-    marginBottom: 12,
-  },
-  title: {
-    fontWeight: '700',
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  subtitle: {
-    textAlign: 'center',
-  },
+  flex: { flex: 1 },
+  grow: { flexGrow: 1 },
+  row: { flex: 1, flexDirection: 'row' },
+  centered: { flexGrow: 1, justifyContent: 'center', paddingTop: spacing.lg },
+  brand: { paddingRight: spacing.md },
+  brandTop: { borderBottomLeftRadius: radius.xl, borderBottomRightRadius: radius.xl, paddingBottom: spacing.lg },
+  brandSplit: { width: '40%', maxWidth: 460, paddingBottom: spacing.md },
+  brandBody: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+  form: { width: '100%', maxWidth: contentWidth.form, alignSelf: 'center', paddingTop: spacing.lg },
+  subtitle: { marginTop: spacing.xs, marginBottom: spacing.lg },
 });

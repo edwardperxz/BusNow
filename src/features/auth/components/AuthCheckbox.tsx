@@ -29,7 +29,7 @@ export default function AuthCheckbox({
   error,
 }: AuthCheckboxProps) {
   const { t } = useSettings();
-  const linkStyle = [styles.link, { color: colors.secondary }];
+  const linkStyle = [styles.link, { color: colors.primaryText }];
 
   return (
     <View style={styles.wrapper}>
@@ -47,7 +47,7 @@ export default function AuthCheckbox({
             },
           ]}
         >
-          {checked ? <Ionicons name="checkmark" size={16} color={colors.white} /> : null}
+          {checked ? <Ionicons name="checkmark" size={16} color={colors.onPrimary} /> : null}
         </TouchableOpacity>
 
         <Text style={[styles.text, { color: colors.gray700 }]}>

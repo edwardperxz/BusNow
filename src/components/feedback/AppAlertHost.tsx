@@ -69,7 +69,7 @@ export default function AppAlertHost() {
   const colorForStyle = (style?: AppAlertButton['style']) => {
     if (style === 'destructive') return colors.error;
     if (style === 'cancel') return colors.gray600;
-    return colors.primary;
+    return colors.primaryText;
   };
 
   return (
@@ -81,7 +81,7 @@ export default function AppAlertHost() {
       onRequestClose={handleDismiss}
       statusBarTranslucent
     >
-      <Pressable style={styles.backdrop} onPress={handleDismiss} accessibilityRole="button">
+      <Pressable style={[styles.backdrop, { backgroundColor: colors.scrim }]} onPress={handleDismiss} accessibilityRole="button">
         {/* Pressable interno vacío: absorbe el toque para que pulsar dentro del diálogo no lo cierre. */}
         <Pressable style={[styles.card, { backgroundColor: colors.white }]} onPress={() => {}}>
           <Text style={[styles.title, { color: colors.gray900 }]}>{current.title}</Text>
@@ -128,12 +128,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 28,
-    backgroundColor: 'rgba(0, 0, 0, 0.45)',
   },
   card: {
     width: '100%',
     maxWidth: 400,
-    borderRadius: 18,
+    borderRadius: 24,
     paddingTop: 22,
     paddingHorizontal: 22,
     paddingBottom: 12,

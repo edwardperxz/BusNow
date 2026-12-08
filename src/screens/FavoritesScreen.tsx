@@ -14,6 +14,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
+import AppHeader from '../components/ui/AppHeader';
+import EmptyState from '../components/ui/EmptyState';
+import { contentWidth } from '../styles/tokens';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { useFavorites, FavoriteRoute } from '../features/routes/hooks/useFavorites';
 import { AppNavigation } from '../types/navigation';
@@ -56,68 +59,44 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
   };
 
   const renderEmpty = () => (
-    <View style={styles.emptyContainer}>
-      <Ionicons name="star-outline" size={64} color={colors.gray300} />
-      <Text style={[styles.emptyTitle, { color: colors.gray500 }]}>
-        {t('favorites.emptyStateTitle')}
-      </Text>
-      <Text style={[styles.emptySubtitle, { color: colors.gray400 }]}>
-        {t('favorites.emptyStateSubtitle')}
-      </Text>
-    </View>
+    <EmptyState icon="star-outline" title={t('favorites.emptyStateTitle')} description={t('favorites.emptyStateSubtitle')} />
   );
 
   const renderLoginRequired = () => (
-    <View style={styles.emptyContainer}>
-      <Ionicons name="lock-closed-outline" size={48} color={colors.gray300} />
-      <Text style={[styles.emptyTitle, { color: colors.gray500 }]}>
-        {t('favorites.loginRequired')}
-      </Text>
-      <TouchableOpacity
-        onPress={() => navigation.navigate('auth')}
-        style={[styles.loginButton, { backgroundColor: colors.primary }]}
-        activeOpacity={0.8}
-      >
-        <Text style={styles.loginButtonText}>
-          {t('auth.loginButton')}
-        </Text>
-      </TouchableOpacity>
-    </View>
+    <EmptyState
+      icon="lock-closed-outline"
+      title={t('favorites.loginRequired')}
+      actionLabel={t('auth.loginButton')}
+      onAction={() => navigation.navigate('auth')}
+    />
   );
 
   const renderError = () => (
-    <View style={[styles.emptyContainer, { paddingHorizontal: horizontalPadding }]}>
-      <Ionicons name="warning-outline" size={48} color={colors.error} />
-      <Text style={[styles.emptyTitle, { color: colors.gray500 }]}>
-        {t('common.error')}
-      </Text>
-      <Text style={[styles.emptySubtitle, { color: colors.gray400 }, { textAlign: 'center' }]}>
-        {error?.message}
-      </Text>
-      <Pressable
-        onPress={refetch}
-        style={[styles.retryButton, { backgroundColor: colors.primary }]}
-      >
-        <Text style={styles.retryButtonText}>{t('common.retry')}</Text>
-      </Pressable>
-    </View>
+    <EmptyState
+      icon="warning-outline"
+      tone="error"
+      title={t('common.error')}
+      description={error?.message}
+      actionLabel={t('common.retry')}
+      onAction={() => void refetch()}
+    />
   );
 
   const renderItem = ({ item }: { item: FavoriteRoute }) => (
     <TouchableOpacity
       onPress={() => handleFavoritePress(item)}
-      style={[styles.card, { backgroundColor: colors.white }]}
+      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
       activeOpacity={0.7}
     >
       <View style={[styles.iconContainer, { backgroundColor: `${colors.primary}12` }]}>
-        <Ionicons name="bus" size={22} color={colors.primary} />
+        <Ionicons name="bus" size={22} color={colors.primaryText} />
       </View>
 
       <View style={styles.cardContent}>
         <View style={styles.titleRow}>
           {item.routeCode ? (
             <View style={[styles.codeBadge, { backgroundColor: `${colors.primary}18` }]}>
-              <Text style={[styles.codeBadgeText, { color: colors.primary }]} numberOfLines={1}>
+              <Text style={[styles.codeBadgeText, { color: colors.primaryText }]} numberOfLines={1}>
                 {item.routeCode}
               </Text>
             </View>
@@ -155,7 +134,7 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
           </View>
         ) : null}
 
-        <Text style={[styles.addedDate, { color: colors.gray400 }]}>
+        <Text style={[styles.addedDate, { color: colors.textMuted }]}>
           {t('favorites.addedDate').replace(
             '{date}',
             new Date(item.addedAt).toLocaleDateString('es-PA', {
@@ -186,28 +165,18 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.gray100 }]}>
-      {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.white }]}>
-        <Pressable
-          onPress={handleBack}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel={t('common.back')}
-        >
-          <Ionicons name="arrow-back" size={22} color={colors.primary} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.gray800 }]} numberOfLines={1}>
-          {t('favorites.title')}
-        </Text>
-      </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['bottom']}>
+      <AppHeader
+        title={t('favorites.title')}
+        onBack={handleBack}
+      />
 
       {/* Content */}
       {!canFavorite ? (
         renderLoginRequired()
       ) : loading && favorites.length === 0 ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.primaryText} />
         </View>
       ) : error && favorites.length === 0 ? (
         renderError()
@@ -226,7 +195,7 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
             <RefreshControl
               refreshing={loading}
               onRefresh={refetch}
-              tintColor={colors.primary}
+              tintColor={colors.primaryText}
               colors={[colors.primary]}
             />
           }
@@ -241,66 +210,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    ...CommonStyles.cardShadow,
-  },
-  backButton: {
-    padding: 8,
-    marginRight: 12,
-  },
-  headerTitle: {
-    ...CommonStyles.typography.h2,
-    flex: 1,
-  },
   loadingContainer: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 80,
-    paddingHorizontal: 32,
-  },
-  emptyTitle: {
-    ...CommonStyles.typography.h3,
-    textAlign: 'center',
-    marginTop: 16,
-  },
-  emptySubtitle: {
-    ...CommonStyles.typography.body,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  loginButton: {
-    marginTop: 24,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  loginButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 16,
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  retryButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 14,
-  },
   listContent: {
+    width: '100%',
+    maxWidth: contentWidth.reading,
+    alignSelf: 'center',
     paddingTop: 16,
     paddingBottom: 24,
   },

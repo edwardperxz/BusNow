@@ -67,7 +67,7 @@ export default function RouteDetailHeader({
       {origin || destination ? (
         <View style={[styles.routeLine, { backgroundColor: colors.gray100 }]}>
           <View style={styles.routePoint}>
-            <Ionicons name="ellipse" size={9} color={colors.primary} />
+            <Ionicons name="ellipse" size={9} color={colors.primaryText} />
             <Text style={[styles.stopName, { color: colors.gray700 }]} numberOfLines={1}>
               {origin || t('routes.stopOrigin')}
             </Text>

@@ -1,88 +1,133 @@
-// 🎨 Paleta de Colores BusNow - Sistema centralizado con soporte para tema oscuro
+// Paleta de BusNow. El verde de la carrocería del logo es la marca; el ámbar es el
+// "letrero de destino": se reserva para lo que está en vivo o pide atención.
+export const Brand = {
+  green900: '#00261B',
+  green800: '#003224',
+  green700: '#003D2D',
+  green600: '#0A5A43',
+  green500: '#0F7A59',
+  green300: '#5FD3A6',
+  green100: '#D5EBE1',
+  green50: '#ECF6F1',
+  amber500: '#E09F3E',
+  amber300: '#F4B942',
+  white: '#FFFFFF',
+} as const;
+
 export const LightTheme = {
-  // Colores principales
-  primary: '#003D2D',      // Verde oscuro - Color principal de la marca
-  white: '#FFFFFF',        // Blanco puro - Fondos y textos sobre colores oscuros
-  secondary: '#163C78',    // Azul fuerte - Acciones secundarias y navegación
-  secondaryLight: '#B76D68', // Rosa suave - Elementos de apoyo y estados
-  accent: '#E09F3E',       // Naranja - Llamadas a la acción e información importante
-  error: '#B91C1C',        // Rojo para acciones destructivas
-  
-  // Grises para elementos neutros
-  gray100: '#F5F5F5',
-  gray200: '#E5E5E5',
-  gray300: '#D4D4D4',
-  gray400: '#A3A3A3',
-  gray500: '#737373',
-  gray600: '#525252',
-  gray700: '#404040',
-  gray800: '#262626',
-  gray900: '#171717',
+  primary: Brand.green700,
+  white: '#FFFFFF', // superficie de tarjetas y paneles (en oscuro NO es blanco)
+  secondary: '#163C78',
+  secondaryLight: '#B76D68',
+  accent: Brand.amber500,
+  error: '#B91C1C',
 
-  // Estados de buses
-  busActive: '#003D2D',    // Bus en ruta normal
-  busInactive: '#6B7280',  // Bus fuera de servicio
-  busMaintenance: '#E09F3E', // Bus en mantenimiento
-  busDelayed: '#B76D68',   // Bus con retrasos
+  // Roles semánticos
+  background: '#F2F6F4',
+  surface: '#FFFFFF',
+  surfaceAlt: '#E9F0EC',
+  border: '#DDE6E1',
+  text: '#13201B',
+  textMuted: '#56655E',
+  primaryText: Brand.green700, // texto e iconos de marca sobre una superficie
+  primarySoft: Brand.green50,
+  onPrimary: '#FFFFFF',
+  header: Brand.green700,
+  onHeader: '#FFFFFF',
+  onHeaderMuted: 'rgba(255,255,255,0.78)',
+  headerControl: 'rgba(255,255,255,0.14)',
+  accentSoft: '#FCF1DE',
+  accentText: '#8A5A12',
+  onAccent: '#2A1B00',
+  errorSoft: '#FCEBEB',
+  scrim: 'rgba(0, 24, 17, 0.5)',
 
-  // Niveles de capacidad
-  capacityLow: '#003D2D',     // Muchos asientos libres
-  capacityMedium: '#E09F3E',  // Capacidad media
-  capacityHigh: '#B76D68',    // Pocos asientos
-  capacityFull: '#163C78',    // Sin espacio disponible
+  gray100: '#F2F6F4',
+  gray200: '#E2EAE6',
+  gray300: '#CBD6D0',
+  gray400: '#8A9A92',
+  gray500: '#5F6F67',
+  gray600: '#495750',
+  gray700: '#34413B',
+  gray800: '#1D2A24',
+  gray900: '#111A16',
 
-  // Colores de rutas
-  route1: '#003D2D',       // Verde principal
-  route2: '#163C78',       // Azul fuerte
-  route3: '#E09F3E',       // Naranja
-  route4: '#B76D68',       // Rosa
-  route5: '#004D40',       // Verde más oscuro
-  route6: '#1E3A8A',       // Azul más oscuro
+  busActive: Brand.green500,
+  busInactive: '#6B7771',
+  busMaintenance: Brand.amber500,
+  busDelayed: '#B76D68',
+
+  capacityLow: Brand.green500,
+  capacityMedium: Brand.amber500,
+  capacityHigh: '#B76D68',
+  capacityFull: '#163C78',
+
+  route1: Brand.green700,
+  route2: '#163C78',
+  route3: '#B7791F',
+  route4: '#9C4F4A',
+  route5: '#0F7A59',
+  route6: '#5B3F8C',
 };
 
-export const DarkTheme = {
-  // Colores principales adaptados para modo oscuro
-  primary: '#00654A',      // Verde más brillante para mejor contraste
-  white: '#1F1F1F',        // Fondo oscuro principal
-  secondary: '#2E5BBA',    // Azul más brillante
-  secondaryLight: '#D47B76', // Rosa más suave para modo oscuro
-  accent: '#F4B942',       // Naranja más brillante
-  error: '#EF4444',        // Rojo para acciones destructivas en tema oscuro
-  
-  // Grises invertidos para modo oscuro
-  gray100: '#2A2A2A',      // Fondo más oscuro
-  gray200: '#3A3A3A',      // Elementos de fondo
-  gray300: '#4A4A4A',      // Bordes y separadores
-  gray400: '#6A6A6A',      // Texto secundario
-  gray500: '#8A8A8A',      // Texto terciario
-  gray600: '#ABABAB',      // Texto principal
-  gray700: '#CBCBCB',      // Texto destacado
-  gray800: '#E1E1E1',      // Texto muy destacado
-  gray900: '#F1F1F1',      // Texto máximo contraste
+export type AppColors = Record<keyof typeof LightTheme, string>;
 
-  // Estados de buses para modo oscuro
-  busActive: '#00654A',    // Verde brillante
-  busInactive: '#8B9197',  // Gris más claro
-  busMaintenance: '#F4B942', // Naranja brillante
-  busDelayed: '#D47B76',   // Rosa ajustado
+export const DarkTheme: AppColors = {
+  primary: '#0B7355',
+  white: '#16221D',
+  secondary: '#3F6FD1',
+  secondaryLight: '#D47B76',
+  accent: Brand.amber300,
+  error: '#F26D6D',
 
-  // Niveles de capacidad para modo oscuro
-  capacityLow: '#00654A',     
-  capacityMedium: '#F4B942',  
-  capacityHigh: '#D47B76',    
-  capacityFull: '#2E5BBA',    
+  background: '#0C1411',
+  surface: '#16221D',
+  surfaceAlt: '#1E2D27',
+  border: '#2A3B34',
+  text: '#EEF5F1',
+  textMuted: '#9FB1A8',
+  primaryText: Brand.green300,
+  primarySoft: '#14322A',
+  onPrimary: '#FFFFFF',
+  header: '#00352A',
+  onHeader: '#FFFFFF',
+  onHeaderMuted: 'rgba(255,255,255,0.74)',
+  headerControl: 'rgba(255,255,255,0.12)',
+  accentSoft: '#372A12',
+  accentText: '#F7C766',
+  onAccent: '#2A1B00',
+  errorSoft: '#3A1D1D',
+  scrim: 'rgba(0, 8, 5, 0.66)',
 
-  // Colores de rutas para modo oscuro
-  route1: '#00654A',       
-  route2: '#2E5BBA',       
-  route3: '#F4B942',       
-  route4: '#D47B76',       
-  route5: '#006B52',       
-  route6: '#3B82F6',       
+  gray100: '#0C1411',
+  gray200: '#26362F',
+  gray300: '#384B42',
+  gray400: '#70847B',
+  gray500: '#93A69D',
+  gray600: '#B3C3BB',
+  gray700: '#CEDAD4',
+  gray800: '#E5EEE9',
+  gray900: '#F4F9F6',
+
+  busActive: Brand.green300,
+  busInactive: '#8B9791',
+  busMaintenance: Brand.amber300,
+  busDelayed: '#D47B76',
+
+  capacityLow: Brand.green300,
+  capacityMedium: Brand.amber300,
+  capacityHigh: '#D47B76',
+  capacityFull: '#3F6FD1',
+
+  route1: Brand.green300,
+  route2: '#7AA2F0',
+  route3: Brand.amber300,
+  route4: '#E39A95',
+  route5: '#35B98A',
+  route6: '#B49AE6',
 };
 
-// Función para obtener el tema actual
-export const getTheme = (isDark: boolean) => isDark ? DarkTheme : LightTheme;
+export const getTheme = (isDark: boolean): AppColors => (isDark ? DarkTheme : LightTheme);
 
 // Export por defecto (tema claro para compatibilidad)
 export const BusNowColors = LightTheme;
@@ -98,15 +143,8 @@ export const getBusStatusColor = (status: 'active' | 'inactive' | 'maintenance' 
   }
 };
 
-export const getRouteColor = (routeNumber: number): string => {
-  const colors = [
-    BusNowColors.route1,
-    BusNowColors.route2,
-    BusNowColors.route3,
-    BusNowColors.route4,
-    BusNowColors.route5,
-    BusNowColors.route6,
-  ];
+export const getRouteColor = (routeNumber: number, theme: AppColors = BusNowColors): string => {
+  const colors = [theme.route1, theme.route2, theme.route3, theme.route4, theme.route5, theme.route6];
   return colors[(routeNumber - 1) % colors.length];
 };
 

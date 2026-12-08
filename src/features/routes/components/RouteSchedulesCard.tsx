@@ -29,7 +29,7 @@ export default function RouteSchedulesCard({ colors, routeId, currentTime }: Rou
   };
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.white }]}>
+    <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}>
       <Text style={[styles.title, { color: colors.gray500 }]}>{t('routes.schedulesTitle')}</Text>
       {isLoading ? (
         <Text style={[styles.message, { color: colors.gray500 }]}>{t('common.loading')}</Text>
@@ -39,7 +39,7 @@ export default function RouteSchedulesCard({ colors, routeId, currentTime }: Rou
             {t('routes.schedulesError')}
           </Text>
           <Pressable onPress={() => void refetch()} accessibilityRole="button" hitSlop={10}>
-            <Text style={[styles.retry, { color: colors.primary }]}>{t('common.retry')}</Text>
+            <Text style={[styles.retry, { color: colors.primaryText }]}>{t('common.retry')}</Text>
           </Pressable>
         </View>
       ) : !data || data.length === 0 ? (
@@ -72,7 +72,7 @@ export default function RouteSchedulesCard({ colors, routeId, currentTime }: Rou
                       <Text
                         style={[
                           styles.timeText,
-                          { color: isNext ? '#FFFFFF' : isPast ? colors.gray400 : colors.gray800 },
+                          { color: isNext ? colors.onPrimary : isPast ? colors.gray400 : colors.gray800 },
                         ]}
                       >
                         {formatDepartureTime(time, language)}
@@ -94,7 +94,7 @@ export default function RouteSchedulesCard({ colors, routeId, currentTime }: Rou
 
 const styles = StyleSheet.create({
   card: {
-    borderRadius: 12,
+    borderRadius: 14,
     padding: CommonStyles.spacing.md,
     marginBottom: CommonStyles.spacing.sm,
     gap: CommonStyles.spacing.sm,

@@ -64,7 +64,7 @@ export default function StopEtaRow({ colors, busId, stopCoordinates, routeId, ro
     return t('routes.arrivalUnavailable');
   })();
 
-  const accent = hasEta ? colors.primary : colors.gray500;
+  const accent = hasEta ? colors.primaryText : colors.gray500;
 
   return (
     <View style={[styles.container, { borderTopColor: colors.gray200 }]}>
@@ -74,7 +74,7 @@ export default function StopEtaRow({ colors, busId, stopCoordinates, routeId, ro
       </View>
 
       <View style={styles.valueRow}>
-        {isLoading ? <ActivityIndicator size="small" color={colors.primary} style={styles.spinner} /> : null}
+        {isLoading ? <ActivityIndicator size="small" color={colors.primaryText} style={styles.spinner} /> : null}
         <Text style={[styles.value, { color: accent }]} numberOfLines={1}>
           {message}
         </Text>

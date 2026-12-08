@@ -6,7 +6,6 @@ import {
   SectionList,
   TouchableOpacity,
   ActivityIndicator,
-  Pressable,
   RefreshControl,
   StyleSheet,
 } from 'react-native';
@@ -14,6 +13,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
+import AppHeader from '../components/ui/AppHeader';
+import EmptyState from '../components/ui/EmptyState';
+import IconButton from '../components/ui/IconButton';
+import { contentWidth } from '../styles/tokens';
 import { useAuth } from '../context/AuthContext';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { AppNavigation } from '../types/navigation';
@@ -218,18 +221,11 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
   };
 
   const renderEmpty = () => (
-    <View style={styles.emptyContainer}>
-      <Ionicons name="time-outline" size={64} color={colors.gray300} />
-      <Text style={[styles.emptyTitle, { color: colors.gray500 }]}>
-        {t('searchHistory.emptyStateTitle')}
-      </Text>
-      <Text style={[styles.emptySubtitle, { color: colors.gray400 }]}>
-        {t('searchHistory.emptyStateSubtitle')}
-      </Text>
-      <Text style={[styles.emptyHint, { color: colors.gray400 }]}>
-        {t('searchHistory.localOnly')}
-      </Text>
-    </View>
+    <EmptyState
+      icon="time-outline"
+      title={t('searchHistory.emptyStateTitle')}
+      description={`${t('searchHistory.emptyStateSubtitle')}\n\n${t('searchHistory.localOnly')}`}
+    />
   );
 
   const renderEntry = ({ item }: { item: SearchLogEntry }) => {
@@ -237,7 +233,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
     const { title, subtitle } = getEntryLabels(item);
 
     return (
-      <View style={[styles.card, { backgroundColor: colors.white }]}>
+      <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}>
         <TouchableOpacity
           onPress={() => handleEntryPress(item)}
           style={styles.cardMain}
@@ -248,13 +244,13 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
           <View
             style={[
               styles.iconContainer,
-              { backgroundColor: isDestination ? `${colors.accent}18` : `${colors.secondary}18` },
+              { backgroundColor: isDestination ? colors.accentSoft : colors.primarySoft },
             ]}
           >
             <Ionicons
               name={isDestination ? 'location-outline' : 'bus-outline'}
               size={20}
-              color={isDestination ? colors.accent : colors.secondary}
+              color={isDestination ? colors.accentText : colors.primaryText}
             />
           </View>
 
@@ -267,7 +263,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
                 {subtitle}
               </Text>
             )}
-            <Text style={[styles.entryDate, { color: colors.gray400 }]}>
+            <Text style={[styles.entryDate, { color: colors.textMuted }]}>
               {formatTime(item.createdAt, language)}
             </Text>
           </View>
@@ -287,58 +283,43 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
   };
 
   const renderSectionHeader = ({ section }: { section: HistorySection }) => (
-    <Text style={[styles.sectionHeader, { color: colors.gray400 }]}>{section.title}</Text>
+    <Text style={[styles.sectionHeader, { color: colors.textMuted }]}>{section.title}</Text>
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.gray100 }]}>
-      {/* Header */}
-      <View style={[styles.header, { backgroundColor: colors.white }]}>
-        <Pressable
-          onPress={() => (navigation.goBack ? navigation.goBack() : navigation.navigate('home'))}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel={t('common.back')}
-        >
-          <Ionicons name="arrow-back" size={22} color={colors.primary} />
-        </Pressable>
-        <Text style={[styles.headerTitle, { color: colors.gray800 }]} numberOfLines={1}>
-          {t('searchHistory.title')}
-        </Text>
-        {entries.length > 0 && (
-          <Pressable
-            onPress={handleClearHistory}
-            style={[styles.clearButton, { borderColor: colors.accent }]}
-            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            accessibilityRole="button"
-            accessibilityLabel={t('searchHistory.clear')}
-          >
-            <Text style={[styles.clearButtonText, { color: colors.accent }]}>
-              {t('searchHistory.clear')}
-            </Text>
-          </Pressable>
-        )}
-      </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['bottom']}>
+      <AppHeader
+        title={t('searchHistory.title')}
+        onBack={() => (navigation.goBack ? navigation.goBack() : navigation.navigate('home'))}
+        right={
+          entries.length > 0 ? (
+            <IconButton
+              icon="trash-outline"
+              label={t('searchHistory.clear')}
+              onPress={handleClearHistory}
+              color={colors.onHeader}
+              backgroundColor={colors.headerControl}
+            />
+          ) : null
+        }
+      />
 
       {/* Content */}
       {loading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.primaryText} />
         </View>
       ) : error ? (
-        <View style={[styles.emptyContainer, { paddingHorizontal: horizontalPadding }]}>
-          <Ionicons name="warning-outline" size={48} color={colors.error} />
-          <Text style={[styles.emptyTitle, { color: colors.gray500 }]}>{t('common.error')}</Text>
-          <Pressable
-            onPress={() => {
-              setLoading(true);
-              void loadHistory().finally(() => setLoading(false));
-            }}
-            style={[styles.retryButton, { backgroundColor: colors.primary }]}
-          >
-            <Text style={styles.retryButtonText}>{t('common.retry')}</Text>
-          </Pressable>
-        </View>
+        <EmptyState
+          icon="warning-outline"
+          tone="error"
+          title={t('common.error')}
+          actionLabel={t('common.retry')}
+          onAction={() => {
+            setLoading(true);
+            void loadHistory().finally(() => setLoading(false));
+          }}
+        />
       ) : (
         <SectionList
           sections={sections}
@@ -357,7 +338,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
               refreshing={refreshing}
               onRefresh={handleRefresh}
               colors={[colors.primary]}
-              tintColor={colors.primary}
+              tintColor={colors.primaryText}
             />
           }
           showsVerticalScrollIndicator={false}
@@ -371,82 +352,15 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 8,
-    ...CommonStyles.cardShadow,
-  },
-  backButton: {
-    padding: 8,
-  },
-  headerTitle: {
-    ...CommonStyles.typography.h2,
-    flex: 1,
-  },
-  clearButton: {
-    borderWidth: 1,
-    borderRadius: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-  },
-  clearButtonText: {
-    fontSize: 12,
-    fontWeight: '600',
-  },
   loadingContainer: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingTop: 80,
-    paddingHorizontal: 32,
-  },
-  emptyTitle: {
-    ...CommonStyles.typography.h3,
-    textAlign: 'center',
-    marginTop: 16,
-  },
-  emptySubtitle: {
-    ...CommonStyles.typography.body,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  emptyHint: {
-    ...CommonStyles.typography.body,
-    textAlign: 'center',
-    marginTop: 24,
-    fontSize: 13,
-  },
-  loginButton: {
-    marginTop: 12,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  loginButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 16,
-  },
-  retryButton: {
-    marginTop: 16,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 10,
-  },
-  retryButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 14,
-  },
   listContent: {
+    width: '100%',
+    maxWidth: contentWidth.reading,
+    alignSelf: 'center',
     paddingTop: 16,
     paddingBottom: 24,
   },

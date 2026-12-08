@@ -598,7 +598,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
                 </Text>
               </View>
               <View style={styles.liveItem}>
-                <Ionicons name="time-outline" size={16} color={colors.primary} style={{ marginRight: 6 }} />
+                <Ionicons name="time-outline" size={16} color={colors.primaryText} style={{ marginRight: 6 }} />
                 <DriverActiveTime
                   startedAt={serviceStartTime}
                   label={t('driver.activeTime')}

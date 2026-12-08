@@ -29,6 +29,7 @@
     "test:planning": "node --experimental-strip-types --import ./scripts/test-register.mjs --test src/services/__tests__/alightingPolicy.test.ts src/services/__tests__/routeAlightingTrace.test.ts src/services/__tests__/transferCandidates.test.ts src/features/map/utils/__tests__/busTrace.test.ts src/features/map/trip/__tests__/buildTripPlan.test.ts src/features/map/utils/__tests__/mapOverlayLayout.test.ts src/utils/__tests__/geoCoordinateGuards.test.ts"
   },
   "dependencies": {
+    "@expo-google-fonts/barlow-condensed": "^0.4.1",
     "@expo/vector-icons": "^15.0.2",
     "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-native-masked-view/masked-view": "0.3.2",

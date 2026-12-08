@@ -96,7 +96,6 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
       colors={colors}
       title={t('auth.registerTitle')}
       subtitle={t('auth.registerSubtitle')}
-      scrollable
       onBack={navigation.goBack}
       backLabel={t('common.back')}
     >
@@ -156,16 +155,16 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
         error={termsError}
       />
 
-      <AuthPrimaryButton colors={colors} label={t('auth.registerButton')} loading={loading} onPress={handleRegister} />
+      <AuthPrimaryButton label={t('auth.registerButton')} loading={loading} onPress={handleRegister} />
 
       <View style={styles.spacer} />
-      <AuthSecondaryButton colors={colors} label={t('auth.continueWithoutAccount')} onPress={handleGuest} />
+      <AuthSecondaryButton label={t('auth.continueWithoutAccount')} onPress={handleGuest} />
 
       <Text style={[styles.optionalHint, { color: colors.gray500 }]}>{t('auth.registerOptionalHint')}</Text>
       <Text style={[styles.optionalHint, { color: colors.gray500 }]}>{t('auth.driverAccountHint')}</Text>
 
       <TouchableOpacity style={styles.linkButton} onPress={() => navigation.navigate('Login')}>
-        <Text style={[styles.linkText, { color: colors.primary }]}>{t('auth.hasAccount')}</Text>
+        <Text style={[styles.linkText, { color: colors.primaryText }]}>{t('auth.hasAccount')}</Text>
       </TouchableOpacity>
     </AuthScreenLayout>
   );

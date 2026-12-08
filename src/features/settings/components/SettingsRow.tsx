@@ -62,7 +62,7 @@ export default function SettingsRow({
 }: SettingsRowProps) {
   const isInteractive = variant !== 'toggle' && !!onPress;
   const Container: React.ComponentType<any> = isInteractive ? TouchableOpacity : View;
-  const whiteOnDark = colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white;
+  const whiteOnDark = colors.onPrimary;
 
   const renderRight = () => {
     switch (variant) {
@@ -72,7 +72,7 @@ export default function SettingsRow({
             value={!!switchValue}
             onValueChange={(next) => onToggle?.(next)}
             disabled={disabled}
-            trackColor={{ false: colors.gray300, true: iconColor }}
+            trackColor={{ false: colors.gray300, true: colors.primary }}
             thumbColor={whiteOnDark}
           />
         );
@@ -112,12 +112,12 @@ export default function SettingsRow({
       accessibilityLabel={title}
       accessibilityHint={subtitle}
     >
-      <View style={[styles.iconWrap, { backgroundColor: `${iconColor}1A` }]}>
+      <View style={[styles.iconWrap, { backgroundColor: titleColor ? colors.errorSoft : colors.primarySoft }]}>
         <Ionicons name={icon as any} size={20} color={iconColor} />
       </View>
 
       <View style={styles.textContainer}>
-        <Text style={[styles.title, { color: titleColor ?? colors.gray800 }]} numberOfLines={1}>
+        <Text style={[styles.title, { color: titleColor ?? colors.gray800 }]} numberOfLines={2}>
           {title}
         </Text>
         {subtitle ? (

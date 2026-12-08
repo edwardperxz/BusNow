@@ -16,7 +16,7 @@ export default function RoutesListState({ colors, loading, isEmpty, error, onRet
   const { t } = useSettings();
 
   if (loading) {
-    return <ActivityIndicator size="large" color={colors.primary} style={{ marginTop: 32 }} />;
+    return <ActivityIndicator size="large" color={colors.primaryText} style={{ marginTop: 32 }} />;
   }
 
   if (error) {
@@ -35,7 +35,7 @@ export default function RoutesListState({ colors, loading, isEmpty, error, onRet
               borderRadius: 999,
             }}
           >
-            <Text style={{ color: colors.white, fontWeight: '700' }}>{t('common.retry')}</Text>
+            <Text style={{ color: colors.onPrimary, fontWeight: '700' }}>{t('common.retry')}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -63,7 +63,7 @@ export default function RoutesListState({ colors, loading, isEmpty, error, onRet
               marginTop: 4,
             }}
           >
-            <Text style={{ color: colors.white, fontWeight: '700' }}>{t('common.retry')}</Text>
+            <Text style={{ color: colors.onPrimary, fontWeight: '700' }}>{t('common.retry')}</Text>
           </Pressable>
         ) : null}
       </View>

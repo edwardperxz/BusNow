@@ -1,14 +1,11 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import { useAppTheme } from '../hooks/useAppTheme';
 import { useSettings } from '../context/SettingsContext';
-import {
-  PANEL_BORDER_RADIUS,
-  CARD_BORDER_RADIUS,
-  FLOAT_SHADOW,
-} from '../theme/mapOverlayStyles';
+import { PANEL_BORDER_RADIUS } from '../theme/mapOverlayStyles';
+import EmptyState from './ui/EmptyState';
 
 interface GuestTrialBannerProps {
   remaining: number;
@@ -46,7 +43,7 @@ export default function GuestTrialBanner({
 
   if (compact && !exhausted) {
     return (
-      <View style={[styles.container, { backgroundColor: `${colors.accent}0A` }]}>
+      <View style={[styles.container, { backgroundColor: colors.accentSoft }]}>
         <Ionicons name="flash-outline" size={14} color={colors.accent} />
         <Text style={[styles.remainingTextCompact, { color: colors.gray700 }]} numberOfLines={1}>
           {remaining} {t('auth.guestTrialRemainingSuffix')}
@@ -58,35 +55,21 @@ export default function GuestTrialBanner({
   // Versión extendida (pantalla completa de bloqueo).
   if (exhausted) {
     return (
-      <View style={[styles.gateContainer, { backgroundColor: colors.gray100 }]}>
-        <View style={[styles.gateIcon, { backgroundColor: `${colors.error}12` }]}>
-          <Ionicons name="lock-closed" size={40} color={colors.error} />
-        </View>
-        <Text style={[styles.gateTitle, { color: colors.gray800 }]}>
-          {t('auth.guestLockedTitle')}
-        </Text>
-        <Text style={[styles.gateBody, { color: colors.gray600 }]}>
-          {t('auth.guestLockedBody').replace('{limit}', String(limit))}
-        </Text>
-
-        {onPressCreateAccount ? (
-          <TouchableOpacity
-            style={[styles.gatePrimaryButton, { backgroundColor: colors.primary }]}
-            onPress={onPressCreateAccount}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.gatePrimaryButtonText}>
-              {t('auth.guestLockedCreateAccount')}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
+      <View style={[styles.gateContainer, { backgroundColor: colors.background }]}>
+        <EmptyState
+          icon="lock-closed"
+          title={t('auth.guestLockedTitle')}
+          description={t('auth.guestLockedBody').replace('{limit}', String(limit))}
+          actionLabel={onPressCreateAccount ? t('auth.guestLockedCreateAccount') : undefined}
+          onAction={onPressCreateAccount}
+        />
       </View>
     );
   }
 
   // Versión extendida cuando aún quedan usos: badge informativo.
   return (
-    <View style={[styles.container, { backgroundColor: `${colors.accent}10` }]}>
+    <View style={[styles.container, { backgroundColor: colors.accentSoft }]}>
       <Ionicons name="flash" size={18} color={colors.accent} />
       <Text style={[styles.remainingText, { color: colors.gray700 }]}>
         {remaining}/{limit} — {t('auth.guestTrialRemainingSuffix')}
@@ -120,44 +103,5 @@ const styles = StyleSheet.create({
   exhaustedCompact: {
     gap: 6,
   },
-  gateContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 32,
-  },
-  gateIcon: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
-  },
-  gateTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    textAlign: 'center',
-    marginBottom: 12,
-  },
-  gateBody: {
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-    marginBottom: 24,
-  },
-  gatePrimaryButton: {
-    borderRadius: CARD_BORDER_RADIUS,
-    paddingVertical: 16,
-    paddingHorizontal: 32,
-    alignItems: 'center',
-    width: '100%',
-    maxWidth: 320,
-    ...FLOAT_SHADOW,
-  },
-  gatePrimaryButtonText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
-  },
+  gateContainer: { flex: 1, justifyContent: 'center' },
 });

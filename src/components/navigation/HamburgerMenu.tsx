@@ -6,15 +6,21 @@ import {
   Animated,
   Modal,
   TouchableWithoutFeedback,
-  StatusBar,
   Platform,
   useWindowDimensions,
   ScrollView,
+  Pressable,
+  StyleSheet,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import Constants from 'expo-constants';
 import BrandLogo from '../brand/BrandLogo';
 import { getTheme } from '../../styles/colors';
+import { elevation, radius, spacing, type } from '../../styles/tokens';
+import Button from '../ui/Button';
+import IconButton from '../ui/IconButton';
+import RouteStripe from '../ui/RouteStripe';
 import { useSettings } from '../../context/SettingsContext';
 import { useAuth } from '../../context/AuthContext';
 import { useGuestUsage } from '../../hooks/useGuestUsage';
@@ -56,8 +62,11 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
   const { profile } = useAuth();
   const guestUsage = useGuestUsage('eta');
   const colors = getTheme(theme === 'dark');
-  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-  const slideAnim = useRef(new Animated.Value(-screenWidth * 0.85)).current;
+  const { width: screenWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  // Con tope: en tablet y escritorio un 85 % del ancho era un panel gigante.
+  const menuWidth = Math.min(screenWidth * 0.86, 344);
+  const slideAnim = useRef(new Animated.Value(-menuWidth)).current;
   const overlayOpacity = useRef(new Animated.Value(0)).current;
 
   const isInDriverMode = driverMode === 'driver' && profile?.role === 'driver';
@@ -99,82 +108,30 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
   }, [isOpen, onToggle]);
 
   const [shouldRender, setShouldRender] = useState(false);
-  const animatingRef = useRef(false);
 
-  // Animación de apertura/cierre del menú. Se ejecuta solo cuando `isOpen` cambia.
-  // El guard `animatingRef` evita re-inicios si el efecto se dispara de nuevo durante
-  // la animación (p. ej. por re-render del padre que invalida refs de Animated.Value).
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (animatingRef.current) return;
-
     if (isOpen) {
       setShouldRender(true);
-      animatingRef.current = true;
-      slideAnim.setValue(-screenWidth * 0.85);
-      overlayOpacity.setValue(0);
-      Animated.parallel([
-        Animated.timing(slideAnim, {
-          toValue: 0,
-          duration: 280,
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(overlayOpacity, {
-          toValue: 1,
-          duration: 280,
-          useNativeDriver: false,
-          isInteraction: false,
-        }),
-      ]).start(({ finished }) => {
-        animatingRef.current = false;
-        if (!finished) {
-          // Animación interrumpida: reintentar
-          if (isOpen) {
-            slideAnim.setValue(-screenWidth * 0.85);
-            overlayOpacity.setValue(0);
-            Animated.parallel([
-              Animated.timing(slideAnim, {
-                toValue: 0,
-                duration: 280,
-                useNativeDriver: true,
-                isInteraction: false,
-              }),
-              Animated.timing(overlayOpacity, {
-                toValue: 1,
-                duration: 280,
-                useNativeDriver: false,
-                isInteraction: false,
-              }),
-            ]).start(() => { animatingRef.current = false; });
-          }
-        }
-      });
-    } else if (shouldRender) {
-      animatingRef.current = true;
-      Animated.parallel([
-        Animated.timing(slideAnim, {
-          toValue: -screenWidth * 0.85,
-          duration: 250,
-          useNativeDriver: true,
-          isInteraction: false,
-        }),
-        Animated.timing(overlayOpacity, {
-          toValue: 0,
-          duration: 250,
-          useNativeDriver: false,
-          isInteraction: false,
-        }),
-      ]).start(({ finished }) => {
-        animatingRef.current = false;
-        if (finished) setShouldRender(false);
-      });
     }
-  }, [isOpen]);
-
-  const headerColor = isInDriverMode ? '#FF9800' : colors.primary;
-  const textColor = '#FFFFFF';
-  const menuWidth = screenWidth * 0.85;
+    const animation = Animated.parallel([
+      Animated.timing(slideAnim, {
+        toValue: isOpen ? 0 : -menuWidth,
+        duration: 250,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+      Animated.timing(overlayOpacity, {
+        toValue: isOpen ? 1 : 0,
+        duration: 250,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+    ]);
+    animation.start(({ finished }) => {
+      if (finished && !isOpen) setShouldRender(false);
+    });
+    return () => animation.stop();
+  }, [isOpen, menuWidth, overlayOpacity, slideAnim]);
 
   const getRoleLabel = (): string => {
     // El menú del conductor solo se abre con el servicio detenido, así que no
@@ -266,307 +223,109 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
 
   if (!shouldRender && !isOpen) return null;
 
-  // En web, usar Modal para posicionar el menú al nivel del viewport (escapa de contenedores
-  // con overflow: hidden, SafeAreaProvider, o dimensiones limitadas).
   const MenuContent = (
     <>
-      {/* Overlay de fondo */}
       <TouchableWithoutFeedback onPress={onToggle}>
-        <Animated.View
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.4)',
-            opacity: overlayOpacity,
-            zIndex: 998,
-          }}
-        />
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.scrim, opacity: overlayOpacity }]} />
       </TouchableWithoutFeedback>
 
-      {/* Drawer Menu */}
       <Animated.View
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          width: menuWidth,
-          height: screenHeight,
-          backgroundColor: colors.white,
-          zIndex: 999,
-          shadowColor: '#000',
-          shadowOffset: { width: 2, height: 0 },
-          shadowOpacity: 0.16,
-          shadowRadius: 12,
-          elevation: 12,
-          transform: [{ translateX: slideAnim }],
-        }}
+        style={[
+          styles.drawer,
+          { width: menuWidth, backgroundColor: colors.surface, transform: [{ translateX: slideAnim }] },
+        ]}
       >
-        {/* Header */}
-        <View
-          style={{
-            backgroundColor: headerColor,
-            paddingTop: Platform.OS === 'web' ? 16 : Platform.OS === 'ios' ? 44 : (StatusBar.currentHeight || 24) + 16,
-            paddingBottom: 20,
-            paddingHorizontal: 20,
-          }}
-        >
-          {/* Fila superior: cerrar + settings */}
-          <View
-            style={{
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 20,
-            }}
-          >
-            <TouchableOpacity
-              onPress={onToggle}
-              accessibilityRole="button"
-              accessibilityLabel={t('common.close')}
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
-                backgroundColor: 'rgba(255, 255, 255, 0.15)',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              activeOpacity={0.7}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="close" size={22} color={textColor} />
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={() => {
-                onItemPress('settings');
-                onToggle();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={t('settings.title')}
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 20,
-                backgroundColor: 'rgba(255, 255, 255, 0.15)',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              activeOpacity={0.7}
-              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            >
-              <Ionicons name="settings-outline" size={20} color={textColor} />
-            </TouchableOpacity>
+        <View style={[styles.header, { backgroundColor: colors.header, paddingTop: insets.top + spacing.md }]}>
+          <View style={styles.headerTop}>
+            <BrandLogo surface="dark" width={96} withClearSpace={false} />
+            <View style={styles.headerActions}>
+              <IconButton
+                icon="settings-outline"
+                label={t('settings.title')}
+                onPress={() => {
+                  onItemPress('settings');
+                  onToggle();
+                }}
+                color={colors.onHeader}
+                backgroundColor={colors.headerControl}
+              />
+              <IconButton icon="close" label={t('common.close')} onPress={onToggle} color={colors.onHeader} backgroundColor={colors.headerControl} />
+            </View>
           </View>
 
-          {/* Avatar + info */}
-          <View style={{ alignItems: 'center' }}>
-            <View
-              style={{
-                backgroundColor: 'rgba(255, 255, 255, 0.2)',
-                width: 60,
-                height: 60,
-                borderRadius: 30,
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginBottom: 12,
-              }}
-            >
-              <Ionicons
-                name={getRoleIcon() as any}
-                size={28}
-                color={textColor}
-              />
+          <View style={styles.userRow}>
+            <View style={[styles.avatar, { backgroundColor: isInDriverMode ? colors.accent : colors.headerControl }]}>
+              <Ionicons name={getRoleIcon() as any} size={22} color={isInDriverMode ? colors.onAccent : colors.onHeader} />
             </View>
-
-            <Text
-              style={{
-                fontSize: 20,
-                fontWeight: '700',
-                color: textColor,
-                marginBottom: 4,
-              }}
-            >
-              {getDisplayName()}
-            </Text>
-
-            {/* Role badge */}
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                backgroundColor: 'rgba(255, 255, 255, 0.15)',
-                paddingHorizontal: 12,
-                paddingVertical: 4,
-                borderRadius: 12,
-              }}
-            >
-              <Ionicons
-                name={getRoleIcon() as any}
-                size={12}
-                color={textColor}
-                style={{ marginRight: 6 }}
-              />
-              <Text
-                style={{
-                  fontSize: 12,
-                  fontWeight: '500',
-                  color: textColor,
-                }}
-              >
-                {getRoleLabel()}
+            <View style={styles.flex}>
+              <Text style={[type.heading, { color: colors.onHeader }]} numberOfLines={1}>
+                {getDisplayName()}
+              </Text>
+              <Text style={[type.caption, { color: colors.onHeaderMuted }]} numberOfLines={2}>
+                {getDisplaySubtitle()}
               </Text>
             </View>
+          </View>
 
-            <Text
-              style={{
-                fontSize: 11,
-                color: 'rgba(255, 255, 255, 0.7)',
-                marginTop: 8,
-              }}
-            >
-              {getDisplaySubtitle()}
-            </Text>
+          <View style={styles.badgeRow}>
+            <RouteStripe />
+            <Text style={[type.overline, { color: colors.onHeader }]}>{getRoleLabel()}</Text>
           </View>
         </View>
 
-        {/* Menu Items agrupados por sección */}
-        <ScrollView
-          style={{ flex: 1 }}
-          contentContainerStyle={{ paddingTop: 16, paddingBottom: 8 }}
-          showsVerticalScrollIndicator={false}
-        >
-          {sections.map((section, sIdx) => (
-            <View key={section.title} style={{ marginTop: sIdx > 0 ? 8 : 0 }}>
-              {/* Título de sección */}
-              <Text
-                style={{
-                  fontSize: 11,
-                  fontWeight: '600',
-                  color: colors.gray400,
-                  textTransform: 'uppercase',
-                  letterSpacing: 0.8,
-                  paddingHorizontal: 20,
-                  paddingVertical: 8,
-                }}
-              >
+        <ScrollView style={styles.flex} contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+          {sections.map((section) => (
+            <View key={section.title}>
+              <Text style={[type.overline, styles.sectionTitle, { color: colors.textMuted }]}>
                 {sectionTitle(section.title)}
               </Text>
 
-              {/* Items de la sección */}
               {section.items.map((item) => {
                 const isActive = item.key === activeItem;
+                const danger = item.tone === 'danger';
+                const tint = danger ? colors.error : colors.primaryText;
 
                 return (
-                  <TouchableOpacity
+                  <Pressable
                     key={item.key}
                     onPress={() => handleItemPress(item)}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      paddingVertical: 12,
-                      paddingHorizontal: 20,
-                      marginVertical: 1,
-                      borderRadius: 10,
-                      backgroundColor: isActive ? `${item.color}12` : 'transparent',
-                    }}
-                    activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isActive }}
+                    style={({ pressed }) => [
+                      styles.item,
+                      { backgroundColor: isActive || pressed ? colors.primarySoft : 'transparent' },
+                    ]}
                   >
-                    {/* Icono */}
+                    <View style={[styles.marker, isActive && { backgroundColor: colors.accent }]} />
                     <View
-                      style={{
-                        width: 36,
-                        height: 36,
-                        borderRadius: 18,
-                        backgroundColor: isActive ? item.color : colors.gray100,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginRight: 14,
-                      }}
+                      style={[
+                        styles.itemIcon,
+                        { backgroundColor: isActive ? colors.primary : danger ? colors.errorSoft : colors.surfaceAlt },
+                      ]}
                     >
-                      <Ionicons
-                        name={item.icon as any}
-                        size={18}
-                        color={isActive ? '#FFFFFF' : colors.gray500}
-                      />
+                      <Ionicons name={item.icon as any} size={19} color={isActive ? colors.onPrimary : tint} />
                     </View>
-
-                    {/* Label + hint */}
-                    <View style={{ flex: 1 }}>
-                      <Text
-                        style={{
-                          fontSize: 15,
-                          fontWeight: isActive ? '600' : '500',
-                          color: isActive ? item.color : colors.gray800,
-                        }}
-                      >
-                        {t(menuLabelKey[item.key] || '') || item.label}
+                    <View style={styles.flex}>
+                      <Text style={[type.bodyStrong, { color: danger ? colors.error : colors.text }]}>
+                        {menuLabelKey[item.key] ? t(menuLabelKey[item.key]) : item.label}
                       </Text>
                       {menuHintKey[item.key] ? (
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            color: colors.gray500,
-                            marginTop: 1,
-                          }}
-                        >
-                          {t(menuHintKey[item.key])}
-                        </Text>
+                        <Text style={[styles.hint, { color: colors.textMuted }]}>{t(menuHintKey[item.key])}</Text>
                       ) : null}
                     </View>
-
-                    {/* Chevron */}
-                    <Ionicons
-                      name="chevron-forward"
-                      size={16}
-                      color={isActive ? item.color : colors.gray300}
-                    />
-                  </TouchableOpacity>
+                  </Pressable>
                 );
               })}
             </View>
           ))}
         </ScrollView>
 
-        {/* Footer */}
-        <View
-          style={{
-            paddingHorizontal: 20,
-            paddingVertical: 14,
-            borderTopWidth: 1,
-            borderTopColor: colors.gray200,
-          }}
-        >
+        <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: insets.bottom + spacing.md }]}>
           {isAnonymous && guestUsage.exhausted && onGoToAuth ? (
-            <TouchableOpacity
-              onPress={onGoToAuth}
-              activeOpacity={0.8}
-              style={{
-                backgroundColor: colors.primary,
-                borderRadius: 12,
-                paddingVertical: 12,
-                paddingHorizontal: 16,
-                alignItems: 'center',
-                marginBottom: 10,
-              }}
-            >
-              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700' }}>
-                {t('auth.guestLockedCreateAccount')}
-              </Text>
-            </TouchableOpacity>
+            <Button label={t('auth.guestLockedCreateAccount')} onPress={onGoToAuth} />
           ) : null}
-          <BrandLogo width={84} style={{ alignSelf: 'center' }} />
-          <Text
-            style={{
-              fontSize: 10,
-              color: colors.gray400,
-              textAlign: 'center',
-            }}
-          >
-            v{APP_VERSION} · Transporte inteligente
+          <Text style={[styles.version, { color: colors.textMuted }]}>
+            BusNow v{APP_VERSION} · {t('settings.appTagline')}
           </Text>
         </View>
       </Animated.View>
@@ -589,9 +348,28 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
         }
       }}
     >
-      <View style={{ flex: 1 }}>{MenuContent}</View>
+      <View style={styles.flex}>{MenuContent}</View>
     </Modal>
   );
 };
+
+const styles = StyleSheet.create({
+  flex: { flex: 1 },
+  drawer: { position: 'absolute', top: 0, bottom: 0, left: 0, ...elevation.overlay },
+  header: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.md, borderBottomRightRadius: radius.xl },
+  headerTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  headerActions: { flexDirection: 'row', gap: spacing.sm },
+  userRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: { width: 44, height: 44, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  badgeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  list: { paddingVertical: spacing.sm, paddingHorizontal: spacing.sm },
+  sectionTitle: { paddingHorizontal: 12, paddingTop: spacing.md, paddingBottom: spacing.xs },
+  item: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 56, paddingRight: 12, borderRadius: radius.md },
+  marker: { width: 4, height: 28, borderRadius: 2 },
+  itemIcon: { width: 40, height: 40, borderRadius: radius.sm, alignItems: 'center', justifyContent: 'center' },
+  hint: { fontSize: 12, lineHeight: 16 },
+  footer: { borderTopWidth: 1, paddingHorizontal: spacing.md, paddingTop: spacing.md, gap: spacing.sm },
+  version: { fontSize: 11, textAlign: 'center' },
+});
 
 export default HamburgerMenu;

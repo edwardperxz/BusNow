@@ -3,10 +3,14 @@ import {
   View,
   StyleSheet,
   Text,
-  Pressable,
+  useWindowDimensions,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { CommonStyles, getRouteColor, getTheme } from '../styles/colors';
+import { getRouteColor } from '../styles/colors';
+import { contentWidth, radius, spacing, type } from '../styles/tokens';
+import AppHeader from '../components/ui/AppHeader';
+import IconButton from '../components/ui/IconButton';
+import EmptyState from '../components/ui/EmptyState';
 import RouteStopsMapView from '../features/map/components/RouteStopsMapView';
 import { useRouteDetailData } from '../features/routes/hooks/useRouteDetailData';
 import { useRouteActiveBuses } from '../features/routes/hooks/useRouteActiveBuses';
@@ -67,7 +71,11 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
   const originLabel = routeMapShape?.origin?.address ?? route?.origin ?? route?.startPoint;
   const destinationLabel = routeMapShape?.destination?.address ?? route?.destination ?? route?.endPoint;
 
-  const accentColor = getRouteColor(routeIndex + 1);
+  const accentColor = getRouteColor(routeIndex + 1, colors);
+  const { width, height } = useWindowDimensions();
+  // Dos columnas en tablet, escritorio y móvil apaisado; en vertical, mapa arriba y paradas debajo.
+  const split = width >= 760 || (width > height && width >= 560);
+  const mapHeight = Math.round(Math.min(Math.max(height * 0.26, 150), 260));
 
   const handleToggleFavorite = async () => {
     // Un invitado veía una estrella apagada que no reaccionaba, con el motivo escondido en el
@@ -100,58 +108,93 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
       : t('routes.addFavorite');
 
   const renderMessageState = (icon: keyof typeof Ionicons.glyphMap, title: string, hint?: string) => (
-    <View style={styles.messageState}>
-      <Ionicons name={icon} size={48} color={colors.gray400} />
-      <Text style={[styles.messageTitle, { color: colors.gray700 }]}>{title}</Text>
-      {hint ? <Text style={[styles.messageHint, { color: colors.gray500 }]}>{hint}</Text> : null}
-      <Pressable
-        onPress={() => (notFound ? onBack?.() : void refetch())}
-        style={[styles.messageButton, { backgroundColor: colors.primary }]}
-      >
-        <Text style={{ color: colors.white, fontWeight: '600' }}>
-          {notFound ? t('routes.backToRoutes') : t('common.retry')}
-        </Text>
-      </Pressable>
-    </View>
+    <EmptyState
+      icon={icon}
+      title={title}
+      description={hint}
+      actionLabel={notFound ? t('routes.backToRoutes') : t('common.retry')}
+      onAction={() => (notFound ? onBack?.() : void refetch())}
+    />
   );
 
-  return (
-    <ScreenShell backgroundColor={colors.gray100} contentStyle={{ flex: 1 }}>
-      {/* Header compacto */}
-      <View style={[styles.header, { backgroundColor: colors.white, borderBottomColor: colors.gray100 }]}>
-        <View style={styles.headerTop}>
-          <Pressable
-            onPress={onBack}
-            style={[styles.backBtn, { backgroundColor: colors.gray100 }]}
-            accessibilityRole="button"
-            accessibilityLabel={t('routes.backToRoutes')}
-            hitSlop={10}
-          >
-            <Ionicons name="arrow-back" size={18} color={colors.gray700} />
-          </Pressable>
-
-          <Text style={[styles.headerTitle, { color: colors.gray900 }]} numberOfLines={1}>
-            {route?.name ?? t('routes.viewDetail')}
-          </Text>
-
-          {/* Botón de favorito en el header */}
-          <Pressable
-            onPress={handleToggleFavorite}
-            disabled={favBusy}
-            style={[styles.favBtn, { opacity: !canFavorite ? 0.4 : 1 }]}
-            hitSlop={10}
-            accessibilityLabel={favLabel}
-          >
-            <Ionicons
-              name={isFav ? 'star' : 'star-outline'}
-              size={20}
-              color={isFav ? accentColor : colors.gray500}
-            />
-          </Pressable>
-        </View>
+  const liveAndMap = route ? (
+    <View style={split ? styles.mapColumn : undefined}>
+      <View style={styles.liveSection}>
+        <RouteDetailLiveStatus
+          colors={colors}
+          count={activeBuses.count}
+          lastUpdatedAt={activeBuses.lastUpdatedAt}
+          loading={activeBuses.loading}
+          error={activeBuses.error}
+          currentTime={currentTime}
+        />
       </View>
 
-      {/* Contenido principal */}
+      {/* Mapa de la ruta: fijo, siempre visible aunque se desplace la lista de paradas. */}
+      <View
+        style={[
+          styles.mapContainer,
+          split ? styles.mapFill : { height: mapHeight },
+          { backgroundColor: colors.surface, borderColor: colors.border },
+        ]}
+      >
+        <RouteStopsMapView
+          stops={route.stops}
+          routeCoordinates={routeMapShape?.coordinates}
+          encodedPolyline={route.geometryPolyline}
+          originLabel={originLabel}
+          destinationLabel={destinationLabel}
+          selectedStopId={selectedStop}
+          onStopPress={(stopId) => setSelectedStop(stopId === selectedStop ? null : stopId)}
+        />
+
+        {/* Overlay de bloqueo para invitados agotados */}
+        {guestUsage.exhausted && (
+          <View style={styles.mapLockOverlay}>
+            <MapFloatingPanel elevation="elevated" backgroundColor={colors.surface} padding={20} maxWidth={280} bordered={false}>
+              <View style={styles.mapLockContent}>
+                <Ionicons name="lock-closed" size={28} color={colors.error} />
+                <Text style={[type.bodyStrong, styles.centered, { color: colors.text }]}>
+                  {t('auth.guestLockedTitle')}
+                </Text>
+                <Text style={[type.caption, styles.centered, { color: colors.textMuted }]}>
+                  {t('auth.guestLockedBody')}
+                </Text>
+              </View>
+            </MapFloatingPanel>
+          </View>
+        )}
+      </View>
+    </View>
+  ) : null;
+
+  return (
+    <ScreenShell backgroundColor={colors.background} edges={['bottom']}>
+      <AppHeader
+        title={route?.name ?? t('routes.viewDetail')}
+        onBack={onBack}
+        backLabel={t('routes.backToRoutes')}
+        maxWidth={contentWidth.list}
+        right={
+          <IconButton
+            icon={isFav ? 'star' : 'star-outline'}
+            label={favLabel}
+            onPress={() => void handleToggleFavorite()}
+            color={isFav ? colors.accent : colors.onHeader}
+            backgroundColor={colors.headerControl}
+          />
+        }
+      >
+        {route ? (
+          <RouteJourneyHeader
+            colors={colors}
+            origin={originLabel ?? ''}
+            destination={destinationLabel ?? ''}
+            stopCount={route.stops.length}
+          />
+        ) : null}
+      </AppHeader>
+
       {loadingRoute && !route ? (
         <RouteDetailSkeleton colors={colors} />
       ) : notFound ? (
@@ -159,68 +202,15 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
       ) : error && !route ? (
         renderMessageState('cloud-offline-outline', t('common.loadErrorTitle'), t('common.loadErrorHint'))
       ) : route ? (
-        <View style={{ flex: 1 }}>
-          {/* Parte fija: siempre visible, no se desplaza con la lista de paradas. */}
-          <RouteJourneyHeader
-            colors={colors}
-            origin={originLabel ?? ''}
-            destination={destinationLabel ?? ''}
-            stopCount={route.stops.length}
-            accentColor={accentColor}
-          />
-
-          <View style={styles.liveSection}>
-            <RouteDetailLiveStatus
-              colors={colors}
-              count={activeBuses.count}
-              lastUpdatedAt={activeBuses.lastUpdatedAt}
-              loading={activeBuses.loading}
-              error={activeBuses.error}
-              currentTime={currentTime}
-            />
-          </View>
-
-          {/* Mapa de la ruta: fijo, siempre visible aunque se desplace la lista de paradas. */}
-          <View style={[styles.mapContainer, { backgroundColor: colors.white }]}>
-            <RouteStopsMapView
-              stops={route.stops}
-              routeCoordinates={routeMapShape?.coordinates}
-              encodedPolyline={route.geometryPolyline}
-              originLabel={originLabel}
-              destinationLabel={destinationLabel}
-              selectedStopId={selectedStop}
-              onStopPress={(stopId) => setSelectedStop(stopId === selectedStop ? null : stopId)}
-            />
-
-            {/* Overlay de bloqueo para invitados agotados */}
-            {guestUsage.exhausted && (
-              <View style={styles.mapLockOverlay}>
-                <MapFloatingPanel
-                  elevation="elevated"
-                  backgroundColor={colors.white}
-                  padding={20}
-                  maxWidth={280}
-                  bordered={false}
-                >
-                  <View style={{ alignItems: 'center' }}>
-                    <Ionicons name="lock-closed" size={28} color={colors.error} />
-                    <Text style={[styles.mapLockTitle, { color: colors.gray800 }]}>
-                      {t('auth.guestLockedTitle')}
-                    </Text>
-                    <Text style={[styles.mapLockBody, { color: colors.gray600 }]}>
-                      {t('auth.guestLockedBody')}
-                    </Text>
-                  </View>
-                </MapFloatingPanel>
-              </View>
-            )}
-          </View>
+        <View style={[styles.body, split && styles.bodySplit]}>
+          {liveAndMap}
 
           {/* Lista de paradas: única parte con scroll propio. */}
-          <View style={[styles.stopsSection, { backgroundColor: colors.gray100 }]}>
+          <View style={styles.stopsSection}>
             <RouteStopsList
               colors={colors}
               route={route}
+              accentColor={accentColor}
               selectedStop={selectedStop}
               setSelectedStop={setSelectedStop}
               currentTime={currentTime}
@@ -230,7 +220,7 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
                 <>
                   <RouteIncidentsCard colors={colors} routeId={route.id} />
                   <RouteSchedulesCard colors={colors} routeId={route.id} currentTime={currentTime} />
-                  <Text style={[styles.stopsSectionTitle, { color: colors.gray500 }]}>
+                  <Text style={[type.overline, styles.stopsSectionTitle, { color: colors.textMuted }]}>
                     {t('routes.stopsSectionTitle')}
                   </Text>
                 </>
@@ -244,54 +234,18 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  header: {
-    paddingHorizontal: CommonStyles.spacing.md,
-    paddingVertical: CommonStyles.spacing.sm,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    zIndex: 2,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-  },
-  headerTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: CommonStyles.spacing.sm,
-  },
-  backBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    flex: 1,
-    textAlign: 'center',
-  },
-  favBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  liveSection: {
-    paddingHorizontal: CommonStyles.spacing.md,
-    paddingTop: CommonStyles.spacing.md,
-  },
+  body: { flex: 1, width: '100%', maxWidth: contentWidth.list, alignSelf: 'center' },
+  bodySplit: { flexDirection: 'row' },
+  mapColumn: { flex: 1.1, paddingBottom: spacing.md },
+  liveSection: { paddingHorizontal: spacing.md, paddingTop: 12 },
   mapContainer: {
-    height: 220,
-    marginHorizontal: CommonStyles.spacing.md,
-    marginTop: CommonStyles.spacing.sm,
-    borderRadius: 16,
+    marginHorizontal: spacing.md,
+    marginTop: spacing.sm,
+    borderRadius: radius.lg,
+    borderWidth: 1,
     overflow: 'hidden',
-    position: 'relative',
   },
+  mapFill: { flex: 1 },
   mapLockOverlay: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
@@ -299,52 +253,10 @@ const styles = StyleSheet.create({
     zIndex: Z_LAYERS.lockOverlays,
     backgroundColor: LOCK_OVERLAY_OPACITY,
   },
-  mapLockTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    textAlign: 'center',
-    marginTop: 10,
-    marginBottom: 6,
-  },
-  mapLockBody: {
-    fontSize: 12,
-    lineHeight: 18,
-    textAlign: 'center',
-  },
-  stopsSection: {
-    flex: 1,
-    marginTop: CommonStyles.spacing.md,
-    paddingTop: CommonStyles.spacing.sm,
-  },
-  stopsSectionTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    paddingHorizontal: CommonStyles.spacing.md,
-    marginBottom: CommonStyles.spacing.sm,
-  },
-  messageState: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: CommonStyles.spacing.lg,
-    gap: CommonStyles.spacing.sm,
-  },
-  messageTitle: {
-    ...CommonStyles.typography.h3,
-    textAlign: 'center',
-  },
-  messageHint: {
-    ...CommonStyles.typography.body,
-    textAlign: 'center',
-  },
-  messageButton: {
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    borderRadius: 999,
-    marginTop: CommonStyles.spacing.xs,
-  },
+  mapLockContent: { alignItems: 'center', gap: spacing.sm },
+  centered: { textAlign: 'center' },
+  stopsSection: { flex: 1, paddingTop: 12 },
+  stopsSectionTitle: { paddingTop: spacing.sm, paddingBottom: spacing.sm },
 });
 
 export default RouteDetailScreen;

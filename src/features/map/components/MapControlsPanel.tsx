@@ -130,7 +130,7 @@ function MapControlsPanel({
         <View style={styles.layersWrapper}>
           <MapControlButton
             iconName="layers-outline"
-            iconColor={layersOpen ? colors.white : colors.primary}
+            iconColor={layersOpen ? colors.onPrimary : colors.primaryText}
             iconSize={isSmallPhone ? 18 : 20}
             backgroundColor={layersOpen ? colors.primary : colors.white}
             onPress={() => setLayersOpen((open) => !open)}
@@ -156,17 +156,17 @@ function MapControlsPanel({
                     <Ionicons
                       name={option.icon}
                       size={16}
-                      color={selected ? colors.primary : colors.gray600}
+                      color={selected ? colors.primaryText : colors.gray600}
                     />
                     <Text
                       style={[
                         styles.layersOptionText,
-                        { color: selected ? colors.primary : colors.gray700 },
+                        { color: selected ? colors.primaryText : colors.gray700 },
                       ]}
                     >
                       {t(option.labelKey)}
                     </Text>
-                    {selected && <Ionicons name="checkmark" size={16} color={colors.primary} />}
+                    {selected && <Ionicons name="checkmark" size={16} color={colors.primaryText} />}
                   </TouchableOpacity>
                 );
               })}

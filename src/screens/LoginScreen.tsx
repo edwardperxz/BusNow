@@ -81,7 +81,6 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
       colors={colors}
       title={t('auth.loginTitle')}
       subtitle={t('auth.loginSubtitle')}
-      scrollable
       onBack={navigation.goBack}
       backLabel={t('common.back')}
     >
@@ -113,18 +112,18 @@ export default function LoginScreen({ navigation }: LoginScreenProps) {
       />
 
       <TouchableOpacity style={styles.forgotButton} onPress={handleForgotPassword}>
-        <Text style={[styles.forgotText, { color: colors.secondary }]}>{t('auth.forgotPassword')}</Text>
+        <Text style={[styles.forgotText, { color: colors.primaryText }]}>{t('auth.forgotPassword')}</Text>
       </TouchableOpacity>
 
-      <AuthPrimaryButton colors={colors} label={t('auth.loginButton')} loading={loading} onPress={handleLogin} />
+      <AuthPrimaryButton label={t('auth.loginButton')} loading={loading} onPress={handleLogin} />
 
       <View style={styles.spacer} />
-      <AuthSecondaryButton colors={colors} label={t('auth.continueWithoutAccount')} onPress={handleGuest} />
+      <AuthSecondaryButton label={t('auth.continueWithoutAccount')} onPress={handleGuest} />
 
       <Text style={[styles.optionalHint, { color: colors.gray500 }]}>{t('auth.loginOptionalHint')}</Text>
 
       <TouchableOpacity style={styles.linkButton} onPress={() => navigation.navigate('Register')}>
-        <Text style={[styles.linkText, { color: colors.primary }]}>{t('auth.noAccount')}</Text>
+        <Text style={[styles.linkText, { color: colors.primaryText }]}>{t('auth.noAccount')}</Text>
       </TouchableOpacity>
     </AuthScreenLayout>
   );

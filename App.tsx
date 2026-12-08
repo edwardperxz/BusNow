@@ -2,6 +2,10 @@ import React from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+// Por subruta: el índice del paquete metería en el bundle los 18 pesos de la familia.
+import { BarlowCondensed_600SemiBold } from '@expo-google-fonts/barlow-condensed/600SemiBold';
+import { BarlowCondensed_700Bold } from '@expo-google-fonts/barlow-condensed/700Bold';
 import AppErrorBoundary from './src/components/AppErrorBoundary';
 import AppAlertHost from './src/components/feedback/AppAlertHost';
 import CustomTabNavigator from './src/components/navigation/CustomTabNavigator';
@@ -30,6 +34,13 @@ SplashScreen.preventAutoHideAsync().catch(() => {
 });
 
 export default function App() {
+  const [fontsLoaded, fontError] = useFonts({ BarlowCondensed_600SemiBold, BarlowCondensed_700Bold });
+
+  // El splash nativo sigue visible mientras tanto. Si la fuente falla se usa la del sistema.
+  if (!fontsLoaded && !fontError) {
+    return null;
+  }
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>

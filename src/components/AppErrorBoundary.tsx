@@ -88,25 +88,25 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 20,
     fontWeight: '700',
-    color: '#111827',
+    color: '#13201B',
   },
   message: {
     fontSize: 14,
     lineHeight: 20,
     textAlign: 'center',
-    color: '#4B5563',
+    color: '#56655E',
   },
   detail: {
     fontSize: 12,
     textAlign: 'center',
-    color: '#9CA3AF',
+    color: '#8A9A92',
   },
   button: {
     marginTop: 8,
     paddingHorizontal: 22,
     paddingVertical: 12,
     borderRadius: 24,
-    backgroundColor: '#2563EB',
+    backgroundColor: '#003D2D',
   },
   buttonText: {
     fontSize: 15,

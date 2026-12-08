@@ -106,7 +106,7 @@ export default function DriverRouteManager({ visible, onClose }: DriverRouteMana
             <Ionicons
               name="information-circle"
               size={20}
-              color={colors.primary}
+              color={colors.primaryText}
               style={{ marginRight: 8 }}
             />
             <Text style={[styles.bannerText, { color: colors.gray700 }]}>
@@ -150,11 +150,11 @@ export default function DriverRouteManager({ visible, onClose }: DriverRouteMana
               <Ionicons
                 name="mail-outline"
                 size={20}
-                color={colors.primary}
+                color={colors.primaryText}
                 style={{ marginRight: 8 }}
               />
               <Text
-                style={[styles.emailButtonText, { color: colors.primary }]}
+                style={[styles.emailButtonText, { color: colors.primaryText }]}
               >
                 {t('driver.requestRoutesByEmail')}
               </Text>

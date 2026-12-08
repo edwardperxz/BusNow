@@ -228,7 +228,7 @@ function TripSheetCard({
                 >
                   <View style={styles.rail}>
                     <View style={[styles.railDot, { backgroundColor: leg.color }]}>
-                      <Ionicons name={leg.iconName} size={12} color={colors.white} />
+                      <Ionicons name={leg.iconName} size={12} color={colors.onPrimary} />
                     </View>
                     {index < legs.length - 1 ? (
                       <View
@@ -270,7 +270,7 @@ function TripSheetCard({
                     <Text
                       style={[
                         styles.alternativeName,
-                        { color: alt.selected ? colors.primary : colors.gray700 },
+                        { color: alt.selected ? colors.primaryText : colors.gray700 },
                       ]}
                       numberOfLines={1}
                     >

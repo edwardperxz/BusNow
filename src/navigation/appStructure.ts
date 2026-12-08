@@ -55,8 +55,8 @@ export interface NavItem {
   label: string;
   /** Nombre de Ionicon (de @expo/vector-icons) */
   icon: string;
-  /** Tint del icono y fondo activo */
-  color: string;
+  /** `danger` para acciones destructivas; el resto usa el color de marca. */
+  tone?: 'danger';
   /** Subtítulo descriptivo bajo el label */
   hint?: string;
 }
@@ -82,14 +82,12 @@ export const PASSENGER_NAV_SECTIONS: NavSection[] = [
         key: 'map',
         label: 'Mapa en Tiempo Real',
         icon: 'map-outline',
-        color: '#2196F3',
         hint: 'Seguimiento GPS en vivo',
       },
       {
         key: 'routes',
         label: 'Rutas de Buses',
         icon: 'bus-outline',
-        color: '#FF9800',
         hint: 'Todas las líneas disponibles',
       },
     ],
@@ -102,7 +100,6 @@ export const PASSENGER_NAV_SECTIONS: NavSection[] = [
         key: 'login',
         label: 'Iniciar sesión',
         icon: 'log-in-outline',
-        color: '#673AB7',
         hint: 'Accede a tu cuenta',
       },
     ],
@@ -115,28 +112,24 @@ export const PASSENGER_NAV_SECTIONS: NavSection[] = [
         key: 'favorites',
         label: 'Favoritos',
         icon: 'star-outline',
-        color: '#FFC107',
         hint: 'Rutas guardadas',
       },
       {
         key: 'search-history',
         label: 'Historial',
         icon: 'time-outline',
-        color: '#78909C',
         hint: 'Búsquedas recientes',
       },
       {
         key: 'profile',
         label: 'Mi Perfil',
         icon: 'person-outline',
-        color: '#00897B',
         hint: 'Cuenta y preferencias',
       },
       {
         key: 'settings',
         label: 'Configuración',
         icon: 'settings-outline',
-        color: '#607D8B',
         hint: 'Idioma, tema y notificaciones',
       },
     ],
@@ -149,7 +142,6 @@ export const PASSENGER_NAV_SECTIONS: NavSection[] = [
         key: 'driver',
         label: 'Activar Modo Conductor',
         icon: 'car-outline',
-        color: '#4CAF50',
         hint: 'Inicia el servicio de rastreo',
       },
     ],
@@ -170,7 +162,6 @@ export const DRIVER_NAV_SECTIONS: NavSection[] = [
         key: 'driver',
         label: 'Panel de Servicio',
         icon: 'speedometer-outline',
-        color: '#FF9800',
         hint: 'Inicia o detén tu servicio',
       },
     ],
@@ -182,14 +173,12 @@ export const DRIVER_NAV_SECTIONS: NavSection[] = [
         key: 'settings',
         label: 'Configuración',
         icon: 'settings-outline',
-        color: '#607D8B',
         hint: 'Idioma, tema y notificaciones',
       },
       {
         key: 'faq',
         label: 'Preguntas frecuentes',
         icon: 'help-circle-outline',
-        color: '#2196F3',
         hint: 'Resuelve tus dudas',
       },
     ],
@@ -201,14 +190,13 @@ export const DRIVER_NAV_SECTIONS: NavSection[] = [
         key: 'exit-driver-mode',
         label: 'Salir de Modo Conductor',
         icon: 'exit-outline',
-        color: '#4CAF50',
         hint: 'Volver a la vista de pasajero',
       },
       {
         key: 'logout',
         label: 'Cerrar Sesión',
         icon: 'log-out-outline',
-        color: '#F44336',
+        tone: 'danger',
         hint: 'Finalizar tu sesión',
       },
     ],

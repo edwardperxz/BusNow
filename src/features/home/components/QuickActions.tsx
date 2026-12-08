@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { CommonStyles, getTheme } from '../../../styles/colors';
 import { HomeAction } from '../types';
+import { Ionicons } from '@expo/vector-icons';
 
 interface QuickActionsProps {
   actions: HomeAction[];
@@ -27,14 +28,14 @@ export default function QuickActions({ actions, colors, sectionTitle }: QuickAct
         <TouchableOpacity
           key={action.id}
           style={{
-            backgroundColor: colors.white,
+            backgroundColor: colors.surface,
             borderRadius: 18,
             padding: 16,
             flexDirection: 'row',
             alignItems: 'center',
             marginBottom: CommonStyles.spacing.md,
             borderWidth: 1,
-            borderColor: `${action.color}22`,
+            borderColor: colors.border,
             shadowColor: '#000',
             shadowOffset: { width: 0, height: 2 },
             shadowOpacity: 0.06,
@@ -55,9 +56,7 @@ export default function QuickActions({ actions, colors, sectionTitle }: QuickAct
               marginRight: CommonStyles.spacing.md,
             }}
           >
-            <Text style={{ fontSize: 24, color: colors.white === '#1F1F1F' ? '#FFFFFF' : colors.white }}>
-              {action.icon}
-            </Text>
+            <Ionicons name={action.icon as keyof typeof Ionicons.glyphMap} size={26} color={colors.onPrimary} />
           </View>
 
           <View style={{ flex: 1 }}>
@@ -80,7 +79,7 @@ export default function QuickActions({ actions, colors, sectionTitle }: QuickAct
             </Text>
           </View>
 
-          <Text style={{ fontSize: 20, color: action.color, fontWeight: '700' }}>›</Text>
+          <Ionicons name="chevron-forward" size={20} color={colors.primaryText} />
         </TouchableOpacity>
       ))}
     </View>

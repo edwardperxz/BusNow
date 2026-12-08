@@ -42,7 +42,7 @@ export default function MapLocationNotice({ colors, canAsk, retrying, onRetry }:
         accessibilityRole="button"
         hitSlop={8}
       >
-        <Text style={[styles.action, { color: colors.primary }]}>
+        <Text style={[styles.action, { color: colors.primaryText }]}>
           {useSettingsApp ? t('eta.openDeviceSettings') : t('eta.allowLocation')}
         </Text>
       </TouchableOpacity>
