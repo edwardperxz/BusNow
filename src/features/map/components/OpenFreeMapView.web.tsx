@@ -117,6 +117,12 @@ function ensureGeoJsonSource(map: maplibregl.Map, id: string, data: GeoJSON.Feat
   map.addSource(id, { type: 'geojson', data });
 }
 
+/** Margen del encuadre dejando libre la tarjeta. Nunca más margen que mapa: MapLibre lo ignoraría. */
+function fitPadding(map: maplibregl.Map, base: number, bottomInset: number) {
+  const bottom = base + Math.max(0, Math.min(bottomInset, map.getContainer().clientHeight - 260));
+  return { top: base, left: 60, right: 60, bottom };
+}
+
 const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
   (
     {
@@ -227,7 +233,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
         if (!map || clean.length === 0) return;
         const bounds = new maplibregl.LngLatBounds();
         clean.forEach((point) => bounds.extend([point.longitude, point.latitude]));
-        map.fitBounds(bounds, { padding: options?.padding ?? 90, maxZoom: 16, duration: 600 });
+        map.fitBounds(bounds, {
+          padding: fitPadding(map, options?.padding ?? 80, bottomInset),
+          maxZoom: 16,
+          duration: 600,
+        });
       },
     }));
 
@@ -936,10 +946,8 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           if (cleanRoutePoints.length >= 2) {
             const bounds = new maplibregl.LngLatBounds();
             focusPoints.forEach((point) => bounds.extend([point.longitude, point.latitude]));
-            // Nunca más margen que mapa: MapLibre ignora el encuadre si no cabe.
-            const bottom = 80 + Math.max(0, Math.min(bottomInset, map.getContainer().clientHeight - 260));
             map.fitBounds(bounds, {
-              padding: { top: 80, left: 60, right: 60, bottom },
+              padding: fitPadding(map, 80, bottomInset),
               maxZoom: 15,
               duration: 700,
             });
