@@ -155,14 +155,14 @@ const END_OF_LINE_METERS = 300;
 //   contrario el pasajero sigue hasta la última parada del recorrido en vez de quedar en medio de la
 //   nada. ~5-6 min de caminata a paso normal.
 export const MAX_ALIGHT_WALK_METERS = 400;
-// El bus para donde se le pide: si bajarse en la calle, frente al destino, ahorra al menos esto
-// respecto a la parada más cercana, se propone ese punto.
-export const MIN_ROAD_ALIGHT_SAVING_METERS = 150;
+// El bus para donde se le pide: si la parada más cercana queda a más de esto del destino y la calle
+// pasa más cerca, se propone bajar en la calle.
+export const MAX_STOP_WALK_BEFORE_ROAD_METERS = 100;
 
 /** ¿Bajarse en el punto de la calle más cercano al destino en vez de en una parada? Exportada para pruebas. */
 export function shouldAlightOnRoad(nearestStopMeters: number, roadMeters: number): boolean {
   if (roadMeters > MAX_ALIGHT_WALK_METERS) return false;
-  return nearestStopMeters > MAX_ALIGHT_WALK_METERS || nearestStopMeters - roadMeters >= MIN_ROAD_ALIGHT_SAVING_METERS;
+  return nearestStopMeters > MAX_STOP_WALK_BEFORE_ROAD_METERS && roadMeters < nearestStopMeters;
 }
 
 // Al elegir entre rutas se MINIMIZA la caminata TOTAL del viaje (al abordaje + final al destino).

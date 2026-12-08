@@ -42,8 +42,11 @@ test('la parada más cercana ES la última del trayecto → seguir/bajarse dan l
 test('bajada en la calle: solo si la ruta pasa cerca y ahorra caminata de verdad', () => {
   // Mezcla Gourmet: la calle a 20 m y la parada a 280 m.
   assert.equal(shouldAlightOnRoad(280, 20), true);
-  // Parada casi al lado: se usa la parada.
-  assert.equal(shouldAlightOnRoad(120, 20), false);
+  // Parada a 100 m o menos: se usa la parada; a partir de ahí, la calle.
+  assert.equal(shouldAlightOnRoad(100, 20), false);
+  assert.equal(shouldAlightOnRoad(101, 20), true);
+  // La calle no acerca más que la parada.
+  assert.equal(shouldAlightOnRoad(150, 160), false);
   // Parada lejana y la ruta pasa cerca.
   assert.equal(shouldAlightOnRoad(900, 300), true);
   // La ruta tampoco pasa cerca.
