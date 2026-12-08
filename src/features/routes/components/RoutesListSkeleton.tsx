@@ -1,48 +1,51 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { getTheme } from '../../../styles/colors';
+import { radius, spacing } from '../../../styles/tokens';
 import SkeletonBlock from '../../../components/ui/SkeletonBlock';
+import { SkeletonGroup } from '../../../components/ui/Skeletons';
 
 interface RoutesListSkeletonProps {
   colors: ReturnType<typeof getTheme>;
+  columns?: number;
   count?: number;
 }
 
-export default function RoutesListSkeleton({ colors, count = 4 }: RoutesListSkeletonProps) {
+/** Calca `RouteCard`: letrero con código, nombre, recorrido y tarifas. */
+export default function RoutesListSkeleton({ colors, columns = 1, count = 4 }: RoutesListSkeletonProps) {
   return (
-    <View style={styles.container}>
-      {Array.from({ length: count }).map((_, index) => (
-        <View key={index} style={[styles.card, { backgroundColor: colors.white }]}>
-          <SkeletonBlock width="55%" height={24} radius={8} style={{ marginBottom: 10 }} />
-          <SkeletonBlock width="72%" height={14} radius={8} style={{ marginBottom: 18 }} />
-          <View style={styles.row}>
-            <SkeletonBlock width="28%" height={36} radius={10} />
-            <SkeletonBlock width="22%" height={36} radius={10} />
-            <SkeletonBlock width="18%" height={36} radius={10} />
+    <SkeletonGroup style={styles.container}>
+      {Array.from({ length: count }, (_, index) => (
+        <View key={index} style={columns > 1 ? styles.cell : styles.full}>
+          <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={styles.top}>
+              <SkeletonBlock width={52} height={48} radius={radius.sm} />
+              <View style={styles.lines}>
+                <SkeletonBlock width="70%" height={17} />
+                <SkeletonBlock width="30%" height={12} />
+              </View>
+            </View>
+            <View style={styles.lines}>
+              <SkeletonBlock width="58%" height={12} />
+              <SkeletonBlock width="46%" height={12} />
+            </View>
+            <View style={[styles.fares, { borderTopColor: colors.border }]}>
+              <SkeletonBlock width={90} height={20} />
+              <SkeletonBlock width={90} height={20} />
+            </View>
           </View>
         </View>
       ))}
-    </View>
+    </SkeletonGroup>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 12,
-    marginTop: 12,
-  },
-  card: {
-    borderRadius: 16,
-    padding: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-  },
-  row: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
+  container: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 12 },
+  full: { width: '100%' },
+  cell: { width: '50%', paddingHorizontal: 6 },
+  card: { borderRadius: radius.lg, borderWidth: 1, padding: spacing.md, gap: 12 },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  lines: { flex: 1, gap: 8 },
+  fares: { flexDirection: 'row', gap: spacing.lg, borderTopWidth: 1, paddingTop: 12 },
 });

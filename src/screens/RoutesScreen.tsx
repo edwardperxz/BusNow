@@ -100,8 +100,8 @@ export default function RoutesScreen({
 
   const hasSearch = searchQuery.trim().length > 0;
 
-  const emptyContent = loading ? (
-    <RoutesListSkeleton colors={colors} />
+  const emptyContent = loading && routes.length === 0 ? (
+    <RoutesListSkeleton colors={colors} columns={columns} />
   ) : error && routes.length === 0 ? (
     <EmptyState
       icon="cloud-offline-outline"
@@ -173,7 +173,7 @@ export default function RoutesScreen({
         }
         ListEmptyComponent={emptyContent}
         refreshControl={
-          <RefreshControl refreshing={loading} onRefresh={() => void refetch()} tintColor={colors.primaryText} />
+          <RefreshControl refreshing={loading && routes.length > 0} onRefresh={() => void refetch()} tintColor={colors.primaryText} />
         }
       />
     </ScreenShell>

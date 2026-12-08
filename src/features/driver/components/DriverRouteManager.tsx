@@ -14,6 +14,7 @@ import { useSettings } from '../../../context/SettingsContext';
 import { useDriverRoutePrefs } from '../hooks/useDriverRoutePrefs';
 import { useAuth } from '../../../context/AuthContext';
 import type { RouteSearchResult, TransportRouteStop } from '../../../services/supabaseTransport';
+import { SkeletonList } from '../../../components/ui/Skeletons';
 
 interface DriverRouteManagerProps {
   visible: boolean;
@@ -126,11 +127,7 @@ export default function DriverRouteManager({ visible, selectedRouteId, onSelect,
               {t('driver.availableRoutes')}
             </Text>
 
-            {loading && (
-              <Text style={[styles.emptyText, { color: colors.gray500 }]}>
-                {t('common.loading')}
-              </Text>
-            )}
+            {loading && availableRoutes.length === 0 && <SkeletonList count={3} />}
 
             {!loading && availableRoutes.length === 0 && (
               <Text style={[styles.emptyText, { color: colors.gray500 }]}>

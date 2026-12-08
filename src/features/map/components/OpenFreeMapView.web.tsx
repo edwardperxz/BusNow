@@ -4,6 +4,7 @@ import maplibregl from 'maplibre-gl';
 
 import { useSettings } from '../../../context/SettingsContext';
 import type { OpenFreeMapHandle, OpenFreeMapViewProps, TripMapSegment } from './OpenFreeMapView.types';
+import MapSkeleton, { useMapReady } from './MapSkeleton';
 import { getTheme } from '../../../styles/colors';
 import { polylineMidpoint, isRenderableCoordinate, sanitizeCoordinates } from '../../../utils/geo';
 import {
@@ -158,6 +159,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     const webMinHeight = isLandscape ? 260 : 320;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const mapRef = useRef<maplibregl.Map | null>(null);
+    const [mapReady, markMapReady] = useMapReady();
     const markersRef = useRef<Record<string, maplibregl.Marker | null>>({
       user: null,
       selectedPlace: null,
@@ -261,6 +263,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       map.touchZoomRotate.disableRotation();
 
       mapRef.current = map;
+      map.once('load', markMapReady);
 
       map.on('moveend', () => {
         const onRegionChangeCb = callbacksRef.current.onRegionChange;
@@ -992,6 +995,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     return (
       <View style={styles.container}>
         <div ref={containerRef} style={{ ...styles.webMap, minHeight: webMinHeight }} />
+        {mapReady ? null : <MapSkeleton />}
       </View>
     );
   }

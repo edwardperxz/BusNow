@@ -1,8 +1,10 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
+import SkeletonBlock from '../../../components/ui/SkeletonBlock';
+import { SkeletonGroup } from '../../../components/ui/Skeletons';
 import { formatElapsedShort } from '../utils/time';
 
 interface RouteDetailLiveStatusProps {
@@ -45,14 +47,22 @@ export default function RouteDetailLiveStatus({
     return t('routes.lastUpdated').replace('{time}', formatElapsedShort(lastUpdatedAt, currentTime));
   })();
 
+  if (loading) {
+    return (
+      <SkeletonGroup style={[styles.container, { backgroundColor: colors.white, borderColor: colors.gray200 }]}>
+        <SkeletonBlock width={36} height={36} radius={18} />
+        <View style={[styles.textWrap, { gap: 6 }]}>
+          <SkeletonBlock width="30%" height={11} />
+          <SkeletonBlock width="60%" height={15} />
+        </View>
+      </SkeletonGroup>
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: colors.white, borderColor: colors.gray200 }]}>
       <View style={[styles.iconWrap, { backgroundColor: `${accentColor}18` }]}>
-        {loading ? (
-          <ActivityIndicator size="small" color={colors.primaryText} />
-        ) : (
-          <Ionicons name={iconName as keyof typeof Ionicons.glyphMap} size={18} color={accentColor} />
-        )}
+        <Ionicons name={iconName as keyof typeof Ionicons.glyphMap} size={18} color={accentColor} />
       </View>
 
       <View style={styles.textWrap}>

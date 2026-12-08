@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { CommonStyles, getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
+import SkeletonBlock from '../../../components/ui/SkeletonBlock';
+import { SkeletonGroup } from '../../../components/ui/Skeletons';
 import { useActiveIncidents } from '../hooks/useActiveIncidents';
 import IncidentList from './IncidentList';
 
@@ -20,7 +22,10 @@ export default function RouteIncidentsCard({ colors, routeId }: RouteIncidentsCa
     <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}>
       <Text style={[styles.title, { color: colors.gray500 }]}>{t('incidents.title')}</Text>
       {loading ? (
-        <Text style={[styles.message, { color: colors.gray500 }]}>{t('incidents.loading')}</Text>
+        <SkeletonGroup label={t('incidents.loading')} style={{ gap: 8 }}>
+          <SkeletonBlock width="80%" height={13} />
+          <SkeletonBlock width="55%" height={13} />
+        </SkeletonGroup>
       ) : failed ? (
         <View style={styles.errorRow}>
           <Text style={[styles.message, styles.errorText, { color: colors.gray600 }]}>

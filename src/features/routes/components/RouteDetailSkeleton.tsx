@@ -2,6 +2,7 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { getTheme } from '../../../styles/colors';
 import SkeletonBlock from '../../../components/ui/SkeletonBlock';
+import { SkeletonGroup } from '../../../components/ui/Skeletons';
 
 interface RouteDetailSkeletonProps {
   colors: ReturnType<typeof getTheme>;
@@ -9,7 +10,7 @@ interface RouteDetailSkeletonProps {
 
 export default function RouteDetailSkeleton({ colors }: RouteDetailSkeletonProps) {
   return (
-    <View style={styles.container}>
+    <SkeletonGroup style={styles.container}>
       <View style={[styles.mapPlaceholder, { backgroundColor: colors.white }]}>
         <SkeletonBlock width="100%" height={210} radius={18} style={{ opacity: 0.65 }} />
       </View>
@@ -27,7 +28,7 @@ export default function RouteDetailSkeleton({ colors }: RouteDetailSkeletonProps
           </View>
         ))}
       </View>
-    </View>
+    </SkeletonGroup>
   );
 }
 
@@ -35,6 +36,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: 16,
+    paddingTop: 12,
     paddingBottom: 16,
   },
   mapPlaceholder: {

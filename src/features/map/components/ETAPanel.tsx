@@ -17,6 +17,8 @@ import { useSettings } from '../../../context/SettingsContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useDynamicETA } from '../../../hooks/useDynamicETA';
 import { useNearbyBoardingOptions, type NearbyBoardingOption } from '../../../hooks/useNearbyBoardingOptions';
+import SkeletonBlock from '../../../components/ui/SkeletonBlock';
+import { SkeletonGroup, SkeletonList } from '../../../components/ui/Skeletons';
 import { useMapScreenState } from '../hooks/useMapScreenState';
 import { selectBusTowardStop, allBusesPassedStop, countStopsBetween } from '../utils/selectBus';
 import { formatArrivalTime, formatEtaMinutes, getFriendlyEtaError, remainingSeconds } from '../utils/eta';
@@ -437,8 +439,8 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
   } else if (!userCoordinate) {
     body = (
       <View style={styles.centerState}>
-        <Ionicons name="locate-outline" size={40} color={colors.gray400} />
         <Text style={[styles.stateText, { color: colors.gray600 }]}>{t('eta.locating')}</Text>
+        <SkeletonList count={3} label={t('eta.locating')} />
         {renderMapWithoutLocation()}
       </View>
     );
@@ -474,8 +476,8 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
   } else if (optionsLoading && visibleOptions.length === 0) {
     body = (
       <View style={styles.centerState}>
-        <Ionicons name="search-outline" size={40} color={colors.gray400} />
         <Text style={[styles.stateText, { color: colors.gray600 }]}>{t('eta.searchingNearby')}</Text>
+        <SkeletonList count={3} label={t('eta.searchingNearby')} />
       </View>
     );
   } else if (visibleOptions.length === 0 && optionsError) {
@@ -751,7 +753,12 @@ function EtaDetail({
       </>
     );
   } else if (etaLoading && !eta) {
-    etaContent = <Text style={[styles.etaHero, { color: board.gray400 }]}>{t('map.calculating')}</Text>;
+    etaContent = (
+      <SkeletonGroup label={t('map.calculating')} style={{ alignItems: 'center', gap: 10 }}>
+        <SkeletonBlock width={170} height={56} color={board.gray200} />
+        <SkeletonBlock width={120} height={14} color={board.gray200} />
+      </SkeletonGroup>
+    );
   } else if (etaError && !eta) {
     etaContent = (
       <>

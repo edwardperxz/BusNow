@@ -5,7 +5,6 @@ import {
   Text,
   FlatList,
   TouchableOpacity,
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -16,6 +15,7 @@ import { CommonStyles, getTheme } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
 import AppHeader from '../components/ui/AppHeader';
 import EmptyState from '../components/ui/EmptyState';
+import { SkeletonList } from '../components/ui/Skeletons';
 import { contentWidth } from '../styles/tokens';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { useFavorites, FavoriteRoute } from '../features/routes/hooks/useFavorites';
@@ -175,9 +175,7 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
       {!canFavorite ? (
         renderLoginRequired()
       ) : loading && favorites.length === 0 ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primaryText} />
-        </View>
+        <SkeletonList style={[styles.listContent, { paddingHorizontal: horizontalPadding }]} />
       ) : error && favorites.length === 0 ? (
         renderError()
       ) : (
@@ -209,11 +207,6 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   listContent: {
     width: '100%',

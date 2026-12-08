@@ -23,6 +23,7 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { getPlaceDetails, searchPlaces } from '../services/mapProviders';
 import { DestinationRouteSuggestion, RouteSearchResult } from '../services/supabaseTransport';
 import { useSearchController } from '../features/map/hooks/useSearchController';
+import { SkeletonList } from './ui/Skeletons';
 import { RECENT_PLACES_KEY } from '../services/searchHistoryStore';
 import { useAuth } from '../context/AuthContext';
 import { getDeviceId } from '../utils/deviceId';
@@ -906,10 +907,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
 
         <View style={styles.expandedContent}>
           {panelState === 'searching' && (
-            <View style={styles.centerState}>
-              <ActivityIndicator size="small" color={colors.primaryText} />
-              <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('map.searching')}</Text>
-            </View>
+            <SkeletonList framed={false} label={t('map.searching')} style={{ paddingTop: 8, paddingHorizontal: 16 }} />
           )}
 
           {panelState === 'error' && (
@@ -1065,10 +1063,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
           {panelState !== 'searching' && panelState !== 'error' && panelMode === 'routes' && (
             <>
               {routesLoading && routesToDisplay.length === 0 ? (
-                <View style={styles.centerState}>
-                  <ActivityIndicator size="small" color={colors.primaryText} />
-                  <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('map.loadingRoutes')}</Text>
-                </View>
+                <SkeletonList framed={false} label={t('map.loadingRoutes')} style={{ paddingTop: 8, paddingHorizontal: 16 }} />
               ) : routesFailed && routesToDisplay.length === 0 ? (
                 <View style={styles.centerState}>
                   <Ionicons name="cloud-offline-outline" size={22} color={colors.gray500} />

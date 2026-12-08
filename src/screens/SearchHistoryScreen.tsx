@@ -5,7 +5,6 @@ import {
   Text,
   SectionList,
   TouchableOpacity,
-  ActivityIndicator,
   RefreshControl,
   StyleSheet,
 } from 'react-native';
@@ -15,6 +14,7 @@ import { CommonStyles, getTheme } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
 import AppHeader from '../components/ui/AppHeader';
 import EmptyState from '../components/ui/EmptyState';
+import { SkeletonList } from '../components/ui/Skeletons';
 import IconButton from '../components/ui/IconButton';
 import { contentWidth } from '../styles/tokens';
 import { useAuth } from '../context/AuthContext';
@@ -307,9 +307,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
 
       {/* Content */}
       {loading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primaryText} />
-        </View>
+        <SkeletonList style={[styles.listContent, { paddingHorizontal: horizontalPadding }]} />
       ) : error ? (
         <EmptyState
           icon="warning-outline"
@@ -352,11 +350,6 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  loadingContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   listContent: {
     width: '100%',

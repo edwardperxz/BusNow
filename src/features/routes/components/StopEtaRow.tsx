@@ -1,8 +1,10 @@
 import React from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
+import SkeletonBlock from '../../../components/ui/SkeletonBlock';
+import { SkeletonGroup } from '../../../components/ui/Skeletons';
 import { useDynamicETA } from '../../../hooks/useDynamicETA';
 import { useGuestUsage } from '../../../hooks/useGuestUsage';
 import ArrivalAlertControl, { useArrivalAlert } from '../../arrivalAlert/ArrivalAlertControl';
@@ -58,7 +60,6 @@ export default function StopEtaRow({ colors, busId, stopCoordinates, routeId, ro
 
   const message = (() => {
     if (noBus) return t('routes.arrivalNoBus');
-    if (isLoading) return t('routes.arrivalCalculating');
     if (hasEta) return eta?.durationText ?? '';
     if (isUnavailable) return t('routes.arrivalUnavailable');
     return t('routes.arrivalUnavailable');
@@ -74,10 +75,15 @@ export default function StopEtaRow({ colors, busId, stopCoordinates, routeId, ro
       </View>
 
       <View style={styles.valueRow}>
-        {isLoading ? <ActivityIndicator size="small" color={colors.primaryText} style={styles.spinner} /> : null}
-        <Text style={[styles.value, { color: accent }]} numberOfLines={1}>
-          {message}
-        </Text>
+        {isLoading ? (
+          <SkeletonGroup label={t('routes.arrivalCalculating')}>
+            <SkeletonBlock width={90} height={18} />
+          </SkeletonGroup>
+        ) : (
+          <Text style={[styles.value, { color: accent }]} numberOfLines={1}>
+            {message}
+          </Text>
+        )}
         {hasEta && eta?.distanceText ? (
           <Text style={[styles.distance, { color: colors.gray500 }]} numberOfLines={1}>
             {eta.distanceText}
@@ -110,9 +116,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     marginTop: 2,
-  },
-  spinner: {
-    marginRight: 2,
   },
   value: {
     fontSize: 16,

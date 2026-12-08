@@ -4,6 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 
 import { CommonStyles, getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
+import SkeletonBlock from '../../../components/ui/SkeletonBlock';
+import { SkeletonGroup } from '../../../components/ui/Skeletons';
 import { getRouteSchedules } from '../../../services/supabaseTransport';
 import { formatDepartureTime, getNextDepartureIndex, parseDirection } from '../utils/schedules';
 
@@ -32,7 +34,15 @@ export default function RouteSchedulesCard({ colors, routeId, currentTime }: Rou
     <View style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}>
       <Text style={[styles.title, { color: colors.gray500 }]}>{t('routes.schedulesTitle')}</Text>
       {isLoading ? (
-        <Text style={[styles.message, { color: colors.gray500 }]}>{t('common.loading')}</Text>
+        <SkeletonGroup style={{ gap: 8 }}>
+          <SkeletonBlock width="60%" height={14} />
+          <SkeletonBlock width="40%" height={12} />
+          <View style={styles.times}>
+            {[0, 1, 2, 3, 4].map((index) => (
+              <SkeletonBlock key={index} width={68} height={26} radius={999} />
+            ))}
+          </View>
+        </SkeletonGroup>
       ) : (isError || isPaused) && !data ? (
         <View style={styles.errorRow}>
           <Text style={[styles.message, styles.errorText, { color: colors.gray600 }]}>

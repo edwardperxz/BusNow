@@ -77,7 +77,8 @@ export function useHomeOverviewData() {
 
   return {
     stats,
-    loading: routesQuery.isLoading || routesQuery.isFetching || busesLoading,
+    loading: routesQuery.isLoading || busesLoading,
+    refreshing: routesQuery.isRefetching,
     error: routesQuery.error ?? busesError,
     refetch: routesQuery.refetch,
   };

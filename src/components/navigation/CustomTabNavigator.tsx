@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, ActivityIndicator, BackHandler } from 'react-native';
+import { View, BackHandler } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 
 import MapScreen from '../../screens/MapScreen';
@@ -18,6 +18,7 @@ import TermsScreen from '../../screens/TermsScreen';
 import HamburgerMenu from './HamburgerMenu';
 import HamburgerButton from './HamburgerButton';
 import ScreenFade from './ScreenFade';
+import AppSkeleton from '../ui/AppSkeleton';
 import GuestTrialBanner from '../GuestTrialBanner';
 import { getTheme } from '../../styles/colors';
 import { useSettings } from '../../context/SettingsContext';
@@ -200,13 +201,9 @@ const CustomTabNavigator: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeScreen]);
 
-  // Mostrar loader mientras verifica autenticación
+  // Esqueleto de la app mientras verifica autenticación
   if (loading) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.gray100 }}>
-        <ActivityIndicator size="large" color={colors.primaryText} />
-      </View>
-    );
+    return <AppSkeleton />;
   }
 
   const toggleMenu = () => {

@@ -1,6 +1,6 @@
 import { showAlert } from '../services/appAlert';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
+import { View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 
@@ -24,6 +24,7 @@ import type {
   TripSegmentCallout,
 } from '../features/map/components/OpenFreeMapView.types';
 import ScreenShell from '../components/layout/ScreenShell';
+import { SkeletonList } from '../components/ui/Skeletons';
 import OpenSourcePlacesSearch from '../features/map/components/OpenSourcePlacesSearch';
 import { MapCoordinate, RoutePoint } from '../features/map/types';
 import { RouteSearchResult, DestinationRouteSuggestion, suggestRoutesForDestination, TransportCoordinate } from '../services/supabaseTransport';
@@ -1149,11 +1150,11 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         {/* Resolviendo un destino: sin esta señal el mapa parece congelado durante la espera. */}
         {resolvingDestination ? (
           <View pointerEvents="none" style={styles.resolvingOverlay}>
-            <View style={[styles.resolvingPill, { backgroundColor: colors.white }]}>
-              <ActivityIndicator size="small" color={colors.primaryText} />
+            <View style={[styles.resolvingCard, { backgroundColor: colors.white }]}>
               <Text style={[styles.resolvingText, { color: colors.gray700 }]}>
                 {t('map.calculating')}
               </Text>
+              <SkeletonList count={2} framed={false} label={t('map.calculating')} />
             </View>
           </View>
         ) : null}
@@ -1204,13 +1205,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  resolvingPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 24,
+  resolvingCard: {
+    width: 280,
+    gap: 12,
+    padding: 16,
+    borderRadius: 18,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.18,

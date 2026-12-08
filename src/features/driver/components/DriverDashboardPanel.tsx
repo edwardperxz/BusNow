@@ -19,6 +19,8 @@ import { useAuth } from '../../../context/AuthContext';
 import { auth } from '../../../services/firebaseApp';
 import busTrackingService, { isUnauthenticatedError } from '../../../services/firebaseBusTracking';
 import { useDriverRoutes } from '../hooks/useDriverRoutes';
+import SkeletonBlock from '../../../components/ui/SkeletonBlock';
+import { SkeletonGroup } from '../../../components/ui/Skeletons';
 import DriverRouteManager from './DriverRouteManager';
 import DriverActiveTime from './DriverActiveTime';
 import { DriverTrackingScheduler } from '../../../services/driverTrackingScheduler';
@@ -60,7 +62,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
   const { theme, t } = useSettings();
   const { profile, user } = useAuth();
   const colors = getTheme(theme === 'dark');
-  const { routes } = useDriverRoutes();
+  const { routes, loading: routesLoading } = useDriverRoutes();
   const [showRouteManager, setShowRouteManager] = useState(false);
   const { horizontalPadding } = useResponsiveLayout();
   const { isTracking, setIsTracking } = useDriverTracking();
@@ -573,9 +575,16 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
             activeOpacity={0.7}
           >
             <Ionicons name="git-branch-outline" size={14} color={colors.gray500} style={{ marginRight: 6 }} />
-            <Text style={[styles.routeChipText, { color: selectedRoute ? colors.gray900 : colors.gray500 }]} numberOfLines={1}>
-              {selectedRoute ? selectedRoute.name : t('driver.noRouteSelected')}
-            </Text>
+            {/* Con ruta ya asignada, no decir "sin ruta" mientras llega el catálogo. */}
+            {routesLoading && selectedRouteId && !selectedRoute ? (
+              <SkeletonGroup>
+                <SkeletonBlock width={120} height={14} />
+              </SkeletonGroup>
+            ) : (
+              <Text style={[styles.routeChipText, { color: selectedRoute ? colors.gray900 : colors.gray500 }]} numberOfLines={1}>
+                {selectedRoute ? selectedRoute.name : t('driver.noRouteSelected')}
+              </Text>
+            )}
             <Ionicons name="chevron-forward" size={14} color={colors.gray400} style={{ marginLeft: 4 }} />
           </TouchableOpacity>
         </View>

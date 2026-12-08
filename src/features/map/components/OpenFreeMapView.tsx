@@ -4,6 +4,7 @@ import MapView, { Callout, Marker, Polyline, Region } from 'react-native-maps';
 
 import { useSettings } from '../../../context/SettingsContext';
 import type { OpenFreeMapHandle, OpenFreeMapViewProps, TripMapSegment } from './OpenFreeMapView.types';
+import MapSkeleton, { useMapReady } from './MapSkeleton';
 import { polylineMidpoint, isRenderableCoordinate, sanitizeCoordinates } from '../../../utils/geo';
 import { getTheme } from '../../../styles/colors';
 import { withAlpha } from '../utils/colorAlpha';
@@ -211,6 +212,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     // (satélite) no tiene efecto. En Apple Maps (iOS) el aspecto lo controla userInterfaceStyle.
     const customMapStyle = isDark && mapType === 'standard' ? DARK_MAP_STYLE : undefined;
     const mapRef = useRef<MapView>(null);
+    const [mapReady, markMapReady] = useMapReady();
     // El mapa se centra en la ubicación del usuario UNA sola vez, cuando el GPS resuelve al arrancar.
     const hasCenteredOnUserRef = useRef(false);
     // Solo la parada recién (de)seleccionada necesita `tracksViewChanges` para repintar su color;
@@ -491,6 +493,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       <View style={styles.container}>
         <MapView
           ref={mapRef}
+          onMapReady={markMapReady}
           style={styles.map}
           mapType={mapType}
           customMapStyle={customMapStyle}
@@ -704,6 +707,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
 
           {/* La ubicación del bus no se dibuja: solo se usa internamente para el ETA. */}
         </MapView>
+        {mapReady ? null : <MapSkeleton />}
       </View>
     );
   }

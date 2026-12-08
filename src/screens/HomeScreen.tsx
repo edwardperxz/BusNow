@@ -22,7 +22,7 @@ interface HomeScreenProps {
 export default function HomeScreen({ navigation, onOpenMenu }: HomeScreenProps) {
   const { colors } = useAppTheme();
   const { t } = useSettings();
-  const { stats, loading, error, refetch } = useHomeOverviewData();
+  const { stats, loading, refreshing, error, refetch } = useHomeOverviewData();
   const contentAnim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -81,7 +81,7 @@ export default function HomeScreen({ navigation, onOpenMenu }: HomeScreenProps) 
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={column}
-        refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void refetch()} tintColor={colors.primaryText} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refetch()} tintColor={colors.primaryText} />}
       >
         <Animated.View
           style={{
