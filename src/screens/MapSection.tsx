@@ -1196,7 +1196,7 @@ export default function MapSection({ onClose }: MapSectionProps) {
           onSegmentPress={handleSegmentPressOnMap}
           segmentCallout={segmentCallout}
           boundsCoordinates={tripBoundsCoordinates}
-          bottomInset={hasSelection ? Math.round(Math.min(300, overlayAreaHeight * 0.4)) : 0}
+          bottomInset={hasSelection && !isWideWeb ? Math.round(Math.min(300, overlayAreaHeight * 0.4)) : 0}
           stops={activeRouteStops}
           alightStopId={lastBusLeg && !lastBusLeg.alightPoint ? lastBusLeg.alightStop.id : null}
           selectedPlace={selectedPlace}
