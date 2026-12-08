@@ -676,5 +676,16 @@
     "getOffAt": "get off at {stop}.",
     "directTripOnRoad": "Walk to {from}, take {route} and ask to get off by your destination.",
     "directTrip": "Walk to {from}, take {route} and get off at {to}."
+  },
+  "splash": {
+    "goodMorning": "Good morning!",
+    "goodAfternoon": "Good afternoon!",
+    "goodEvening": "Good evening!",
+    "letsGo": "Let's go!",
+    "enjoyTrip": "Have a good trip!",
+    "onTheWay": "Your bus is on its way",
+    "checkingRoutes": "Checking the routes…",
+    "boarding": "Boarding passengers…",
+    "almostThere": "Hang tight, almost there"
   }
 }

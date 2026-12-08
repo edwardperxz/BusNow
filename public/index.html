@@ -22,14 +22,14 @@
         height: 100%;
         flex: 1;
       }
-      /* Fondo negro desde el primer pintado del navegador (antes de que cargue el
+      /* Fondo verde de marca desde el primer pintado del navegador (antes de que cargue el
          bundle JS y monte React), para que empalme con el splash animado
-         (backgroundColor #000000) y no haya un destello blanco en el arranque web.
+         (#003D2D, ver AnimatedSplashGate) y no haya un destello blanco en el arranque web.
          En nativo esto lo cubre el splash nativo; esto es solo para la web. */
       html,
       body,
       #root {
-        background-color: #000000;
+        background-color: #003D2D;
       }
     </style>
   </head>

@@ -676,5 +676,16 @@
     "getOffAt": "bájate en {stop}.",
     "directTripOnRoad": "Camina hasta {from}, toma {route} y pide la parada frente a tu destino.",
     "directTrip": "Camina hasta {from}, toma {route} y bájate en {to}."
+  },
+  "splash": {
+    "goodMorning": "¡Buenos días!",
+    "goodAfternoon": "¡Buenas tardes!",
+    "goodEvening": "¡Buenas noches!",
+    "letsGo": "¡Vámonos!",
+    "enjoyTrip": "¡Buen viaje!",
+    "onTheWay": "Tu bus ya viene",
+    "checkingRoutes": "Revisando las rutas…",
+    "boarding": "Subiendo pasajeros…",
+    "almostThere": "Un momentito más, ya casi llegamos"
   }
 }
