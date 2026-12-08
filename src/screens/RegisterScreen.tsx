@@ -1,7 +1,7 @@
 import { showAlert } from '../services/appAlert';
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { useAuth, PublicUserRole } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { useSettings } from '../context/SettingsContext';
 import { AuthNavigation } from '../features/auth/types';
@@ -14,7 +14,6 @@ import AuthSecondaryButton from '../features/auth/components/AuthSecondaryButton
 import AuthErrorBanner from '../features/auth/components/AuthErrorBanner';
 import AuthCheckbox from '../features/auth/components/AuthCheckbox';
 import PasswordStrengthBar from '../features/auth/components/PasswordStrengthBar';
-import RoleSelector from '../features/auth/components/RoleSelector';
 
 interface RegisterScreenProps {
   navigation: AuthNavigation;
@@ -29,8 +28,6 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<PublicUserRole>('passenger');
-  const [busNumber, setBusNumber] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -69,11 +66,6 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
       return;
     }
 
-    if (role === 'driver' && !busNumber) {
-      setBanner(t('auth.busNumberRequired'));
-      return;
-    }
-
     if (!acceptedTerms) {
       setTermsError(t('auth.mustAcceptTerms'));
       return;
@@ -81,7 +73,7 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
 
     setLoading(true);
     try {
-      await signUp(email.trim(), password, role, name.trim(), role === 'driver' ? busNumber : undefined);
+      await signUp(email.trim(), password, name.trim());
       showAlert(t('auth.success'), t('auth.accountCreated'));
     } catch (error) {
       setBanner(getAuthErrorMessage(error, t));
@@ -110,8 +102,6 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
     >
       <AuthErrorBanner colors={colors} message={banner} />
 
-      <RoleSelector colors={colors} role={role} onChangeRole={setRole} />
-
       <AuthField
         colors={colors}
         label={t('auth.fullNamePlaceholder')}
@@ -132,16 +122,6 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
         autoComplete="email"
         error={emailError}
       />
-
-      {role === 'driver' && (
-        <AuthField
-          colors={colors}
-          label={t('auth.busNumberPlaceholder')}
-          placeholder={t('auth.busNumberPlaceholder')}
-          value={busNumber}
-          onChangeText={setBusNumber}
-        />
-      )}
 
       <AuthField
         colors={colors}
@@ -182,6 +162,7 @@ export default function RegisterScreen({ navigation }: RegisterScreenProps) {
       <AuthSecondaryButton colors={colors} label={t('auth.continueWithoutAccount')} onPress={handleGuest} />
 
       <Text style={[styles.optionalHint, { color: colors.gray500 }]}>{t('auth.registerOptionalHint')}</Text>
+      <Text style={[styles.optionalHint, { color: colors.gray500 }]}>{t('auth.driverAccountHint')}</Text>
 
       <TouchableOpacity style={styles.linkButton} onPress={() => navigation.navigate('Login')}>
         <Text style={[styles.linkText, { color: colors.primary }]}>{t('auth.hasAccount')}</Text>

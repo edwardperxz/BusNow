@@ -182,6 +182,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       segmentCallout,
       boundsCoordinates,
       stops,
+      incidents,
       focusedStop,
       alightStopId,
       onStopPress,
@@ -676,6 +677,16 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           {/* La ubicación del usuario la pinta el propio mapa (`showsUserLocation`): el punto azul
               del sistema, con su brújula y su halo de precisión. Antes se le clavaba encima un pin
               extra en la misma coordenada, así que salían dos "tú estás aquí" superpuestos. */}
+
+          {(incidents ?? []).map((incident) => (
+            <Marker
+              key={`incident-${incident.id}`}
+              coordinate={{ latitude: incident.latitude, longitude: incident.longitude }}
+              pinColor="#EAB308"
+              title={incident.title}
+              description={incident.description}
+            />
+          ))}
 
           {isRenderableCoordinate(manualOrigin) && manualOrigin && (
             <Marker coordinate={manualOrigin} pinColor="#F59E0B" title={t('map.markerPinnedOrigin')} />

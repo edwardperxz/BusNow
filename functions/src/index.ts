@@ -6,6 +6,7 @@ if (!getApps().length) {
   initializeApp();
 }
 
+import { deleteMyAccount } from "./modules/account/account.controller";
 import { updateDriverLocation } from "./modules/drivers/driver.controller";
 import { cleanupInactiveBuses } from "./modules/drivers/cleanup";
 import { calculateETA, getRouteDirections } from "./modules/eta/eta.controller";
@@ -48,6 +49,7 @@ export {
   placeDetails,
   reversePlaceLookup,
   updateDriverLocation,
+  deleteMyAccount,
   getRoutes,
   getAdminRoutes,
   getRouteDetail,

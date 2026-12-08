@@ -15,6 +15,7 @@ export interface ContentDocument {
 
 const CONTACT_EMAIL = 'soporte@busnow.app';
 const LAST_UPDATED = { es: '5 de agosto de 2025', en: 'August 5, 2025' };
+const PRIVACY_UPDATED = { es: '8 de diciembre de 2026', en: 'December 8, 2026' };
 
 /** Preguntas frecuentes. */
 const FAQ: Record<Language, ContentDocument> = {
@@ -28,7 +29,7 @@ const FAQ: Record<Language, ContentDocument> = {
       },
       {
         heading: '¿Necesito crear una cuenta para usar la app?',
-        body: 'Te recomendamos crear una cuenta gratis: así usas el mapa y los tiempos de llegada sin límite, guardas favoritos y tu historial se mantiene entre dispositivos. Como invitado dispones de 20 consultas de prueba. Cuando las agotes, seguirás pudiendo ver los horarios y las tarifas de las rutas, pero el mapa y el cálculo de tiempos de llegada quedarán disponibles solo al registrarte.',
+        body: 'Te recomendamos crear una cuenta gratis: así usas el mapa y los tiempos de llegada sin límite, y guardas tus favoritos entre dispositivos. Como invitado dispones de 20 consultas de prueba. Cuando las agotes, seguirás pudiendo ver los horarios y las tarifas de las rutas, pero el mapa y el cálculo de tiempos de llegada quedarán disponibles solo al registrarte.',
       },
       {
         heading: '¿Qué significa el tiempo estimado de llegada?',
@@ -62,7 +63,7 @@ const FAQ: Record<Language, ContentDocument> = {
       },
       {
         heading: 'Do I need an account to use the app?',
-        body: 'We recommend creating a free account: that way you use the map and arrival times without limits, save favorites and your history carries across devices. As a guest you get 20 trial lookups. Once you use them up, you can still see route schedules and fares, but the map and arrival-time calculation become available only when you sign up.',
+        body: 'We recommend creating a free account: that way you use the map and arrival times without limits and keep your favorites across devices. As a guest you get 20 trial lookups. Once you use them up, you can still see route schedules and fares, but the map and arrival-time calculation become available only when you sign up.',
       },
       {
         heading: 'What does the estimated time of arrival mean?',
@@ -88,73 +89,89 @@ const FAQ: Record<Language, ContentDocument> = {
   },
 };
 
-/** Política de privacidad. */
+/** Política de privacidad. Debe coincidir con public/privacy.html. */
 const PRIVACY: Record<Language, ContentDocument> = {
   es: {
     title: 'Política de privacidad',
-    updatedAt: LAST_UPDATED.es,
+    updatedAt: PRIVACY_UPDATED.es,
     sections: [
       {
-        heading: '1. Información que recopilamos',
-        body: 'BusNow es una aplicación informativa de transporte público. Recopilamos el mínimo de datos necesarios para funcionar:\n\n• Ubicación aproximada del dispositivo (solo mientras usas el mapa) para mostrarte rutas y buses cercanos.\n• Datos de cuenta opcionales (nombre y correo) si decides registrarte.\n• Historial de búsquedas y rutas favoritas, almacenados en tu dispositivo y, si tienes cuenta, sincronizados de forma segura.',
+        heading: '1. Datos de tu cuenta',
+        body: 'Puedes usar BusNow como invitado, sin cuenta. Si te registras, o si la administración crea tu cuenta de conductor, guardamos:\n\n• Nombre, correo electrónico y tipo de cuenta. La contraseña la gestiona Firebase Authentication; no la vemos.\n• En cuentas de conductor, el número de bus y la ciudad asignados.\n• Tus rutas favoritas y las solicitudes de soporte que se registren a tu nombre.',
       },
       {
-        heading: '2. Cómo usamos tu información',
-        body: 'Usamos estos datos únicamente para ofrecerte tiempos de llegada, mostrar buses cercanos, recordar tus preferencias y mejorar el servicio. No vendemos tus datos personales a terceros.',
+        heading: '2. Ubicación de pasajeros',
+        body: 'Si das permiso, usamos la ubicación de tu dispositivo, que puede ser precisa, mientras usas la app: para centrar el mapa, encontrar paradas y rutas cercanas y calcular tiempos de llegada. Para ello las coordenadas se envían a nuestro servidor y a los proveedores de mapas y rutas indicados más abajo. Si no das permiso, puedes seguir usando la app con funciones limitadas.',
       },
       {
-        heading: '3. Ubicación',
-        body: 'La ubicación se usa solo mientras la app está en uso para calcular distancias y tiempos de llegada. Puedes revocar el permiso de ubicación en cualquier momento desde los Ajustes de tu teléfono; la app seguirá funcionando con funciones limitadas.',
+        heading: '3. Ubicación de conductores, también en segundo plano',
+        body: 'Cuando un conductor inicia el servicio, la app recoge su ubicación precisa, velocidad, dirección y precisión del GPS, y sigue haciéndolo con la app en segundo plano o la pantalla apagada hasta que detiene el servicio. El sistema lo indica con una notificación o un indicador de ubicación.\n\nLa posición del bus, su número y su ruta se muestran en el mapa a cualquier persona que use BusNow. La posición se retira tras unos 10 minutos sin actualizaciones. También registramos tiempos de recorrido y paso por paradas (hasta 30 días) y, si el conductor reporta un incidente, su tipo, lugar, ruta y el número del bus (no su cuenta).',
       },
       {
-        heading: '4. Notificaciones',
-        body: 'Si activas las notificaciones, podremos avisarte cuando tu bus esté cerca. Puedes desactivarlas cuando quieras desde Configuración o los Ajustes del sistema.',
+        heading: '4. Historial de búsquedas e identificador del dispositivo',
+        body: 'Tu historial de búsquedas se guarda en tu dispositivo y puedes borrarlo desde la app.\n\nAparte, para mejorar el servicio, enviamos a nuestra base de datos un registro de cada búsqueda sin tu nombre, correo ni cuenta: un identificador aleatorio que la app genera para el dispositivo, las coordenadas de origen y destino, la ruta y paradas elegidas y la fecha. Con ese identificador también contamos las consultas de prueba de los invitados. El texto de los lugares buscados puede guardarse en una caché compartida, sin asociarlo a ti.',
       },
       {
-        heading: '5. Almacenamiento y seguridad',
-        body: 'Aplicamos medidas razonables para proteger tu información. Los datos de cuenta se gestionan mediante proveedores de autenticación seguros. Ningún método de transmisión es 100% infalible, pero trabajamos para mantener tu información protegida.',
+        heading: '5. Otros datos técnicos',
+        body: 'Nuestros servidores procesan tu dirección IP e identificadores de sesión para operar el servicio, limitar abusos y diagnosticar errores. Las notificaciones de llegada se generan en tu propio dispositivo. No mostramos publicidad.',
       },
       {
-        heading: '6. Tus derechos',
-        body: 'Puedes acceder, corregir o eliminar tus datos de cuenta en cualquier momento. Para solicitar la eliminación de tu cuenta y datos asociados, contáctanos.',
+        heading: '6. Para qué usamos los datos',
+        body: 'Para identificarte, mostrar buses y rutas, calcular tiempos de llegada, atender solicitudes, proteger el servicio y mejorarlo. No vendemos tus datos personales.',
       },
       {
-        heading: '7. Contacto',
-        body: `Si tienes preguntas sobre esta política, escríbenos a ${CONTACT_EMAIL}.`,
+        heading: '7. Terceros que tratan datos',
+        body: 'Para funcionar, BusNow usa estos servicios, que reciben los datos necesarios para su tarea (incluida tu dirección IP):\n\n• Google Firebase: cuentas, base de datos y servidor.\n• Supabase: datos de rutas y registros de búsqueda y de uso.\n• Google Places y Google Routes: texto buscado y coordenadas.\n• Geoapify, Nominatim (OpenStreetMap) y OSRM: búsqueda de lugares y cálculo de trayectos.\n• Google Maps (Android), Apple Maps (iOS), OpenFreeMap, CARTO y unpkg (web): mapas y sus recursos.\n• Expo: actualizaciones de la app.\n• Google reCAPTCHA (solo en la web, cuando está activado): protección contra abusos.\n\nEstos proveedores pueden tratar los datos fuera de Panamá.',
+      },
+      {
+        heading: '8. Eliminar tu cuenta',
+        body: `Puedes eliminarla en la app: Perfil → Eliminar mi cuenta. Si estás en modo conductor, sal de él primero. También puedes pedirlo a ${CONTACT_EMAIL} desde el correo de tu cuenta.\n\nSe borran tu cuenta, perfil, favoritos, tus solicitudes de soporte y las notificaciones dirigidas a ti, y los datos de tu cuenta guardados en el dispositivo.\n\nSe conservan, sin vínculo con tu cuenta, registros operativos (buses, tiempos de recorrido, auditoría) y las respuestas que hayas dado a solicitudes de otras personas. También se conservan los registros de búsqueda asociados solo al identificador del dispositivo y registros técnicos de seguridad. Los reportes de incidentes se identifican solo con el número del bus.`,
+      },
+      {
+        heading: '9. Tus derechos y contacto',
+        body: `Puedes pedir acceso, corrección o eliminación de tus datos, o hacer preguntas sobre esta política, escribiendo a ${CONTACT_EMAIL}. Aplicamos medidas razonables para proteger tu información, aunque ningún sistema es infalible.`,
       },
     ],
   },
   en: {
     title: 'Privacy policy',
-    updatedAt: LAST_UPDATED.en,
+    updatedAt: PRIVACY_UPDATED.en,
     sections: [
       {
-        heading: '1. Information we collect',
-        body: 'BusNow is an informational public-transit app. We collect the minimum data needed to work:\n\n• Approximate device location (only while you use the map) to show nearby routes and buses.\n• Optional account data (name and email) if you choose to sign up.\n• Search history and favorite routes, stored on your device and, if you have an account, securely synced.',
+        heading: '1. Your account data',
+        body: 'You can use BusNow as a guest, without an account. If you sign up, or the administration creates your driver account, we store:\n\n• Name, email address and account type. Your password is handled by Firebase Authentication; we do not see it.\n• For driver accounts, the assigned bus number and city.\n• Your favorite routes and any support requests filed under your name.',
       },
       {
-        heading: '2. How we use your information',
-        body: 'We use this data solely to provide arrival times, show nearby buses, remember your preferences and improve the service. We do not sell your personal data to third parties.',
+        heading: '2. Passenger location',
+        body: 'If you grant permission, we use your device location, which can be precise, while you use the app: to center the map, find nearby stops and routes and calculate arrival times. For this, coordinates are sent to our server and to the map and routing providers listed below. Without permission you can still use the app with limited features.',
       },
       {
-        heading: '3. Location',
-        body: 'Location is used only while the app is in use to compute distances and arrival times. You can revoke location permission anytime from your phone settings; the app will keep working with limited features.',
+        heading: '3. Driver location, including in the background',
+        body: 'When a driver starts the service, the app collects their precise location, speed, heading and GPS accuracy, and keeps doing so while the app is in the background or the screen is off, until the driver stops the service. The system shows a notification or location indicator.\n\nThe bus position, number and route are shown on the map to anyone using BusNow. The position is removed after about 10 minutes without updates. We also record trip timings and stop passages (up to 30 days) and, if the driver reports an incident, its type, place, route and the bus number (not the account).',
       },
       {
-        heading: '4. Notifications',
-        body: 'If you enable notifications, we may alert you when your bus is near. You can disable them anytime from Settings or your system settings.',
+        heading: '4. Search history and device identifier',
+        body: 'Your search history is stored on your device and you can delete it from the app.\n\nSeparately, to improve the service, we send our database a record of each search without your name, email or account: a random identifier the app generates for the device, origin and destination coordinates, the chosen route and stops, and the date. We also use that identifier to count guest trial lookups. The text of searched places may be kept in a shared cache that is not linked to you.',
       },
       {
-        heading: '5. Storage and security',
-        body: 'We apply reasonable measures to protect your information. Account data is handled through secure authentication providers. No transmission method is 100% foolproof, but we work to keep your information protected.',
+        heading: '5. Other technical data',
+        body: 'Our servers process your IP address and session identifiers to run the service, limit abuse and diagnose errors. Arrival notifications are generated on your own device. We show no advertising.',
       },
       {
-        heading: '6. Your rights',
-        body: 'You can access, correct or delete your account data at any time. To request deletion of your account and associated data, contact us.',
+        heading: '6. How we use data',
+        body: 'To identify you, show buses and routes, calculate arrival times, handle requests, protect the service and improve it. We do not sell your personal data.',
       },
       {
-        heading: '7. Contact',
-        body: `If you have questions about this policy, email us at ${CONTACT_EMAIL}.`,
+        heading: '7. Third parties that process data',
+        body: 'To work, BusNow uses these services, which receive the data needed for their task (including your IP address):\n\n• Google Firebase: accounts, database and server.\n• Supabase: route data and search and usage records.\n• Google Places and Google Routes: search text and coordinates.\n• Geoapify, Nominatim (OpenStreetMap) and OSRM: place search and route calculation.\n• Google Maps (Android), Apple Maps (iOS), OpenFreeMap, CARTO and unpkg (web): maps and their assets.\n• Expo: app updates.\n• Google reCAPTCHA (web only, when enabled): abuse protection.\n\nThese providers may process data outside Panama.',
+      },
+      {
+        heading: '8. Deleting your account',
+        body: `You can delete it in the app: Profile → Delete my account. If you are in driver mode, leave it first. You can also ask at ${CONTACT_EMAIL} from your account email address.\n\nThis deletes your account, profile, favorites, your support requests and notifications addressed to you, and your account data stored on the device.\n\nWe keep, no longer linked to your account, operational records (buses, trip timings, audit) and replies you wrote on other people's requests. We also keep search records tied only to the device identifier and technical security records. Incident reports are identified only by the bus number.`,
+      },
+      {
+        heading: '9. Your rights and contact',
+        body: `You can request access, correction or deletion of your data, or ask about this policy, by writing to ${CONTACT_EMAIL}. We apply reasonable measures to protect your information, although no system is foolproof.`,
       },
     ],
   },

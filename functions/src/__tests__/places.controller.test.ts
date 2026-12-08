@@ -16,9 +16,6 @@ jest.mock("../utils/rateLimit", () => ({
   ENFORCE_APP_CHECK: false,
   resolveRateLimitKey: (req: any) => {
     if (req?.auth?.uid) return `uid_${req.auth.uid}`;
-    if (req?.app?.appId) return `app_${req.app.appId}`;
-    const deviceKey = typeof req?.data?.userKey === "string" ? req.data.userKey.trim() : "";
-    if (deviceKey) return `guest_${deviceKey}`;
     return `ip_${req?.rawRequest?.ip || "unknown"}`;
   },
 }));

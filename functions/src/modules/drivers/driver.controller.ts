@@ -68,6 +68,17 @@ export const updateDriverLocation = onCall({ invoker: "public" }, async (request
     }
 
     const db = getFirestore();
+
+    // Estar autenticado no basta: solo un conductor activo puede publicar, y solo la posición del
+    // bus que el administrador le asignó.
+    const profile = (await db.collection("users").doc(request.auth.uid).get()).data();
+    if (profile?.role !== "driver" || profile.isActive === false) {
+      throw new HttpsError("permission-denied", "Solo un conductor activo puede publicar ubicación");
+    }
+    if (String(profile.busNumber || "").trim() !== busId) {
+      throw new HttpsError("permission-denied", "Ese bus no está asignado a tu cuenta");
+    }
+
     await db.collection("buses").doc(busId).set(
       {
         busId,

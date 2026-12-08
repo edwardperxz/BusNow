@@ -12,7 +12,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth, db } from '../services/firebaseApp';
 
 export type AuthenticatedUserRole = 'passenger' | 'driver' | 'admin';
-export type PublicUserRole = 'passenger' | 'driver';
 export type UserRole = AuthenticatedUserRole | null;
 
 export interface UserProfile {
@@ -31,7 +30,8 @@ interface AuthContextType {
   loading: boolean;
   isAnonymous: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  signUp: (email: string, password: string, role: PublicUserRole, name?: string, busNumber?: string) => Promise<void>;
+  /** Registro público: siempre crea un pasajero. Los conductores se dan de alta en el panel. */
+  signUp: (email: string, password: string, name?: string) => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
   continueAsGuest: () => void;
@@ -165,13 +165,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const signUp = async (
-    email: string,
-    password: string,
-    role: PublicUserRole,
-    name?: string,
-    busNumber?: string
-  ) => {
+  const signUp = async (email: string, password: string, name?: string) => {
     try {
       await AsyncStorage.removeItem('@anonymous_user');
       setIsAnonymous(false);
@@ -182,9 +176,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const userProfile: UserProfile = {
         uid,
         email,
-        role,
+        role: 'passenger',
         name,
-        ...(role === 'driver' && busNumber ? { busNumber } : {})
       };
 
       await setDoc(doc(db, 'users', uid), userProfile);

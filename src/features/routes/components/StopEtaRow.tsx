@@ -5,12 +5,16 @@ import { CommonStyles, getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
 import { useDynamicETA } from '../../../hooks/useDynamicETA';
 import { useGuestUsage } from '../../../hooks/useGuestUsage';
+import ArrivalAlertControl, { useArrivalAlert } from '../../arrivalAlert/ArrivalAlertControl';
+import { arrivalAlertKey } from '../../arrivalAlert/arrivalAlert';
 
 interface StopEtaRowProps {
   colors: ReturnType<typeof getTheme>;
   /** Bus en tiempo real a partir del cual se calcula el ETA (null si no hay). */
   busId: string | null;
   stopCoordinates: { latitude: number; longitude: number };
+  routeId: string;
+  routeName: string;
 }
 
 /**
@@ -18,9 +22,22 @@ interface StopEtaRowProps {
  * Solo se calcula cuando hay un bus real; de lo contrario comunica el estado honesto.
  * El ETA usa la función existente `calculateETA` (Firebase) vía useDynamicETA.
  */
-export default function StopEtaRow({ colors, busId, stopCoordinates }: StopEtaRowProps) {
+export default function StopEtaRow({ colors, busId, stopCoordinates, routeId, routeName }: StopEtaRowProps) {
   const { t } = useSettings();
   const guestUsage = useGuestUsage('eta');
+
+  // Los hooks van antes de cualquier `return`: el cupo puede agotarse con la fila ya montada.
+  const { eta, loading, error, busPassed, busFixStale } = useDynamicETA({
+    busId: busId ?? '',
+    stopLocation: stopCoordinates,
+    enabled: Boolean(busId) && !guestUsage.exhausted,
+  });
+  const arrivalAlert = useArrivalAlert({
+    targetKey: busPassed ? null : arrivalAlertKey(routeId, stopCoordinates),
+    reliable: Boolean(busId) && !busFixStale,
+    eta,
+    routeName,
+  });
 
   // Invitado con cupo agotado: no puede calcular ETA.
   if (guestUsage.exhausted) {
@@ -33,12 +50,6 @@ export default function StopEtaRow({ colors, busId, stopCoordinates }: StopEtaRo
       </View>
     );
   }
-
-  const { eta, loading, error } = useDynamicETA({
-    busId: busId ?? '',
-    stopLocation: stopCoordinates,
-    enabled: Boolean(busId),
-  });
 
   const noBus = !busId;
   const isLoading = Boolean(busId) && loading && !eta;
@@ -73,6 +84,8 @@ export default function StopEtaRow({ colors, busId, stopCoordinates }: StopEtaRo
           </Text>
         ) : null}
       </View>
+
+      <ArrivalAlertControl colors={colors} alert={arrivalAlert} />
     </View>
   );
 }

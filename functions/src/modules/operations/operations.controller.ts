@@ -3,7 +3,7 @@ import { getAuth } from "firebase-admin/auth";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { logger } from "firebase-functions";
-import { checkRateLimit } from "../../utils/rateLimit";
+import { checkRateLimit, resolveRateLimitKey } from "../../utils/rateLimit";
 
 type TicketStatus = "open" | "in_progress" | "resolved" | "closed";
 type TicketPriority = "low" | "medium" | "high" | "urgent";
@@ -138,6 +138,25 @@ async function assertAdmin(uid?: string): Promise<string> {
   return actorUid;
 }
 
+/** Operaciones que solo tienen sentido desde un bus en servicio o desde la administración. */
+async function assertDriverOrAdmin(uid?: string): Promise<string> {
+  const actorUid = await assertSignedIn(uid);
+  const profile = (await getFirestore().collection("users").doc(actorUid).get()).data();
+  const isActiveDriver = profile?.role === "driver" && profile.isActive !== false;
+  if (!isActiveDriver && profile?.role !== "admin") {
+    throw new HttpsError("permission-denied", "Solo conductores o admin pueden ejecutar esta operación");
+  }
+  return actorUid;
+}
+
+/** Dos conductores con el mismo número se sobrescribirían la posición en el mapa. */
+async function assertBusNumberFree(busNumber: string, ownerUid?: string) {
+  const snap = await getFirestore().collection("users").where("busNumber", "==", busNumber).limit(2).get();
+  if (snap.docs.some((docSnap) => docSnap.id !== ownerUid)) {
+    throw new HttpsError("already-exists", `El bus ${busNumber} ya está asignado a otro conductor`);
+  }
+}
+
 async function assertTicketAccess(ticketId: string, uid?: string) {
   const actorUid = await assertSignedIn(uid);
   const db = getFirestore();
@@ -200,7 +219,7 @@ async function deleteOlderThanDays(collectionName: string, days: number, timesta
 
 export const updateUserAdmin = onCall(async (request) => {
   try {
-    await assertAdmin(request.auth?.uid);
+    const actorUid = await assertAdmin(request.auth?.uid);
     const uid = asString(request.data?.uid, "uid");
     const role = asOptionalString(request.data?.role);
     const cityId = asOptionalString(request.data?.cityId);
@@ -215,15 +234,38 @@ export const updateUserAdmin = onCall(async (request) => {
       await assertDocumentExists("cities", cityId, "Ciudad no encontrada");
     }
 
+    if (uid === actorUid && (isActive === false || (role && role !== "admin"))) {
+      throw new HttpsError("failed-precondition", "No puedes desactivar ni degradar tu propia cuenta");
+    }
+
+    // `undefined` = no tocar; cadena vacía = quitar la asignación.
+    const busNumber = request.data?.busNumber === undefined
+      ? undefined
+      : String(request.data.busNumber ?? "").trim();
+    if (busNumber) {
+      await assertBusNumberFree(busNumber, uid);
+    }
+
     const patch: Record<string, unknown> = {
       updatedAt: new Date().toISOString(),
       updatedAtTimestamp: Timestamp.now(),
     };
 
+    if (busNumber !== undefined) patch.busNumber = busNumber;
+    // La ruta es un id de Supabase: no se valida contra Firestore. Cadena vacía = quitarla.
+    if (request.data?.currentRouteId !== undefined) {
+      patch.currentRouteId = String(request.data.currentRouteId ?? "").trim();
+    }
     if (role) patch.role = role;
     if (cityId !== null) patch.cityId = cityId;
     if (name !== null) patch.name = name;
     if (typeof isActive === "boolean") patch.isActive = isActive;
+
+    // Desactivar tiene que bloquear el acceso, no solo marcar el perfil.
+    if (typeof isActive === "boolean") {
+      await getAuth().updateUser(uid, { disabled: !isActive });
+      if (!isActive) await getAuth().revokeRefreshTokens(uid);
+    }
 
     await getFirestore().collection("users").doc(uid).set(patch, { merge: true });
 
@@ -235,7 +277,9 @@ export const updateUserAdmin = onCall(async (request) => {
   }
 });
 
-export const createUserAdmin = onCall(async (request) => {
+// `invoker: "public"` explícito: desplegada sin él, Cloud Run respondía 403 y el panel no podía
+// crear usuarios. La autorización real la hace `assertAdmin`.
+export const createUserAdmin = onCall({ invoker: "public" }, async (request) => {
   try {
     await assertAdmin(request.auth?.uid);
     const email = asString(request.data?.email, "email").toLowerCase();
@@ -254,6 +298,11 @@ export const createUserAdmin = onCall(async (request) => {
 
     if (cityId) {
       await assertDocumentExists("cities", cityId, "Ciudad no encontrada");
+    }
+
+    const busNumber = asOptionalString(request.data?.busNumber);
+    if (busNumber) {
+      await assertBusNumberFree(busNumber);
     }
 
     const auth = getAuth();
@@ -276,6 +325,10 @@ export const createUserAdmin = onCall(async (request) => {
         name,
         role,
         cityId: cityId || "",
+        ...(busNumber ? { busNumber } : {}),
+        ...(asOptionalString(request.data?.currentRouteId)
+          ? { currentRouteId: asOptionalString(request.data?.currentRouteId) }
+          : {}),
         isActive,
         isAnonymous: false,
         createdAt: new Date().toISOString(),
@@ -296,10 +349,19 @@ export const createUserAdmin = onCall(async (request) => {
 
 export const deleteUserAdmin = onCall(async (request) => {
   try {
-    await assertAdmin(request.auth?.uid);
+    const actorUid = await assertAdmin(request.auth?.uid);
     const uid = asString(request.data?.uid, "uid");
+    if (uid === actorUid) {
+      throw new HttpsError("failed-precondition", "No puedes eliminar tu propia cuenta");
+    }
 
-    await getFirestore().collection("users").doc(uid).delete();
+    // Primero la cuenta de acceso: si solo se borra el perfil, la persona puede seguir entrando.
+    await getAuth().deleteUser(uid).catch((error: { code?: string }) => {
+      if (error?.code !== "auth/user-not-found") throw error;
+    });
+    // recursiveDelete arrastra también las subcolecciones (favoritos).
+    const db = getFirestore();
+    await db.recursiveDelete(db.collection("users").doc(uid));
 
     return { ok: true, uid };
   } catch (error) {
@@ -471,7 +533,7 @@ export const deleteBusAdmin = onCall(async (request) => {
 
 export const calculateBusTiming = onCall(async (request) => {
   try {
-    const actorUid = await assertSignedIn(request.auth?.uid);
+    const actorUid = await assertDriverOrAdmin(request.auth?.uid);
     const busId = asString(request.data?.busId, "busId");
     const routeId = asString(request.data?.routeId, "routeId");
     const cityId = asOptionalString(request.data?.cityId);
@@ -508,7 +570,7 @@ export const calculateBusTiming = onCall(async (request) => {
 
 export const detectStopPassage = onCall(async (request) => {
   try {
-    const actorUid = await assertSignedIn(request.auth?.uid);
+    const actorUid = await assertDriverOrAdmin(request.auth?.uid);
     const busId = asString(request.data?.busId, "busId");
     const routeId = asString(request.data?.routeId, "routeId");
     const stopId = asString(request.data?.stopId, "stopId");
@@ -540,7 +602,7 @@ export const detectStopPassage = onCall(async (request) => {
 
 export const sendNotification = onCall(async (request) => {
   try {
-    const actorUid = await assertSignedIn(request.auth?.uid);
+    const actorUid = await assertAdmin(request.auth?.uid);
     // Rate limiting para evitar spam de notificaciones: 10 por hora
     await checkRateLimit(actorUid, "sendNotification", {
       maxRequests: 10,
@@ -573,7 +635,7 @@ export const sendNotification = onCall(async (request) => {
 
 export const sendTopicNotification = onCall(async (request) => {
   try {
-    const actorUid = await assertSignedIn(request.auth?.uid);
+    const actorUid = await assertAdmin(request.auth?.uid);
     // Rate limiting para evitar spam de notificaciones por tópico: 10 por hora
     await checkRateLimit(actorUid, "sendTopicNotification", {
       maxRequests: 10,
@@ -741,10 +803,8 @@ export const auditChange = onCall(async (request) => {
 
 export const getRoutesByCity = onCall({ invoker: "public" }, async (request) => {
   try {
-    // Rate limiting para callers sin auth: usa IP o anonymous
-    const callerId = request.auth?.uid || "anonymous";
-    await checkRateLimit(callerId, "getRoutesByCity", {
-      maxRequests: 30,
+    await checkRateLimit(resolveRateLimitKey(request), "getRoutesByCity", {
+      maxRequests: 60,
       windowSeconds: 60,
     });
 
@@ -766,10 +826,8 @@ export const getRoutesByCity = onCall({ invoker: "public" }, async (request) => 
 
 export const getBusesByCity = onCall({ invoker: "public" }, async (request) => {
   try {
-    // Rate limiting para callers sin auth: usa IP o anonymous
-    const callerId = request.auth?.uid || "anonymous";
-    await checkRateLimit(callerId, "getBusesByCity", {
-      maxRequests: 30,
+    await checkRateLimit(resolveRateLimitKey(request), "getBusesByCity", {
+      maxRequests: 60,
       windowSeconds: 60,
     });
 

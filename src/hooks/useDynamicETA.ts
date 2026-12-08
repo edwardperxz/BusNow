@@ -33,6 +33,8 @@ interface ETAData {
    * el tiempo mostrado se desplazaría con cada segundo que pasa.
    */
   anchorMs: number;
+  /** Bus y parada para los que se calculó: evita enseñar el ETA de la selección anterior. */
+  targetKey: string;
 }
 
 interface Params {
@@ -86,7 +88,8 @@ export function useDynamicETA({
   const [isStale, setIsStale] = useState(false);
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number | null>(null);
   /** El bus rebasó la parada (lo determina el servidor sobre el trazado, no un temporizador). */
-  const [busPassed, setBusPassed] = useState(false);
+  const [busPassedKey, setBusPassedKey] = useState<string | null>(null);
+  const targetKey = `${busId}|${stopLocation?.latitude}|${stopLocation?.longitude}`;
   /** El último reporte del bus es demasiado viejo para calcular nada honesto. */
   const [busFixStale, setBusFixStale] = useState(false);
   const [deviceId, setDeviceId] = useState<string | null>(null);
@@ -133,7 +136,7 @@ export function useDynamicETA({
     // intervalo adaptativo o el bus se desvíe más de `etaRecalcDistanceMeters`.
     // Entre recálculos la UI descuenta el tiempo localmente (TripSheetEtaHeader/ETAPanel).
     // `force` (refresco manual del usuario) omite el gate de anclado.
-    const hasAnchor = !force && lastSuccess.current > 0 && eta !== null;
+    const hasAnchor = !force && lastSuccess.current > 0 && eta?.targetKey === targetKey;
     if (hasAnchor) {
       const timeSinceSuccess = Date.now() - lastSuccess.current;
       const remaining = eta
@@ -185,7 +188,7 @@ export function useDynamicETA({
 
       if (data.eta.busPassed) {
         // El servidor determinó por el trazado que el bus ya dejó atrás la parada.
-        setBusPassed(true);
+        setBusPassedKey(targetKey);
         setEta(null);
         lastSuccess.current = Date.now();
         setLastUpdatedAt(lastSuccess.current);
@@ -193,8 +196,9 @@ export function useDynamicETA({
         return;
       }
 
-      setBusPassed(false);
+      setBusPassedKey(null);
       setEta({
+        targetKey,
         durationSeconds: data.eta.durationSeconds,
         durationText: data.eta.durationText,
         distanceMeters: data.eta.distanceMeters,
@@ -249,6 +253,7 @@ export function useDynamicETA({
     routePolyline,
     stopsAheadCount,
     routeId,
+    targetKey,
   ]);
 
   useEffect(() => {
@@ -343,5 +348,14 @@ export function useDynamicETA({
     }
   }, [busId, stopLocation, calculate]);
 
-  return { eta, loading, error, isStale, lastUpdatedAt, refetch, busPassed, busFixStale };
+  return {
+    eta: eta?.targetKey === targetKey ? eta : null,
+    loading,
+    error,
+    isStale,
+    lastUpdatedAt,
+    refetch,
+    busPassed: busPassedKey === targetKey,
+    busFixStale,
+  };
 }

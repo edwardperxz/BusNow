@@ -34,6 +34,8 @@ interface TripSheetCardProps {
   colors: ReturnType<typeof getTheme>;
   /** Estado del tiempo de llegada; se pinta como cabecera de esta misma tarjeta. */
   eta: EtaProps;
+  /** Acción bajo el tiempo de llegada (aviso "tu bus está cerca"). */
+  etaFooter?: React.ReactNode;
   /** Resumen del viaje ya formateado; null en exploración sin viaje. */
   summaryText: string | null;
   legs: TripLegView[];
@@ -71,6 +73,7 @@ interface TripSheetCardProps {
 function TripSheetCard({
   colors,
   eta,
+  etaFooter,
   summaryText,
   legs,
   selectedLegId,
@@ -150,7 +153,8 @@ function TripSheetCard({
         backgroundColor={colors.white}
         style={[styles.panel, { maxHeight: cardMaxHeight }]}
       >
-        <View style={styles.header} onLayout={handleHeaderLayout}>
+        <View onLayout={handleHeaderLayout}>
+        <View style={styles.header}>
           <TouchableOpacity
             style={styles.headerMain}
             onPress={canExpand ? onToggleExpanded : undefined}
@@ -190,6 +194,8 @@ function TripSheetCard({
               </TouchableOpacity>
             ) : null}
           </View>
+        </View>
+        {etaFooter ? <View style={styles.etaFooter}>{etaFooter}</View> : null}
         </View>
 
         {isExpanded ? (
@@ -292,6 +298,10 @@ function TripSheetCard({
 export default React.memo(TripSheetCard);
 
 const styles = StyleSheet.create({
+  etaFooter: {
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+  },
   // Con padding 0 las filas llegan al borde: hay que recortarlas al radio del panel.
   panel: {
     overflow: 'hidden',

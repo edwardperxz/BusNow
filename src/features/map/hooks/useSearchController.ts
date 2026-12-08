@@ -102,6 +102,9 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
           mode: 'destination_mode',
           passengerId: passengerId ?? null,
           deviceId: deviceId ?? null,
+          origin,
+          destination,
+          destinationLabel: topPrediction.structured_formatting.main_text,
           selectedRouteId: suggestion?.route.id ?? null,
           selectedOriginStopId: suggestion?.originStop.id ?? null,
           selectedDestinationStopId: suggestion?.destinationStop.id ?? null,
@@ -184,6 +187,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
           deviceId: deviceId ?? null,
           origin,
           destination,
+          destinationLabel: label,
           selectedRouteId: suggestion.route.id,
           selectedOriginStopId: suggestion.originStop.id,
           selectedDestinationStopId: suggestion.destinationStop.id,
@@ -204,7 +208,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
       setState('error');
       setError('No pudimos calcular la ruta. Verifica tu conexión e intenta de nuevo.');
       setDestinationSuggestion(null);
-      return null;
+      throw caughtError;
     }
   }, [deviceId, fallbackOrigin, passengerId, selection.origin]);
 
@@ -233,7 +237,7 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
       console.error('[useSearchController] route search failed', caughtError);
       setState('error');
       setError('No pudimos buscar rutas. Inténtalo de nuevo más tarde.');
-      return [];
+      throw caughtError;
     }
   }, [deviceId, passengerId]);
 

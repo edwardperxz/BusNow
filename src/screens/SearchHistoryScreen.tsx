@@ -17,13 +17,12 @@ import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { AppNavigation } from '../types/navigation';
-import { getDeviceId } from '../utils/deviceId';
 import {
-  getRecentSearches,
-  clearSearchHistory,
-  deleteSearchLogEntry,
+  getSearchHistory,
+  clearLocalSearchHistory,
+  removeSearchHistoryEntry,
   SearchLogEntry,
-} from '../services/supabaseTransport';
+} from '../services/searchHistoryStore';
 
 interface SearchHistoryScreenProps {
   navigation: AppNavigation;
@@ -86,9 +85,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
   const loadHistory = useCallback(async () => {
     setError(null);
     try {
-      const deviceId = await getDeviceId();
-      const results = await getRecentSearches(uid ?? null, deviceId);
-      setEntries(results);
+      setEntries(await getSearchHistory(uid));
     } catch (e) {
       setError(e instanceof Error ? e : new Error('No se pudo cargar el historial'));
     }
@@ -123,10 +120,9 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
           onPress: async () => {
             const previous = entries;
             setEntries([]);
-            const deviceId = await getDeviceId();
-            const ok = await clearSearchHistory(uid ?? null, deviceId);
-            if (!ok) {
-              // Revertir si el borrado remoto falló.
+            try {
+              await clearLocalSearchHistory(uid);
+            } catch {
               setEntries(previous);
               showAlert(t('common.error'), t('searchHistory.clear'));
             }
@@ -149,8 +145,9 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
             onPress: async () => {
               const previous = entries;
               setEntries((current) => current.filter((e) => e.id !== entry.id));
-              const ok = await deleteSearchLogEntry(entry.id);
-              if (!ok) {
+              try {
+                await removeSearchHistoryEntry(uid, entry.id);
+              } catch {
                 setEntries(previous);
                 showAlert(t('common.error'), t('searchHistory.deleteEntry'));
               }
@@ -159,7 +156,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
         ],
       );
     },
-    [entries, t],
+    [entries, t, uid],
   );
 
   const handleEntryPress = useCallback(
@@ -197,6 +194,12 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
       return { title: t('searchHistory.noDestination'), subtitle: null };
     }
     // destination_mode
+    if (entry.destinationLabel) {
+      return {
+        title: t('searchHistory.toDestination').replace('{dest}', entry.destinationLabel),
+        subtitle: entry.routeName ?? (entry.selectedRouteId ? null : t('searchHistory.noRoute')),
+      };
+    }
     if (entry.routeName) {
       const subtitle =
         entry.routeOrigin && entry.routeDestination
@@ -223,20 +226,9 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
       <Text style={[styles.emptySubtitle, { color: colors.gray400 }]}>
         {t('searchHistory.emptyStateSubtitle')}
       </Text>
-      {!uid && (
-        <>
-          <Text style={[styles.emptyHint, { color: colors.gray400 }]}>
-            {t('searchHistory.loginRequired')}
-          </Text>
-          <TouchableOpacity
-            onPress={() => navigation.navigate('auth')}
-            style={[styles.loginButton, { backgroundColor: colors.primary }]}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.loginButtonText}>{t('auth.loginButton')}</Text>
-          </TouchableOpacity>
-        </>
-      )}
+      <Text style={[styles.emptyHint, { color: colors.gray400 }]}>
+        {t('searchHistory.localOnly')}
+      </Text>
     </View>
   );
 

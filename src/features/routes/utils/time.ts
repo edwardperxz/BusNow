@@ -1,18 +1,3 @@
-export const getNextTimes = (currentTime: string): string => {
-  const [time, period] = currentTime.split(' ');
-  const [hours, minutes] = time.split(':').map(Number);
-
-  const nextTimes = [];
-  for (let i = 1; i <= 2; i++) {
-    const nextHour = hours + i;
-    const nextPeriod = nextHour >= 12 ? 'PM' : 'AM';
-    const displayHour = nextHour > 12 ? nextHour - 12 : nextHour;
-    nextTimes.push(`${displayHour}:${minutes.toString().padStart(2, '0')} ${nextPeriod}`);
-  }
-
-  return nextTimes.join(', ');
-};
-
 /**
  * Devuelve un token corto de tiempo transcurrido para interpolar en traducciones
  * (p. ej. "40 s", "5 min", "2 h"). No inventa datos: recibe un timestamp real.

@@ -1,5 +1,6 @@
 const mockSet = jest.fn();
-const mockDoc = jest.fn(() => ({ set: mockSet }));
+const mockGet = jest.fn();
+const mockDoc = jest.fn(() => ({ set: mockSet, get: mockGet }));
 const mockCollection = jest.fn(() => ({ doc: mockDoc }));
 
 jest.mock("firebase-admin/firestore", () => ({
@@ -44,6 +45,23 @@ describe("updateDriverLocation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSet.mockResolvedValue(undefined);
+    mockGet.mockResolvedValue({ data: () => ({ role: "driver", busNumber: "BUS-01" }) });
+  });
+
+  const position = { busId: "BUS-01", routeId: "route-1", latitude: 8.4, longitude: -82.4 };
+
+  it.each([
+    ["un pasajero", { role: "passenger", busNumber: "BUS-01" }],
+    ["un conductor desactivado", { role: "driver", busNumber: "BUS-01", isActive: false }],
+    ["un conductor de otro bus", { role: "driver", busNumber: "BUS-02" }],
+    ["una cuenta sin perfil", undefined],
+  ])("rechaza a %s", async (_label, profile) => {
+    mockGet.mockResolvedValue({ data: () => profile });
+
+    await expect(
+      (updateDriverLocation as Function)(makeRequest(position, "user-1"))
+    ).rejects.toMatchObject({ code: "permission-denied" });
+    expect(mockSet).not.toHaveBeenCalled();
   });
 
   it("requires authentication", async () => {

@@ -7,6 +7,8 @@ import {
 } from '../utils/geo';
 import { decodePolyline } from '../utils/polyline';
 import { filterStopsByDirection } from './routePlanning';
+import { addSearchHistoryEntry } from './searchHistoryStore';
+import { normalizeDepartureTimes, type RouteSchedule } from '../features/routes/utils/schedules';
 
 export interface TransportCoordinate {
   latitude: number;
@@ -123,8 +125,11 @@ export interface SearchLogInput {
   selectedRouteId?: string | null;
   selectedOriginStopId?: string | null;
   selectedDestinationStopId?: string | null;
+  /** uid de Firebase. Solo separa el historial LOCAL: nunca se envía a Supabase. */
   passengerId?: string | null;
   deviceId?: string | null;
+  /** Nombre del destino buscado, para el historial local. */
+  destinationLabel?: string | null;
 }
 
 export interface TransportGraph {
@@ -281,12 +286,7 @@ async function loadTransportGraphUncached(): Promise<TransportGraph> {
   const client = supabase;
   if (!client) {
     console.warn('[transport] Supabase no está configurado (EXPO_PUBLIC_SUPABASE_URL / _KEY). No hay rutas ni paradas.');
-    return {
-      terminalsById: new Map(),
-      routes: [],
-      routeStopsByRouteId: new Map(),
-      segmentsByRouteId: new Map(),
-    };
+    throw new Error('transport-unavailable');
   }
 
   const [routesResponse, terminalsResponse, stopsResponse, routeStopsResponse, segmentsResponse] = await Promise.all([
@@ -309,6 +309,12 @@ async function loadTransportGraphUncached(): Promise<TransportGraph> {
     if (response.error) {
       console.warn(`[transport] Error cargando '${table}':`, response.error.message);
     }
+  }
+
+  // Sin rutas o paradas no hay nada que ofrecer: se propaga el fallo para que la interfaz muestre
+  // "reintentar" en lugar de una lista vacía que parece "no hay rutas".
+  if (routesResponse.error || stopsResponse.error || routeStopsResponse.error) {
+    throw new Error('transport-unavailable');
   }
 
   const terminals = (terminalsResponse.data ?? []) as Array<TransportTerminal>;
@@ -1011,7 +1017,31 @@ export async function suggestRoutesForDestination(
   return [best, ...others].slice(0, Math.max(1, limit));
 }
 
+/**
+ * Registra una búsqueda en dos sitios distintos:
+ *  - el historial del usuario, en el dispositivo (es el único que la app puede leer y borrar);
+ *  - Supabase, como registro anónimo de analítica. `passenger_id` es uuid y la app solo tiene el
+ *    uid de Firebase, así que se envía siempre null.
+ */
 export async function recordSearchLog(input: SearchLogInput) {
+  let route: TransportRoute | null = null;
+  if (input.selectedRouteId) {
+    route = transportGraphCache?.routes.find((candidate) => candidate.id === input.selectedRouteId) ?? null;
+  }
+
+  await addSearchHistoryEntry(input.passengerId ?? null, {
+    mode: input.mode,
+    originLat: input.origin?.latitude ?? null,
+    originLng: input.origin?.longitude ?? null,
+    destinationLat: input.destination?.latitude ?? null,
+    destinationLng: input.destination?.longitude ?? null,
+    destinationLabel: input.destinationLabel ?? null,
+    selectedRouteId: input.selectedRouteId ?? null,
+    routeName: route?.name ?? null,
+    routeOrigin: route?.originTerminalName || null,
+    routeDestination: route?.destinationTerminalName || null,
+  });
+
   const client = supabase;
   if (!client) {
     return;
@@ -1019,7 +1049,7 @@ export async function recordSearchLog(input: SearchLogInput) {
 
   try {
     await client.from('search_logs').insert({
-      passenger_id: input.passengerId ?? null,
+      passenger_id: null,
       device_id: input.deviceId ?? null,
       origin_lat: input.origin?.latitude ?? null,
       origin_lng: input.origin?.longitude ?? null,
@@ -1321,176 +1351,32 @@ export async function findNearbyBoardingOptions(
 }
 
 // ---------------------------------------------------------------------------
-// Horarios (schedules) — tabla opcional en Supabase.
+// Horarios de salida: schedules(id, route_id, direction, departure_times).
 // ---------------------------------------------------------------------------
 
-export interface StopSchedule {
-  stopId: string;
-  departureTime: string; // "HH:mm" o "HH:mm:ss"
-}
-
 /**
- * Obtiene los horarios de una ruta desde Supabase.
- * Devuelve un mapa stopId → departureTime. Si la tabla no existe o está vacía,
- * retorna un mapa vacío (el consumidor debe usar los tiempos del catálogo como fallback).
+ * Salidas por sentido de una ruta. Son horas de salida desde el origen de ese sentido, NO horas de
+ * paso por cada parada. Lanza si no se pudo consultar, para distinguirlo de "no hay horarios".
  */
-export async function getRouteSchedules(routeId: string): Promise<Map<string, string>> {
+export async function getRouteSchedules(routeId: string): Promise<RouteSchedule[]> {
   const client = supabase;
-  if (!client) return new Map();
+  if (!client) throw new Error('schedules-unavailable');
 
-  try {
-    const { data, error } = await client
-      .from('schedules')
-      .select('stop_id, departure_time')
-      .eq('route_id', routeId)
-      .order('stop_order', { ascending: true });
+  const { data, error } = await client
+    .from('schedules')
+    .select('id, direction, departure_times')
+    .eq('route_id', routeId)
+    .order('direction', { ascending: true });
 
-    if (error) {
-      // La tabla puede no existir aún (sin migración) o RLS bloquear.
-      return new Map();
-    }
+  // 22P02: el id no es uuid (ruta del catálogo de Firestore); no tiene horarios en Supabase.
+  if (error?.code === '22P02') return [];
+  if (error) throw new Error(error.message);
 
-    const map = new Map<string, string>();
-    for (const row of data ?? []) {
-      if (row.stop_id && row.departure_time) {
-        // Tomar el primer horario encontrado por parada.
-        if (!map.has(row.stop_id)) {
-          map.set(row.stop_id, String(row.departure_time).substring(0, 5)); // "HH:mm"
-        }
-      }
-    }
-    return map;
-  } catch {
-    return new Map();
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Historial de búsquedas — leer search_logs.
-// ---------------------------------------------------------------------------
-
-export interface SearchLogEntry {
-  id: string;
-  mode: 'destination_mode' | 'routes_mode';
-  originLat: number | null;
-  originLng: number | null;
-  destinationLat: number | null;
-  destinationLng: number | null;
-  selectedRouteId: string | null;
-  /** Nombre legible de la ruta seleccionada, resuelto del grafo de transporte. */
-  routeName: string | null;
-  /** Terminal/origen de la ruta seleccionada. */
-  routeOrigin: string | null;
-  /** Terminal/destino de la ruta seleccionada. */
-  routeDestination: string | null;
-  createdAt: string;
-}
-
-/**
- * Obtiene las búsquedas recientes del usuario/dispositivo.
- * Prioriza passenger_id si existe, sino usa device_id.
- * Enriquece cada entrada con el nombre de la ruta seleccionada usando el grafo
- * de transporte (cacheado), para mostrar etiquetas legibles en el historial.
- */
-export async function getRecentSearches(
-  passengerId: string | null,
-  deviceId: string | null,
-  limit: number = 20
-): Promise<SearchLogEntry[]> {
-  const client = supabase;
-  if (!client) return [];
-
-  try {
-    let query = client
-      .from('search_logs')
-      .select('id, mode, origin_lat, origin_lng, destination_lat, destination_lng, selected_route_id, created_at')
-      .order('created_at', { ascending: false })
-      .limit(limit);
-
-    if (passengerId) {
-      query = query.eq('passenger_id', passengerId);
-    } else if (deviceId) {
-      query = query.eq('device_id', deviceId);
-    } else {
-      return [];
-    }
-
-    const { data, error } = await query;
-    if (error) return [];
-
-    const rows = data ?? [];
-
-    // Resolver nombres de ruta desde el grafo (cacheado). Si falla, se degrada a
-    // etiquetas nulas sin romper el historial.
-    let routesById: Map<string, TransportRoute> = new Map();
-    if (rows.some((row: any) => row.selected_route_id)) {
-      try {
-        const graph = await loadTransportGraph();
-        routesById = new Map(graph.routes.map((route) => [route.id, route]));
-      } catch {
-        routesById = new Map();
-      }
-    }
-
-    return rows.map((row: any) => {
-      const route = row.selected_route_id ? routesById.get(row.selected_route_id) ?? null : null;
-      return {
-        id: row.id,
-        mode: row.mode,
-        originLat: row.origin_lat,
-        originLng: row.origin_lng,
-        destinationLat: row.destination_lat,
-        destinationLng: row.destination_lng,
-        selectedRouteId: row.selected_route_id,
-        routeName: route?.name ?? null,
-        routeOrigin: route?.originTerminalName ?? route?.origin ?? null,
-        routeDestination: route?.destinationTerminalName ?? route?.destination ?? null,
-        createdAt: row.created_at,
-      };
-    });
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Limpia el historial de búsquedas del usuario o dispositivo.
- * Si hay sesión (passengerId) borra por passenger_id; si no, por device_id.
- * Devuelve true si la operación se realizó sin error.
- */
-export async function clearSearchHistory(
-  passengerId: string | null,
-  deviceId: string | null
-): Promise<boolean> {
-  const client = supabase;
-  if (!client) return false;
-
-  try {
-    if (passengerId) {
-      const { error } = await client.from('search_logs').delete().eq('passenger_id', passengerId);
-      return !error;
-    }
-    if (deviceId) {
-      const { error } = await client.from('search_logs').delete().eq('device_id', deviceId);
-      return !error;
-    }
-    return false;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Elimina una sola entrada del historial por su id.
- * Devuelve true si la operación se realizó sin error.
- */
-export async function deleteSearchLogEntry(id: string): Promise<boolean> {
-  const client = supabase;
-  if (!client) return false;
-  try {
-    const { error } = await client.from('search_logs').delete().eq('id', id);
-    return !error;
-  } catch {
-    return false;
-  }
+  return (data ?? [])
+    .map((row) => ({
+      id: String(row.id),
+      direction: String(row.direction ?? ''),
+      departureTimes: normalizeDepartureTimes(row.departure_times),
+    }))
+    .filter((schedule) => schedule.departureTimes.length > 0);
 }

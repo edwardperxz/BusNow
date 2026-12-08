@@ -161,11 +161,14 @@ export default function RoutesScreen({
               </Pressable>
             )}
           </View>
-        ) : error ? (
+        ) : error && routes.length === 0 ? (
           <View style={styles.emptyState}>
             <Ionicons name="cloud-offline-outline" size={48} color={colors.error} />
             <Text style={[styles.emptyTitle, { color: colors.gray600 }]}>
-              {t('common.error')}
+              {t('common.loadErrorTitle')}
+            </Text>
+            <Text style={[styles.emptyHint, { color: colors.gray500 }]}>
+              {t('common.loadErrorHint')}
             </Text>
             <Pressable
               onPress={() => void refetch()}

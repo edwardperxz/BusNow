@@ -58,43 +58,40 @@ export async function reportIncident(input: IncidentInput): Promise<boolean> {
 }
 
 /**
- * Obtiene incidentes activos, opcionalmente filtrados por ruta.
- * Excluye los expirados automáticamente.
+ * Obtiene incidentes activos, opcionalmente filtrados por ruta. Excluye los expirados.
+ * Lanza si no se pudo consultar: "sin incidentes" y "no hubo respuesta" no son lo mismo.
  */
 export async function getActiveIncidents(routeId?: string | null): Promise<Incident[]> {
   const client = supabase;
-  if (!client) return [];
+  if (!client) throw new Error('incidents-unavailable');
 
-  try {
-    let query = client
-      .from('incidents')
-      .select('id, driver_id, route_id, type, lat, lng, description, status, created_at, expires_at')
-      .eq('status', 'active')
-      .gte('expires_at', new Date().toISOString())
-      .order('created_at', { ascending: false });
+  let query = client
+    .from('incidents')
+    .select('id, driver_id, route_id, type, lat, lng, description, status, created_at, expires_at')
+    .eq('status', 'active')
+    .gte('expires_at', new Date().toISOString())
+    .order('created_at', { ascending: false })
+    .limit(50);
 
-    if (routeId) {
-      query = query.eq('route_id', routeId);
-    }
-
-    const { data, error } = await query;
-    if (error) return [];
-
-    return (data ?? []).map((row: any) => ({
-      id: row.id,
-      driverId: row.driver_id,
-      routeId: row.route_id,
-      type: row.type as IncidentType,
-      lat: row.lat,
-      lng: row.lng,
-      description: row.description,
-      status: row.status as IncidentStatus,
-      createdAt: row.created_at,
-      expiresAt: row.expires_at,
-    }));
-  } catch {
-    return [];
+  if (routeId) {
+    query = query.eq('route_id', routeId);
   }
+
+  const { data, error } = await query;
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((row: any) => ({
+    id: row.id,
+    driverId: row.driver_id,
+    routeId: row.route_id,
+    type: row.type as IncidentType,
+    lat: row.lat,
+    lng: row.lng,
+    description: row.description,
+    status: row.status as IncidentStatus,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+  }));
 }
 
 /**

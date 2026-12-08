@@ -221,6 +221,24 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, isTracking]);
 
+  /** `true` si el permiso de fondo ya está concedido o la persona acepta el aviso previo. */
+  const confirmBackgroundLocationUse = async (): Promise<boolean> => {
+    const current = await Location.getBackgroundPermissionsAsync().catch(() => null);
+    if (current?.status === 'granted') return true;
+
+    return new Promise((resolve) => {
+      showAlert(
+        t('driver.locationDisclosureTitle'),
+        t('driver.locationDisclosureMessage'),
+        [
+          { text: t('driver.locationDisclosureDecline'), style: 'cancel', onPress: () => resolve(false) },
+          { text: t('driver.locationDisclosureAccept'), onPress: () => resolve(true) },
+        ],
+        { cancelable: false, onDismiss: () => resolve(false) }
+      );
+    });
+  };
+
   const startTracking = async () => {
     try {
       const busId = String(profile?.busNumber || '').trim();
@@ -245,6 +263,12 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
       // FALSO en Expo Go (sin TaskManager ni la clave de ubicación "Always"). Determina si se pide
       // el permiso de background y si se usa la tarea de fondo o una degradación a primer plano.
       const backgroundSupported = await isBackgroundTrackingSupported();
+
+      // Google Play exige explicar el uso de la ubicación en segundo plano ANTES del diálogo del
+      // sistema y que la persona lo acepte.
+      if (backgroundSupported && !(await confirmBackgroundLocationUse())) {
+        return;
+      }
 
       // Permisos.
       if (backgroundSupported) {
@@ -427,7 +451,8 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
         showAlert(t('common.error'), t('driver.incidentNoLocation'));
         return;
       }
-      const driverId = profile?.uid ?? 'anonymous-driver';
+      // Los incidentes vigentes son públicos: se identifica el bus, no la cuenta de quien conduce.
+      const driverId = String(profile?.busNumber || '').trim() || 'sin-bus';
       const saved = await reportIncident({
         driverId,
         routeId: selectedRouteId || null,

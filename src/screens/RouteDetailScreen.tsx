@@ -29,6 +29,8 @@ import {
 import { MapFloatingPanel } from '../components/map/MapOverlay';
 import { useState } from 'react';
 import { showAlert } from '../services/appAlert';
+import RouteSchedulesCard from '../features/routes/components/RouteSchedulesCard';
+import RouteIncidentsCard from '../features/incidents/components/RouteIncidentsCard';
 
 interface RouteDetailScreenProps {
   route?: RouteData;
@@ -155,7 +157,7 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
       ) : notFound ? (
         renderMessageState('map-outline', t('routes.routeNotFound'), t('routes.routeNotFoundHint'))
       ) : error && !route ? (
-        renderMessageState('cloud-offline-outline', t('common.error'))
+        renderMessageState('cloud-offline-outline', t('common.loadErrorTitle'), t('common.loadErrorHint'))
       ) : route ? (
         <View style={{ flex: 1 }}>
           {/* Parte fija: siempre visible, no se desplaza con la lista de paradas. */}
@@ -225,9 +227,13 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
               primaryBusId={activeBuses.primaryBus?.busId ?? null}
               highlightedStopId={highlightedStopId}
               header={
-                <Text style={[styles.stopsSectionTitle, { color: colors.gray500 }]}>
-                  {t('routes.stopsSectionTitle')}
-                </Text>
+                <>
+                  <RouteIncidentsCard colors={colors} routeId={route.id} />
+                  <RouteSchedulesCard colors={colors} routeId={route.id} currentTime={currentTime} />
+                  <Text style={[styles.stopsSectionTitle, { color: colors.gray500 }]}>
+                    {t('routes.stopsSectionTitle')}
+                  </Text>
+                </>
               }
             />
           </View>

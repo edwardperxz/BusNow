@@ -6,6 +6,7 @@
 //      probar en Node servicios que arrastran esas dependencias (p. ej. `supabaseTransport`, que
 //      llega hasta AsyncStorage a través del cliente de Supabase).
 const STUBS = {
+  'react-native': new URL('./stubs/react-native.mjs', import.meta.url).href,
   '@react-native-async-storage/async-storage': new URL('./stubs/async-storage.mjs', import.meta.url).href,
 };
 

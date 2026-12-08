@@ -1,5 +1,5 @@
-import { showAlert } from '../../../services/appAlert';
 import { useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
 
@@ -20,11 +20,9 @@ import { distanceToPolylineMeters } from '../../../utils/geo';
 import { selectBusTowardStop } from '../utils/selectBus';
 import { MapStopMarker } from '../components/OpenFreeMapView.types';
 import { DestinationRouteSuggestion } from '../../../services/supabaseTransport';
-import { useSettings } from '../../../context/SettingsContext';
 
 
 export function useMapScreenState() {
-  const { t } = useSettings();
   const queryClient = useQueryClient();
   const [region, setRegion] = useState<MapRegion>(DEFAULT_MAP_COORDINATES);
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
@@ -36,6 +34,8 @@ export function useMapScreenState() {
    */
   const [locationDenied, setLocationDenied] = useState(false);
   const [locationRetrying, setLocationRetrying] = useState(false);
+  /** false = el sistema ya no muestra su diálogo: solo queda activarlo desde Ajustes. */
+  const [canAskLocation, setCanAskLocation] = useState(true);
   const [selectedPlace, setSelectedPlace] = useState<SelectedPlace | null>(null);
   const [routeCoordinates, setRouteCoordinates] = useState<MapCoordinate[]>([]);
   const [routeOrigin, setRouteOrigin] = useState<RoutePoint | null>(null);
@@ -83,6 +83,18 @@ export function useMapScreenState() {
   useEffect(() => {
     initializeLocation();
   }, []);
+
+  // Al volver de Ajustes con el permiso recién concedido, se recoge sin pedir nada otra vez.
+  useEffect(() => {
+    if (!locationDenied) return;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void Location.getForegroundPermissionsAsync().then(({ status }) => {
+        if (status === 'granted') void initializeLocation();
+      });
+    });
+    return () => subscription.remove();
+  }, [locationDenied]);
 
   useEffect(() => {
     const unsubscribe = busTrackingService.onActiveBuses(
@@ -334,22 +346,16 @@ export function useMapScreenState() {
     setSimulatedBusLocation(null);
   };
 
-  /**
-   * @param silent Al reintentar desde la interfaz no se muestra el diálogo: el usuario acaba de
-   * pulsar el botón, ya sabe de qué va, y encadenar un aviso encima resulta redundante.
-   */
-  const initializeLocation = async (silent = false) => {
+  // La única petición es la del sistema. Si se deniega, la pantalla lo explica en línea y la app
+  // sigue funcionando: no se encadena ningún diálogo propio encima.
+  const initializeLocation = async () => {
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
+      const { status, canAskAgain } = await Location.requestForegroundPermissionsAsync();
+      setCanAskLocation(canAskAgain !== false);
       if (status !== 'granted') {
         // Sin permiso de ubicación: se centra el mapa en la Terminal de David como fallback.
         setRegion(DAVID_TERMINAL_COORDINATES);
         setLocationDenied(true);
-        if (!silent) {
-          showAlert(t('map.permissionRequiredTitle'), t('map.permissionRequiredMessage'), [
-            { text: t('common.confirm'), style: 'cancel' },
-          ]);
-        }
         setIsLoading(false);
         return;
       }
@@ -380,7 +386,7 @@ export function useMapScreenState() {
     }
     setLocationRetrying(true);
     try {
-      await initializeLocation(true);
+      await initializeLocation();
     } finally {
       setLocationRetrying(false);
     }
@@ -485,6 +491,7 @@ export function useMapScreenState() {
     location,
     locationDenied,
     locationRetrying,
+    canAskLocation,
     retryLocation,
     isLoading,
     selectedPlace,

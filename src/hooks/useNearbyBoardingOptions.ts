@@ -54,7 +54,7 @@ export function useNearbyBoardingOptions(
   return {
     data: query.data ?? [],
     loading: query.isLoading || query.isFetching,
-    error: query.error,
+    error: query.error ?? (query.isPaused && !query.data ? query.failureReason ?? new Error('offline') : null),
     refetch: () => {
       void query.refetch();
     },

@@ -50,7 +50,17 @@ export interface MapStopMarker {
   order?: number;
 }
 
+/** Incidente activo reportado por un conductor, con textos ya traducidos. */
+export interface MapIncidentMarker {
+  id: string;
+  latitude: number;
+  longitude: number;
+  title: string;
+  description?: string;
+}
+
 export interface OpenFreeMapViewProps {
+  incidents?: MapIncidentMarker[];
   initialCenter: MapCoordinate;
   // Encuadre fijo del mapa en un punto concreto con un zoom dado (nivel calle). Cuando se provee,
   // el mapa se centra ahí y NO auto-encuadra la ruta completa (útil en el detalle de ruta, donde

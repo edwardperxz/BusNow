@@ -5,21 +5,13 @@ import { CallableRequest, HttpsError } from "firebase-functions/v2/https";
 export const ENFORCE_APP_CHECK = process.env.ENFORCE_APP_CHECK === "true";
 
 /**
- * Clave estable para el rate limit de callables públicos. Los invitados (invoker público, sin
- * auth) antes no tenían tope; ahora se limitan usando —en orden— el appId de App Check, el
- * deviceId enviado por el cliente y por último la IP. Los autenticados se limitan por uid.
+ * Clave del rate limit: por uid si hay sesión; si no, por IP. No se usa nada que el cliente pueda
+ * elegir (un `userKey` en el cuerpo permitía saltarse el tope cambiándolo en cada llamada) ni el
+ * appId de App Check, que es el mismo en todas las instalaciones y metía a todos en un solo cubo.
  */
 export function resolveRateLimitKey(request: CallableRequest): string {
   if (request.auth?.uid) {
     return `uid_${request.auth.uid}`;
-  }
-  const appId = request.app?.appId;
-  if (appId) {
-    return `app_${appId}`;
-  }
-  const deviceKey = typeof request.data?.userKey === "string" ? request.data.userKey.trim() : "";
-  if (deviceKey) {
-    return `guest_${deviceKey}`;
   }
   const ip = request.rawRequest?.ip || "unknown";
   return `ip_${ip}`;

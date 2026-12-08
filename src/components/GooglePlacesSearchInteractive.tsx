@@ -23,6 +23,7 @@ import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { getPlaceDetails, searchPlaces } from '../services/mapProviders';
 import { DestinationRouteSuggestion, RouteSearchResult } from '../services/supabaseTransport';
 import { useSearchController } from '../features/map/hooks/useSearchController';
+import { RECENT_PLACES_KEY } from '../services/searchHistoryStore';
 import { useAuth } from '../context/AuthContext';
 import { getDeviceId } from '../utils/deviceId';
 import { SAME_STREET_RADIUS_METERS, DESTINATION_RADIUS_METERS } from '../features/map/constants';
@@ -73,9 +74,10 @@ interface GooglePlacesSearchProps {
   onClearSelection?: () => void;
   // Clave externa: al cambiar, el buscador se resetea a idle (para limpieza tras modal "sin ruta").
   resetKey?: number;
+  /** false = sin permiso de ubicación: el viaje sale desde la terminal por defecto. */
+  hasUserLocation?: boolean;
 }
 
-const RECENT_PLACES_KEY = '@BusNow:recent_places';
 const MAX_RECENT_PLACES = 5;
 
 // --- Bottom sheet: arrastre y snapping (estilo Waze / Google Maps) ---
@@ -180,6 +182,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   hasDestination = false,
   onClearSelection,
   resetKey,
+  hasUserLocation = true,
 }) => {
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -207,6 +210,9 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   // Rutas: catálogo para explorar (query vacía) y ruta actualmente seleccionada.
   const [allRoutes, setAllRoutes] = useState<RouteSearchResult[]>([]);
   const [routesLoading, setRoutesLoading] = useState(false);
+  const [routesFailed, setRoutesFailed] = useState(false);
+  // Repite la última operación fallida (búsqueda o resolución de destino) desde "Reintentar".
+  const retryRef = useRef<() => void>(() => {});
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
 
   const textInputRef = useRef<TextInput>(null);
@@ -345,21 +351,23 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   // Carga el catálogo de rutas disponibles para explorarlas sin necesidad de escribir.
   const loadAllRoutes = useCallback(async () => {
     setRoutesLoading(true);
+    setRoutesFailed(false);
     try {
       const routes = await controller.listTransportRoutes();
       setAllRoutes(routes);
     } catch (error) {
       console.error('Error loading transport routes:', error);
+      setRoutesFailed(true);
     } finally {
       setRoutesLoading(false);
     }
   }, [controller]);
 
   useEffect(() => {
-    if (panelMode === 'routes' && allRoutes.length === 0 && !routesLoading) {
+    if (panelMode === 'routes' && allRoutes.length === 0 && !routesLoading && !routesFailed) {
       void loadAllRoutes();
     }
-  }, [panelMode, allRoutes.length, routesLoading, loadAllRoutes]);
+  }, [panelMode, allRoutes.length, routesLoading, routesFailed, loadAllRoutes]);
 
   // Mientras se arrastra, el dedo escribe directamente en translateY (offset fijado en BEGAN).
   const onGestureEvent = useMemo(
@@ -408,6 +416,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
 
     // Toda tecla invalida la respuesta pendiente anterior: solo la última búsqueda pinta resultados.
     const seq = (searchSeqRef.current += 1);
+    retryRef.current = () => handleInputChange(text);
 
     if (panelMode === 'routes') {
       // Query corta: se limpia la búsqueda y se vuelve a mostrar el catálogo de rutas.
@@ -525,9 +534,11 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   const selectDestinationPlace = useCallback(async (place: Place) => {
     setIsLoading(true);
     setPanelState('searching');
+    retryRef.current = () => void selectDestinationPlace(place);
     try {
       const result = await getPlaceDetails(place.place_id);
       if (!result?.geometry?.location) {
+        setPanelState('error');
         return;
       }
 
@@ -885,7 +896,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
             <View style={styles.originInfoRow}>
               <Ionicons name="navigate" size={14} color={colors.primary} />
               <Text style={[styles.originInfoText, { color: colors.gray700 }]} numberOfLines={1}>
-                {t('map.fromCurrentLocation')}
+                {hasUserLocation ? t('map.fromCurrentLocation') : t('map.fromDefaultTerminal')}
               </Text>
             </View>
           </View>
@@ -903,6 +914,11 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
             <View style={styles.centerState}>
               <Ionicons name="alert-circle-outline" size={22} color={colors.gray500} />
               <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('map.searchError')}</Text>
+              <TouchableOpacity onPress={() => retryRef.current()} accessibilityRole="button" hitSlop={10}>
+                <Text style={[styles.centerStateText, { color: colors.primary, fontWeight: '700' }]}>
+                  {t('common.retry')}
+                </Text>
+              </TouchableOpacity>
             </View>
           )}
 
@@ -933,7 +949,8 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
                       <View style={styles.resultPointTextBlock}>
                         <Text style={[styles.resultPointLabel, { color: colors.gray600 }]}>{t('map.origin')}</Text>
                         <Text style={[styles.resultPointValue, { color: colors.gray800 }]} numberOfLines={2}>
-                          {controller.selection.originLabel ?? t('map.currentLocationShort')}
+                          {controller.selection.originLabel ??
+                            (hasUserLocation ? t('map.currentLocationShort') : t('map.defaultOriginName'))}
                         </Text>
                         <Text style={[styles.resultPointMeta, { color: colors.gray600 }]} numberOfLines={1}>
                           {controller.destinationSuggestion.originStop.name}
@@ -1049,6 +1066,16 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
                 <View style={styles.centerState}>
                   <ActivityIndicator size="small" color={colors.primary} />
                   <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('map.loadingRoutes')}</Text>
+                </View>
+              ) : routesFailed && routesToDisplay.length === 0 ? (
+                <View style={styles.centerState}>
+                  <Ionicons name="cloud-offline-outline" size={22} color={colors.gray500} />
+                  <Text style={[styles.centerStateText, { color: colors.gray600 }]}>{t('common.loadErrorHint')}</Text>
+                  <TouchableOpacity onPress={() => void loadAllRoutes()} accessibilityRole="button" hitSlop={10}>
+                    <Text style={[styles.centerStateText, { color: colors.primary, fontWeight: '700' }]}>
+                      {t('common.retry')}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
               ) : routesToDisplay.length > 0 ? (
                 <View style={styles.resultsSection}>

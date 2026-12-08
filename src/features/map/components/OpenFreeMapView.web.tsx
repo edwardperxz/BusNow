@@ -131,6 +131,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       segmentCallout,
       boundsCoordinates,
       stops,
+      incidents,
       focusedStop,
       alightStopId,
       onStopPress,
@@ -172,6 +173,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     const legMarkersRef = useRef<maplibregl.Marker[]>([]);
     // Marcadores de paradas públicas (uno por parada); se recrean al cambiar `stops`.
     const stopMarkersRef = useRef<maplibregl.Marker[]>([]);
+    const incidentMarkersRef = useRef<maplibregl.Marker[]>([]);
     // Indicadores de inicio/fin de cada tramo del viaje activo; se recrean al cambiar `tripSegmentMarkers`.
     const tripSegmentMarkersRef = useRef<maplibregl.Marker[]>([]);
     // Burbuja de tiempo/distancia del tramo tocado; hay como mucho una.
@@ -787,6 +789,40 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       });
     }, [t, stops, focusedStop?.id, alightStopId, onStopPress]);
 
+    // Incidentes activos: círculo ámbar con "!" y el detalle en un popup al tocarlo.
+    const applyIncidentMarkers = useCallback(() => {
+      const map = mapRef.current;
+      if (!map) return;
+
+      incidentMarkersRef.current.forEach((marker) => marker.remove());
+      incidentMarkersRef.current = (incidents ?? []).map((incident) => {
+        const element = document.createElement('div');
+        element.textContent = '!';
+        element.title = incident.title;
+        Object.assign(element.style, {
+          width: '24px',
+          height: '24px',
+          borderRadius: '12px',
+          background: '#EAB308',
+          color: '#1F2937',
+          fontWeight: '800',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          border: '2px solid #FFFFFF',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
+          cursor: 'pointer',
+        } as Partial<CSSStyleDeclaration>);
+        const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setText(
+          [incident.title, incident.description].filter(Boolean).join(' · ')
+        );
+        return new maplibregl.Marker({ element })
+          .setLngLat([incident.longitude, incident.latitude])
+          .setPopup(popup)
+          .addTo(map);
+      });
+    }, [incidents]);
+
     /**
      * Burbuja de tiempo/distancia del tramo tocado, anclada al punto exacto del toque. Es un
      * marcador propio y no un `Popup` de MapLibre: el popup trae su propia caja, su flecha y su
@@ -911,6 +947,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     useEffect(applySimpleMarkers, [applySimpleMarkers]);
     useEffect(applySegmentAnnotationMarkers, [applySegmentAnnotationMarkers]);
     useEffect(applyStopMarkers, [applyStopMarkers]);
+    useEffect(applyIncidentMarkers, [applyIncidentMarkers]);
     useEffect(applySegmentCalloutMarker, [applySegmentCalloutMarker]);
 
     // El encuadre se agrupa: los tramos del viaje resuelven su geometría uno a uno (una petición a

@@ -9,6 +9,7 @@ import {
   ScrollView,
   StyleSheet,
   Pressable,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +18,8 @@ import { useSettings } from '../context/SettingsContext';
 import { useAuth } from '../context/AuthContext';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { AppNavigation } from '../types/navigation';
+import { clearLocalUserData, deleteCurrentAccount } from '../services/accountDeletion';
+import { getDeletionErrorKey } from '../services/accountDeletionRules';
 
 interface ProfileScreenProps {
   navigation: AppNavigation;
@@ -25,13 +28,16 @@ interface ProfileScreenProps {
 export default function ProfileScreen({ navigation }: ProfileScreenProps) {
   const { theme, language, t } = useSettings();
   const colors = getTheme(theme === 'dark');
-  const { user, profile, isAnonymous, signOut, updateProfile, resetPassword } = useAuth();
+  const { user, profile, isAnonymous, signOut, continueAsGuest, updateProfile, resetPassword } = useAuth();
   const { horizontalPadding } = useResponsiveLayout();
 
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState('');
   const [saving, setSaving] = useState(false);
   const [sendingReset, setSendingReset] = useState(false);
+  const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const isDriver = profile?.role === 'driver';
 
@@ -122,6 +128,52 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
     );
   };
 
+  const cancelDeletion = () => {
+    setConfirmingDeletion(false);
+    setDeletePassword('');
+  };
+
+  // Primero se explica qué se pierde; la contraseña se pide después, en la propia pantalla.
+  const handleDeleteAccount = () => {
+    showAlert(t('profile.deleteAccountConfirmTitle'), t('profile.deleteAccountConfirmMessage'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      {
+        text: t('profile.deleteAccountContinue'),
+        style: 'destructive',
+        onPress: () => setConfirmingDeletion(true),
+      },
+    ]);
+  };
+
+  const handleConfirmDeletion = async () => {
+    const uid = user?.uid;
+    if (!uid || !deletePassword || deleting) return;
+
+    setDeleting(true);
+    try {
+      await deleteCurrentAccount(deletePassword);
+    } catch (error) {
+      setDeleting(false);
+      setDeletePassword('');
+      showAlert(t('common.error'), t(`profile.${getDeletionErrorKey(error)}`), [{ text: t('common.close') }]);
+      return;
+    }
+
+    await clearLocalUserData(uid);
+    try {
+      await signOut();
+      await continueAsGuest();
+    } catch (error) {
+      console.warn('[ProfileScreen] No se pudo volver a invitado:', error);
+    }
+    setDeleting(false);
+    cancelDeletion();
+    navigation.navigate('map');
+    showAlert(t('profile.deleteAccountDoneTitle'), t('profile.deleteAccountDoneMessage'), [
+      { text: t('common.close') },
+    ]);
+  };
+
   const getRoleBadgeIcon = (): string => {
     if (profile?.role === 'driver') return 'bus';
     if (profile?.role === 'admin') return 'shield-checkmark';
@@ -180,9 +232,11 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
       {isAnonymous || !profile ? (
         renderAnonymous()
       ) : (
+        <KeyboardAvoidingView style={styles.container} behavior="padding">
         <ScrollView
           contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
           {/* Avatar + name */}
           <View style={styles.avatarSection}>
@@ -394,11 +448,77 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
                 {t('profile.logout')}
               </Text>
             </TouchableOpacity>
+
+            {confirmingDeletion ? (
+              <View style={[styles.infoCard, { backgroundColor: colors.white }]}>
+                <Text style={[styles.infoValue, { color: colors.gray800 }]}>
+                  {t('profile.deleteAccountPasswordPrompt')}
+                </Text>
+                <TextInput
+                  value={deletePassword}
+                  onChangeText={setDeletePassword}
+                  secureTextEntry
+                  autoFocus
+                  autoCapitalize="none"
+                  autoComplete="current-password"
+                  textContentType="password"
+                  editable={!deleting}
+                  placeholder={t('profile.deleteAccountPasswordPlaceholder')}
+                  placeholderTextColor={colors.gray400}
+                  accessibilityLabel={t('profile.deleteAccountPasswordPlaceholder')}
+                  returnKeyType="done"
+                  onSubmitEditing={handleConfirmDeletion}
+                  style={[
+                    styles.deletePasswordInput,
+                    { borderColor: colors.gray300, color: colors.gray800, backgroundColor: colors.gray100 },
+                  ]}
+                />
+                <TouchableOpacity
+                  onPress={handleConfirmDeletion}
+                  disabled={deleting || !deletePassword}
+                  style={[
+                    styles.deleteConfirmButton,
+                    { backgroundColor: colors.error, opacity: deleting || !deletePassword ? 0.6 : 1 },
+                  ]}
+                  accessibilityRole="button"
+                  activeOpacity={0.8}
+                >
+                  {deleting ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.saveButtonText}>{t('profile.deleteAccountSubmit')}</Text>
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={cancelDeletion}
+                  disabled={deleting}
+                  style={styles.deleteCancelButton}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.infoValue, { color: colors.gray500 }]}>{t('common.cancel')}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <TouchableOpacity
+                onPress={handleDeleteAccount}
+                style={[styles.actionCard, { backgroundColor: colors.white }]}
+                accessibilityRole="button"
+                activeOpacity={0.7}
+              >
+                <View style={[styles.actionIconContainer, { backgroundColor: `${colors.error}12` }]}>
+                  <Ionicons name="trash-outline" size={20} color={colors.error} />
+                </View>
+                <Text style={[styles.actionLabel, { color: colors.error }]}>
+                  {t('profile.deleteAccount')}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
 
           {/* Bottom spacing */}
           <View style={{ height: 24 }} />
         </ScrollView>
+        </KeyboardAvoidingView>
       )}
     </SafeAreaView>
   );
@@ -575,6 +695,26 @@ const styles = StyleSheet.create({
   logoutCard: {
     borderColor: `${getTheme(false).error}30`,
     borderWidth: 1,
+  },
+  deletePasswordInput: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 16,
+    marginTop: 12,
+  },
+  deleteConfirmButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+    marginTop: 12,
+  },
+  deleteCancelButton: {
+    minHeight: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   roleInfoRow: {
     flexDirection: 'row',

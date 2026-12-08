@@ -111,7 +111,9 @@ export function buildMapUsageStatus(usageCount: number, limit: number, isGuest: 
   };
 }
 
-async function syncToSupabase(identifier: string, usageCount: number, usageType: string, passengerId?: string | null) {
+// `map_usages.passenger_id` es uuid y la app solo tiene el uid de Firebase: se envía siempre null.
+// La sincronización es best-effort; el contador que manda es el local.
+async function syncToSupabase(identifier: string, usageCount: number, usageType: string) {
   if (!supabaseClient) {
     return;
   }
@@ -143,13 +145,12 @@ async function syncToSupabase(identifier: string, usageCount: number, usageType:
         .update({
           usage_count: nextUsageCount,
           last_usage_at: nowIso,
-          passenger_id: passengerId ?? latestRemote.passenger_id ?? null,
         })
         .eq('device_id', identifier)
         .eq('usage_type', usageType);
     } else {
       await supabaseClient.from('map_usages').insert({
-        passenger_id: passengerId ?? null,
+        passenger_id: null,
         device_id: identifier,
         usage_count: nextUsageCount,
         last_usage_at: nowIso,
@@ -227,7 +228,7 @@ export async function consumeMapUsage(params: ConsumeMapUsageParams): Promise<Ma
   const status = buildMapUsageStatus(nextUsageCount, limit, isGuest);
 
   await writeStoredUsage(identifier, usageType, { usageCount: nextUsageCount, updatedAt: Date.now() });
-  await syncToSupabase(identifier, nextUsageCount, usageType, params.passengerId ?? null);
+  void syncToSupabase(identifier, nextUsageCount, usageType);
   emitUsageChange();
   return status;
 }

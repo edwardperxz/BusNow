@@ -59,6 +59,12 @@ import {
   MapOverlayContainer,
 } from '../components/map/MapOverlay';
 import { isStopInDirection } from '../services/routePlanning';
+import MapLocationNotice from '../features/map/components/MapLocationNotice';
+import MapIncidentsChip from '../features/incidents/components/MapIncidentsChip';
+import { useActiveIncidents } from '../features/incidents/hooks/useActiveIncidents';
+import { getMappableIncidents } from '../features/incidents/utils/incidents';
+import ArrivalAlertControl, { useArrivalAlert } from '../features/arrivalAlert/ArrivalAlertControl';
+import { arrivalAlertKey } from '../features/arrivalAlert/arrivalAlert';
 
 interface MapSectionProps {
   /**
@@ -134,7 +140,27 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     boardingStop,
     busApproaching,
     noBusesActive,
+    locationDenied,
+    locationRetrying,
+    canAskLocation,
+    retryLocation,
   } = useMapScreenState();
+  const {
+    incidents,
+    failed: incidentsFailed,
+    refetch: refetchIncidents,
+  } = useActiveIncidents();
+  const mapIncidents = useMemo(
+    () =>
+      getMappableIncidents(incidents).map((incident) => ({
+        id: incident.id,
+        latitude: Number(incident.lat),
+        longitude: Number(incident.lng),
+        title: t(`incidents.types.${incident.type}`),
+        description: incident.description ?? undefined,
+      })),
+    [incidents, t]
+  );
   const [searchRouteOrigin, setSearchRouteOrigin] = useState<RoutePoint | null>(null);
   const [searchRouteDestination, setSearchRouteDestination] = useState<RoutePoint | null>(null);
   const [selectionTarget, setSelectionTarget] = useState<'origin' | 'destination'>('destination');
@@ -247,12 +273,12 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         longitude: Number(finalDestinationPlace.longitude),
       },
       labels: {
-        origin: t('map.currentLocationShort'),
+        origin: location || manualOrigin ? t('map.currentLocationShort') : t('map.defaultOriginName'),
         destination: finalDestinationPlace.structured_formatting.main_text,
         alightPoint: t('map.markerAlightStop'),
       },
     });
-  }, [activeSuggestion, finalDestinationPlace, tripOrigin, t]);
+  }, [activeSuggestion, finalDestinationPlace, tripOrigin, t, Boolean(location || manualOrigin)]);
 
   const tripGeometry = useTripPlanGeometry(tripPlan);
 
@@ -399,7 +425,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     });
   }, [buses, selectedBusId, etaStopLocation, activeRouteStops, etaRouteCoordinates]);
 
-  const { eta, loading: etaLoading, error: etaError, lastUpdatedAt, isStale, refetch: refetchEta } = useDynamicETA({
+  const { eta, loading: etaLoading, error: etaError, lastUpdatedAt, isStale, refetch: refetchEta, busFixStale } = useDynamicETA({
     busId: selectedBusId || '',
     stopLocation: etaStopLocation,
     enabled: Boolean(selectedBusId && etaStopLocation),
@@ -538,6 +564,10 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     }
   }, [applyDestinationSuggestion, consumeGuestTrial, getPassengerOrigin, setActiveSuggestion, openNoRouteModal]);
 
+  const retryDestinationRef = useRef<
+    ((place: SelectedPlace, originOverride?: TransportCoordinate) => Promise<boolean>) | null
+  >(null);
+
   // Resuelve y aplica la ruta para un lugar (destino). Mismo pipeline que el buscador; se usa al
   // tocar el mapa o al recalcular cuando cambia el origen. Devuelve true si encontró ruta.
   const resolveAndApplyDestination = useCallback(async (place: SelectedPlace, originOverride?: TransportCoordinate): Promise<boolean> => {
@@ -562,13 +592,18 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       openNoRouteModal();
       return false;
     } catch (error) {
+      // Un fallo de red no es "no hay ruta": se dice lo que pasó y se puede reintentar.
       console.warn('[Map] No se pudo resolver la ruta para el destino.', error);
-      openNoRouteModal();
+      showAlert(t('common.loadErrorTitle'), t('common.loadErrorHint'), [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('common.retry'), onPress: () => void retryDestinationRef.current?.(place, originOverride) },
+      ]);
       return false;
     } finally {
       setResolvingDestination(false);
     }
-  }, [getPassengerOrigin, applyDestinationSuggestion, consumeGuestTrial, openNoRouteModal]);
+  }, [getPassengerOrigin, applyDestinationSuggestion, consumeGuestTrial, openNoRouteModal, t]);
+  retryDestinationRef.current = resolveAndApplyDestination;
 
   const handleRouteSelect = useCallback((route: RouteSearchResult) => {
     const built = buildRoutePointsFromStops(route.routeStops.map((routeStop) => ({
@@ -875,8 +910,11 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     if (showGuestBadge) {
       cursor += MAP_BADGE_HEIGHT + ELEMENT_GAP;
     }
-    return { closeButtonTop, guestBadgeTop };
+    return { closeButtonTop, guestBadgeTop, nextTop: cursor };
   }, [safeTopOffset, onClose, closeButtonSize, showGuestBadge]);
+
+  // Sin botón de cierre (modo mapa) la hamburguesa del navegador ocupa esa esquina.
+  const noticesTop = onClose ? topLeftStack.nextTop : Math.max(topLeftStack.nextTop, 100);
 
   // Props derivadas del ETA, memorizadas: se recrearían en cada paso del dibujado progresivo y
   // obligarían a repintar la tarjeta entera decenas de veces por segundo.
@@ -957,6 +995,30 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     ]
   );
 
+  // Aviso "tu bus está cerca" sobre el ETA de la parada de abordaje. Vive aquí y no en la tarjeta,
+  // que se desmonta mientras el buscador está desplegado.
+  const arrivalAlert = useArrivalAlert({
+    targetKey: busApproaching === false ? null : arrivalAlertKey(activeRouteId, boardingStop),
+    reliable: Boolean(selectedBusId) && !noBusesActive && !busFixStale,
+    eta,
+    routeName: activeRouteName ?? '',
+  });
+  const etaFooter = useMemo(
+    () =>
+      arrivalAlert.available || arrivalAlert.armed ? (
+        <ArrivalAlertControl colors={colors} alert={arrivalAlert} />
+      ) : null,
+    [
+      colors,
+      arrivalAlert.available,
+      arrivalAlert.armed,
+      arrivalAlert.fired,
+      arrivalAlert.alreadyClose,
+      arrivalAlert.inAppOnly,
+      arrivalAlert.toggle,
+    ]
+  );
+
   const toggleItineraryExpanded = useCallback(() => setItineraryExpanded((value) => !value), []);
   const handleNoRouteDismiss = useCallback(() => {
     clearSearchTrace();
@@ -985,6 +1047,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           routeDestinationLabel={activeSuggestion ? t('map.markerAlightStop') : null}
           manualOrigin={manualOrigin}
           passengerPoint={passengerPoint}
+          incidents={mapIncidents}
           onRegionChange={setRegion}
           onMapClick={handleMapClick}
           onInteractionStart={handleMapInteractionStart}
@@ -1029,6 +1092,26 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           </MapOverlayContainer>
         ) : null}
 
+        {/* Avisos no bloqueantes, bajo la pila superior izquierda y la hamburguesa. */}
+        {overlayState.areOverlaysVisible && !searchSheetCoversMap && !itineraryExpanded ? (
+          <View style={[styles.notices, { top: noticesTop, left: edgeMargin }]}>
+            {locationDenied && !location ? (
+              <MapLocationNotice
+                colors={colors}
+                canAsk={canAskLocation}
+                retrying={locationRetrying}
+                onRetry={retryLocation}
+              />
+            ) : null}
+            <MapIncidentsChip
+              colors={colors}
+              incidents={incidents}
+              failed={incidentsFailed}
+              onRetry={refetchIncidents}
+            />
+          </View>
+        ) : null}
+
         <MapControlsPanel
           topOffset={safeTopOffset}
           onHeightChange={handleControlsHeightChange}
@@ -1045,6 +1128,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           <TripSheetCard
             colors={colors}
             eta={etaHeaderProps}
+            etaFooter={etaFooter}
             summaryText={tripSummaryText}
             legs={tripLegViews}
             selectedLegId={selectedLegId}
@@ -1083,6 +1167,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         placeholder={t('map.whereTo')}
         countryCode="PA"
         location={searchLocationParam}
+        hasUserLocation={Boolean(userCoordinate)}
         radius={50000}
         onSearchStateChange={handleSearchStateChange}
         mapInteracting={isMapInteracting}
@@ -1099,6 +1184,13 @@ const styles = StyleSheet.create({
   mapContainer: {
     flex: 1,
     position: 'relative',
+  },
+  notices: {
+    position: 'absolute',
+    maxWidth: 220,
+    gap: ELEMENT_GAP,
+    zIndex: 20,
+    pointerEvents: 'box-none',
   },
   guestUsageText: {
     fontSize: 12,

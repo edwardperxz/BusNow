@@ -4,14 +4,14 @@ Rastreador de buses en tiempo real para el sistema de transporte de **David, Chi
 
 ## Arquitectura
 
-- **Frontend**: React Native 0.81 + Expo SDK 54 (web, iOS, Android desde una base de código)
+- **Frontend**: React Native 0.86 + Expo SDK 57 (web, iOS, Android desde una base de código)
 - **Backend híbrido**:
   - **Firebase** — Auth, Firestore, Cloud Functions (callables para ETA, rutas, geocoding)
   - **Supabase** — Dataset de transporte (rutas, paradas, terminales, segmentos de parada)
-- **Mapas**: OpenFreeMap + MapLibre GL (no Google Maps)
+- **Mapas**: `react-native-maps` en nativo (Google Maps en Android, Apple Maps en iOS); OpenFreeMap + MapLibre GL en web
 - **Routing**: OSRM + Nominatim (servicios OSM, sin API keys)
 - **Navegación**: Custom (no React Navigation) — `CustomTabNavigator` + registro de pantallas en `appStructure.ts`
-- **Estado**: React Query (server state) + Context (settings, auth, búsqueda). Redux está instalado pero no se usa.
+- **Estado**: React Query (server state) + Context (settings, auth, búsqueda).
 
 ## Estructura del proyecto
 
@@ -21,7 +21,7 @@ src/components/          — UI compartida y navegación
 src/context/             — AuthContext, SettingsContext
 src/services/            — Firebase client, Supabase client, callable client
 src/config/              — Runtime config, theme, i18n
-functions/               — Cloud Functions (TypeScript, Node 20)
+functions/               — Cloud Functions (TypeScript)
 scripts/                 — Scripts de administración (seed datos, crear admin, regenerar polylines)
 ```
 
@@ -33,6 +33,10 @@ scripts/                 — Scripts de administración (seed datos, crear admin
 | `passenger` | Usuario que consulta rutas y ETAs |
 | `driver` | Conductor que reporta ubicación |
 | `admin` | Gestión de rutas y administración |
+
+## Build y publicación
+
+Ver [`BUILD.md`](./BUILD.md) (builds y CI) y [`STORE.md`](./STORE.md) (Google Play y App Store).
 
 ## Para el equipo de desarrollo
 

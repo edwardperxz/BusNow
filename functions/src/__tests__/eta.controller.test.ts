@@ -19,9 +19,6 @@ jest.mock("../utils/rateLimit", () => ({
   ENFORCE_APP_CHECK: false,
   resolveRateLimitKey: (req: any) => {
     if (req?.auth?.uid) return `uid_${req.auth.uid}`;
-    if (req?.app?.appId) return `app_${req.app.appId}`;
-    const deviceKey = typeof req?.data?.userKey === "string" ? req.data.userKey.trim() : "";
-    if (deviceKey) return `guest_${deviceKey}`;
     return `ip_${req?.rawRequest?.ip || "unknown"}`;
   },
 }));
@@ -107,7 +104,7 @@ describe("calculateETA", () => {
 
     await (calculateETA as Function)(makeRequest({ ...validPayload, userKey: "device-abc" }));
 
-    expect(mockCheckRateLimit).toHaveBeenCalledWith("guest_device-abc", "calculateETA", expect.any(Object));
+    expect(mockCheckRateLimit).toHaveBeenCalledWith("ip_unknown", "calculateETA", expect.any(Object));
   });
 
   it("relanza HttpsError del validator sin envolver", async () => {

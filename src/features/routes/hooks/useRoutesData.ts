@@ -14,7 +14,8 @@ export function useRoutesData() {
   return {
     routes: query.data ?? [],
     loading: query.isLoading || query.isFetching,
-    error: query.error,
+    // Sin red React Query deja la consulta "en pausa": ni carga ni error. Sin esto salía "no hay rutas".
+    error: query.error ?? (query.isPaused && !query.data ? query.failureReason ?? new Error('offline') : null),
     refetch: query.refetch,
   };
 }

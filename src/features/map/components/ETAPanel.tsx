@@ -25,6 +25,8 @@ import { getDeviceId } from '../../../utils/deviceId';
 import { consumeMapUsage } from '../../../services/mapUsageService';
 import { encodePolyline } from '../../../utils/polyline';
 import type { MapCoordinate } from '../types';
+import ArrivalAlertControl, { useArrivalAlert } from '../../arrivalAlert/ArrivalAlertControl';
+import { arrivalAlertKey } from '../../arrivalAlert/arrivalAlert';
 
 // El botón hamburguesa (CustomTabNavigator) flota en la esquina superior izquierda con estas
 // medidas fijas. El header del panel reserva ese espacio para no quedar tapado por él.
@@ -108,6 +110,7 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
     location,
     locationDenied,
     locationRetrying,
+    canAskLocation,
     retryLocation,
     routeCoordinates,
     activeRouteStops,
@@ -124,7 +127,12 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
     [location]
   );
 
-  const { data: options, loading: optionsLoading } = useNearbyBoardingOptions(userCoordinate);
+  const {
+    data: options,
+    loading: optionsLoading,
+    error: optionsError,
+    refetch: refetchOptions,
+  } = useNearbyBoardingOptions(userCoordinate);
 
   // Tarjeta seleccionada (paso 2). null = se muestra la lista (paso 1) y NO se calcula ETA.
   const [selected, setSelected] = useState<NearbyBoardingOption | null>(null);
@@ -340,6 +348,15 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
 
   const currentRoutePassed = currentRouteId ? passedRoutes.has(currentRouteId) : false;
 
+  // Aviso "tu bus está cerca": usa el ETA vigente (no el guardado en la lista) y se cancela solo si
+  // el bus pasa, pierde señal o se cambia de ruta.
+  const arrivalAlert = useArrivalAlert({
+    targetKey: currentRoutePassed ? null : arrivalAlertKey(currentRouteId, target),
+    reliable: hasBus && !busFixStale,
+    eta,
+    routeName: selected?.route.name ?? '',
+  });
+
   // Cuenta atrás en vivo de la ruta abierta: se deriva del último anclaje del servidor + `nowTick`,
   // así baja cada segundo y se corrige en cuanto llega una respuesta nueva.
   const currentCountdown = currentRouteId ? routeEtas.get(currentRouteId) : undefined;
@@ -372,6 +389,16 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
       </TouchableOpacity>
     ) : null;
 
+  // El mapa y la búsqueda funcionan sin ubicación: conceder el permiso nunca es obligatorio.
+  const renderMapWithoutLocation = () =>
+    onOpenMap ? (
+      <TouchableOpacity style={styles.deniedSecondaryAction} onPress={onOpenMap} accessibilityRole="button">
+        <Text style={[styles.deniedSecondaryActionText, { color: colors.primary }]}>
+          {t('eta.useMapWithoutLocation')}
+        </Text>
+      </TouchableOpacity>
+    ) : null;
+
   // --- Cuerpo ---------------------------------------------------------------
   let body: React.ReactNode;
 
@@ -390,44 +417,24 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
 
         <TouchableOpacity
           style={[styles.deniedPrimaryAction, { backgroundColor: colors.primary }]}
-          onPress={() => void retryLocation()}
+          onPress={() =>
+            // Con el diálogo del sistema agotado, reintentar no haría nada: se va a Ajustes.
+            !canAskLocation && Platform.OS !== 'web' ? void Linking.openSettings() : void retryLocation()
+          }
           disabled={locationRetrying}
           accessibilityRole="button"
-          accessibilityLabel={t('eta.allowLocation')}
           activeOpacity={0.85}
         >
           {locationRetrying ? (
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : (
-            <Text style={styles.deniedPrimaryActionText}>{t('eta.allowLocation')}</Text>
+            <Text style={styles.deniedPrimaryActionText}>
+              {!canAskLocation && Platform.OS !== 'web' ? t('eta.openDeviceSettings') : t('eta.allowLocation')}
+            </Text>
           )}
         </TouchableOpacity>
 
-        {Platform.OS !== 'web' ? (
-          <TouchableOpacity
-            style={styles.deniedSecondaryAction}
-            onPress={() => void Linking.openSettings()}
-            accessibilityRole="button"
-            accessibilityLabel={t('eta.openDeviceSettings')}
-          >
-            <Text style={[styles.deniedSecondaryActionText, { color: colors.primary }]}>
-              {t('eta.openDeviceSettings')}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
-
-        {onOpenMap ? (
-          <TouchableOpacity
-            style={styles.deniedSecondaryAction}
-            onPress={onOpenMap}
-            accessibilityRole="button"
-            accessibilityLabel={t('eta.viewMap')}
-          >
-            <Text style={[styles.deniedSecondaryActionText, { color: colors.primary }]}>
-              {t('eta.viewMap')}
-            </Text>
-          </TouchableOpacity>
-        ) : null}
+        {renderMapWithoutLocation()}
       </View>
     );
   } else if (!userCoordinate) {
@@ -435,6 +442,7 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
       <View style={styles.centerState}>
         <Ionicons name="locate-outline" size={40} color={colors.gray400} />
         <Text style={[styles.stateText, { color: colors.gray600 }]}>{t('eta.locating')}</Text>
+        {renderMapWithoutLocation()}
       </View>
     );
   } else if (selected) {
@@ -460,6 +468,7 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
         source={currentCountdown?.source}
         busFixStale={busFixStale}
         passed={currentRoutePassed}
+        alertControl={<ArrivalAlertControl colors={colors} alert={arrivalAlert} />}
         expandButton={renderExpandButton()}
       />
     );
@@ -468,6 +477,22 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false, guestUsa
       <View style={styles.centerState}>
         <Ionicons name="search-outline" size={40} color={colors.gray400} />
         <Text style={[styles.stateText, { color: colors.gray600 }]}>{t('eta.searchingNearby')}</Text>
+      </View>
+    );
+  } else if (visibleOptions.length === 0 && optionsError) {
+    body = (
+      <View style={styles.centerState}>
+        <Ionicons name="cloud-offline-outline" size={44} color={colors.gray400} />
+        <Text style={[styles.stateTitle, { color: colors.gray800 }]}>{t('common.loadErrorTitle')}</Text>
+        <Text style={[styles.stateText, { color: colors.gray500 }]}>{t('common.loadErrorHint')}</Text>
+        <TouchableOpacity
+          style={[styles.deniedPrimaryAction, { backgroundColor: colors.primary }]}
+          onPress={refetchOptions}
+          accessibilityRole="button"
+        >
+          <Text style={styles.deniedPrimaryActionText}>{t('common.retry')}</Text>
+        </TouchableOpacity>
+        {renderExpandButton()}
       </View>
     );
   } else if (visibleOptions.length === 0) {
@@ -662,6 +687,7 @@ interface EtaDetailProps {
   busFixStale: boolean;
   /** true si el bus de esta ruta ya rebasó la parada de abordaje: se muestra el estado "ya pasó". */
   passed: boolean;
+  alertControl: React.ReactNode;
   expandButton: React.ReactNode;
 }
 
@@ -688,6 +714,7 @@ function EtaDetail({
   source,
   busFixStale,
   passed,
+  alertControl,
   expandButton,
 }: EtaDetailProps) {
   const { route, stop } = option;
@@ -790,6 +817,8 @@ function EtaDetail({
         </Text>
 
         <View style={styles.etaContent}>{etaContent}</View>
+
+        {alertControl}
 
         <View style={styles.infoRow}>
           <Ionicons name="location-outline" size={16} color={colors.gray500} />

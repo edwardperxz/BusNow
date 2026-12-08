@@ -2,8 +2,9 @@ import { httpsCallable } from 'firebase/functions';
 import { collection, doc, getDoc, getDocs, orderBy, query, where } from 'firebase/firestore';
 import { db, fn } from './firebaseApp';
 import { supabase } from '../utils/supabase';
-import { RouteData, RouteItem } from '../features/routes/types';
+import type { RouteData, RouteItem } from '../features/routes/types';
 import type { TransportRouteStop, TransportStop } from '../services/supabaseTransport';
+import { resolveWithFallback } from '../utils/resolveWithFallback';
 
 export interface RouteCoordinates {
   latitude: number;
@@ -289,6 +290,11 @@ async function getRouteDetailFromSupabase(routeId: string): Promise<RouteData | 
     .eq('id', routeId)
     .single();
 
+  // PGRST116: no existe. 22P02: el id no es uuid (ruta de Firestore). El resto son fallos reales.
+  if (routeError && routeError.code !== 'PGRST116' && routeError.code !== '22P02') {
+    throw new Error(routeError.message);
+  }
+
   if (routeError || !route) {
     return null;
   }
@@ -300,7 +306,11 @@ async function getRouteDetailFromSupabase(routeId: string): Promise<RouteData | 
     .eq('route_id', routeId)
     .order('stop_order', { ascending: true });
 
-  if (stopsError || !routeStopsRaw || routeStopsRaw.length === 0) {
+  if (stopsError) {
+    throw new Error(stopsError.message);
+  }
+
+  if (!routeStopsRaw || routeStopsRaw.length === 0) {
     // Ruta sin paradas: devolver solo info básica
     return mapTransportRouteToRouteData(
       {
@@ -321,7 +331,11 @@ async function getRouteDetailFromSupabase(routeId: string): Promise<RouteData | 
     .select('id, name, type, has_shelter, global_index, lat, lng')
     .in('id', stopIds);
 
-  if (stopsDetailError || !stopsData) {
+  if (stopsDetailError) {
+    throw new Error(stopsDetailError.message);
+  }
+
+  if (!stopsData) {
     return mapTransportRouteToRouteData(
       {
         id: route.id,
@@ -450,27 +464,22 @@ async function getRouteDetailFromFirestore(routeId: string): Promise<RouteData |
 }
 
 export async function getRoutes() {
-  // 1. Intentar Supabase primero
-  try {
-    const routes = await getRoutesFromSupabase();
-    if (routes.length > 0) {
-      return routes;
-    }
-  } catch (error) {
-    console.warn('[routesApi] Supabase falló, usando Firebase fallback:', error);
-  }
-
-  // 2. Firebase Callable
-  try {
-    const response = await getRoutesFn();
-    return response.data?.routes ?? [];
-  } catch (error) {
-    if (!shouldUseFirestoreFallback(error)) {
-      throw error;
-    }
-
-    return await getRoutesFromFirestore();
-  }
+  // Supabase primero; Firebase (callable y luego Firestore) como respaldo.
+  return resolveWithFallback<RouteItem[]>(
+    getRoutesFromSupabase,
+    async () => {
+      try {
+        const response = await getRoutesFn();
+        return response.data?.routes ?? [];
+      } catch (error) {
+        if (!shouldUseFirestoreFallback(error)) {
+          throw error;
+        }
+        return await getRoutesFromFirestore();
+      }
+    },
+    (routes) => routes.length === 0
+  );
 }
 
 export async function getAdminRoutes() {
@@ -483,27 +492,21 @@ export async function getAdminRoutes() {
 }
 
 export async function getRouteDetail(routeId: string) {
-  // 1. Intentar Supabase primero
-  try {
-    const routeData = await getRouteDetailFromSupabase(routeId);
-    if (routeData) {
-      return routeData;
-    }
-  } catch (error) {
-    console.warn('[routesApi] Supabase falló para detalle de ruta, usando Firebase fallback:', error);
-  }
-
-  // 2. Firebase Callable
-  try {
-    const response = await getRouteDetailFn({ routeId });
-    return response.data?.route ?? null;
-  } catch (error) {
-    if (!shouldUseFirestoreFallback(error)) {
-      throw error;
-    }
-
-    return await getRouteDetailFromFirestore(routeId);
-  }
+  return resolveWithFallback<RouteData | null>(
+    () => getRouteDetailFromSupabase(routeId),
+    async () => {
+      try {
+        const response = await getRouteDetailFn({ routeId });
+        return response.data?.route ?? null;
+      } catch (error) {
+        if (!shouldUseFirestoreFallback(error)) {
+          throw error;
+        }
+        return await getRouteDetailFromFirestore(routeId);
+      }
+    },
+    (route) => route === null
+  );
 }
 
 export async function createRoute(route: RouteUpsertInput) {

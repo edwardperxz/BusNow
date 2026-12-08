@@ -40,6 +40,7 @@ jest.mock("firebase-admin/firestore", () => ({
 
 jest.mock("../utils/rateLimit", () => ({
   checkRateLimit: jest.fn().mockResolvedValue(undefined),
+  resolveRateLimitKey: jest.fn(() => "ip_test"),
 }));
 
 jest.mock("firebase-functions/v2/https", () => {

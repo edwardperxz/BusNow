@@ -1,43 +1,35 @@
-# 📱 Guía de Build - BusNow
+# Guía de build - BusNow
 
-## Generar APK para Android (instalable directo)
+Expo SDK 57 / React Native 0.86. Requiere Node 22.13 o superior y `eas-cli` con sesión iniciada.
+La publicación en tiendas está en [`STORE.md`](./STORE.md).
 
-### Comando rápido
-```bash
-npm run build:preview
-# o equivalentemente:
-npm run build:android:apk
-```
+## Antes del primer build
 
-Esto generará un APK **standalone** (no Expo Go) que puedes instalar directamente en cualquier dispositivo Android.
+El archivo `.env` no se sube a EAS. Carga las variables en los entornos `preview` y `production`
+(sección "Variables de entorno de EAS" de `STORE.md`). Un build Android `preview` o `production`
+falla a propósito si falta `GOOGLE_MAPS_ANDROID_API_KEY`.
 
-### Qué hace este comando
-1. Ejecuta `npm run configure` para actualizar `app.json` con las variables de entorno
-2. Lanza `eas build --platform android --profile preview`
-3. El perfil `preview` está configurado para:
-   - Generar un APK (`buildType: "apk"`)
-   - Build de release (`assembleRelease`)
-   - Distribución interna (no requiere Play Store)
-   - Incluir todo el JavaScript embebido (no necesita servidor Metro)
-   - Entorno de producción (`EXPO_PUBLIC_APP_ENV=production`)
+## Perfiles (`eas.json`)
 
-### Después del build
-1. EAS te dará un link de descarga del APK
-2. Descarga el APK en tu dispositivo Android
-3. Permite "Instalar apps de fuentes desconocidas" en Ajustes
-4. Abre el APK y se instalará como cualquier otra app
+| Perfil | Comando | Resultado |
+|---|---|---|
+| `development` | `npm run build:dev` | Cliente de desarrollo (distribución interna) |
+| `preview` | `npm run build:preview` | APK release instalable para pruebas internas |
+| `production` | `npm run build:android` / `npm run build:ios` | AAB / IPA para las tiendas |
 
-### Cambios realizados para resolver el problema del APK de Expo
-- ✅ Perfil `preview` configurado con `gradleCommand: ":app:assembleRelease"`
-- ✅ `buildType: "apk"` para generar APK instalable
-- ✅ Variables de entorno de producción incluidas en el build
-- ✅ `react-native-reanimated` actualizado a v4 (requerido por Expo SDK 54)
-- ✅ `react-native-worklets` instalado (dependencia requerida)
-- ✅ `app.config.ts` simplificado para evitar conflictos con `app.json`
-- ✅ Versiones de dependencias alineadas con Expo SDK 54
+El número de build (`versionCode` / `buildNumber`) lo gestiona EAS (`appVersionSource: remote`).
+La versión visible (`expo.version` en `app.json`) se cambia a mano; `runtimeVersion` la sigue, así
+que una actualización OTA solo llega a binarios de la misma versión. Al cambiar dependencias
+nativas o permisos, sube la versión y genera un binario nuevo.
 
-### Solución de problemas
-Si el APK muestra una pantalla de Expo en lugar de la app:
-- Asegúrate de usar `--profile preview` (no `development`)
-- El perfil `development` usa `developmentClient: true` que requiere Expo Dev Client
-- Limpia caché de EAS: `eas build --platform android --profile preview --clear-cache`
+## CI
+
+`.github/workflows/ci.yml` ejecuta `tsc`, `npm test` y build y tests de `functions/` con Node 22 en
+cada PR y push a `main`. El build EAS de producción solo se lanza a mano
+(Actions > CI > Run workflow > `eas_build`) y necesita el secreto `EXPO_TOKEN`.
+
+## Problemas frecuentes
+
+- Mapa Android en blanco o cierre al abrirlo: revisa la clave de Google Maps y que su restricción
+  incluya la SHA-1 de la firma de Play (Play Console > Integridad de la app), no solo la de EAS.
+- Caché de EAS: `eas build --platform android --profile preview --clear-cache`.

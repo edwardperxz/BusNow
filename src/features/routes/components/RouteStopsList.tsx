@@ -4,7 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
 import { RouteData, RouteStop } from '../types';
-import { getNextTimes, getTimeStatus } from '../utils/time';
+import { getTimeStatus } from '../utils/time';
 import StopEtaRow from './StopEtaRow';
 
 interface RouteStopsListProps {
@@ -144,26 +144,10 @@ export default function RouteStopsList({
             {/* Contenido expandido al tocar */}
             {isSelected && (
               <View style={[styles.expanded, { borderTopColor: colors.gray200 }]}>
-                {hasSchedule ? (
-                  <View style={styles.scheduleInfo}>
-                    <Text style={[styles.expandedLabel, { color: colors.gray500 }]}>
-                      {t('routes.nextDepartures')}
-                    </Text>
-                    <Text style={[styles.expandedTimes, { color: colors.gray800 }]}>
-                      {stop.time}
-                    </Text>
-                    <Text style={[styles.expandedMuted, { color: colors.gray400 }]}>
-                      {t('routes.alsoAt')} {getNextTimes(stop.time)}
-                    </Text>
-                  </View>
-                ) : (
-                  <Text style={[styles.expandedMuted, { color: colors.gray500 }]}>
-                    {t('routes.noSchedule')}
-                  </Text>
-                )}
-
                 <StopEtaRow
                   colors={colors}
+                  routeId={route.id}
+                  routeName={route.name}
                   busId={primaryBusId}
                   stopCoordinates={stop.coordinates}
                 />
@@ -261,21 +245,5 @@ const styles = StyleSheet.create({
     paddingTop: CommonStyles.spacing.sm,
     borderTopWidth: StyleSheet.hairlineWidth,
     marginLeft: 28,
-  },
-  scheduleInfo: {
-    gap: 2,
-    marginBottom: CommonStyles.spacing.xs,
-  },
-  expandedLabel: {
-    ...CommonStyles.typography.caption,
-  },
-  expandedTimes: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#111',
-  },
-  expandedMuted: {
-    fontSize: 12,
-    fontStyle: 'italic',
   },
 });

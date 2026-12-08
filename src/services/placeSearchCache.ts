@@ -95,7 +95,8 @@ export async function setCachedPlaces(
 
     await client
       .from('place_search_cache')
-      .upsert(rows, { onConflict: 'provider,query_normalized,place_id_external' });
+      // DO NOTHING ante duplicados: la clave pública no puede reescribir coordenadas ya guardadas.
+      .upsert(rows, { onConflict: 'provider,query_normalized,place_id_external', ignoreDuplicates: true });
   } catch {
     // El cache es best-effort: nunca debe afectar la búsqueda.
   }
