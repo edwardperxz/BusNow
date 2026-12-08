@@ -168,7 +168,9 @@ async function main() {
   // paradas están registradas en el lado de bajada.
   const [source] = await select('routes', `id=eq.${ROUTE.boqueteDavid}`);
   const [target] = await select('routes', `id=eq.${ROUTE.davidBoquete}`);
-  const polyline = await routeOppositeDirection(source.polyline);
+  // Solo si falta: el trazado guardado se corrigió a mano sobre el terreno (Caimito y El Park-in)
+  // y regenerarlo lo perdería.
+  const polyline = target.polyline ? target.polyline : await routeOppositeDirection(source.polyline);
   if (target.polyline !== polyline) {
     console.log(`${APPLY ? 'Actualizando' : '[simulación] Actualizaría'} el trazado de David - Boquete`);
     if (APPLY) await request('PATCH', `routes?id=eq.${ROUTE.davidBoquete}`, { polyline });

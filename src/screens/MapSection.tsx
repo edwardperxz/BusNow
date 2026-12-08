@@ -2,6 +2,7 @@ import { showAlert } from '../services/appAlert';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
 
 import { useSearch } from '../context/SearchContext';
 import { useSettings } from '../context/SettingsContext';
@@ -108,7 +109,7 @@ function buildRoutePointsFromStops(
  */
 export default function MapSection({ onClose, guestUsageRemaining }: MapSectionProps) {
   const { colors } = useAppTheme();
-  const { t } = useSettings();
+  const { t, theme } = useSettings();
   const { height: windowHeight, isSmallPhone, isTablet, isDesktop, isLandscape } = useResponsiveLayout();
   const overlayState = useMapOverlayState();
   const { setSearchState } = useSearch();
@@ -1028,6 +1029,8 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
 
   return (
     <ScreenShell backgroundColor={colors.gray100} contentStyle={{ flex: 1 }}>
+      {/* El mapa no lleva la cabecera verde: sin esto hereda sus iconos blancos sobre fondo claro. */}
+      <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       <View style={styles.mapContainer} onLayout={handleMapAreaLayout}>
         <OpenFreeMapView
           ref={mapRef}
