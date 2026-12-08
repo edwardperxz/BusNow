@@ -1,4 +1,5 @@
 import { showAlert } from './appAlert';
+import { translate } from './i18n';
 
 /** Último error capturado, para poder mostrarlo también desde la interfaz si hace falta. */
 let lastError: { message: string; stack: string; isFatal: boolean; at: string } | null = null;
@@ -54,14 +55,14 @@ export function installGlobalErrorHandler(): void {
       // castellano y se le deja seguir usando lo que sigue funcionando; el detalle queda en
       // `lastError` y en el log nativo.
       if (__DEV__) {
-        showAlert(isFatal ? 'Error grave' : 'Error', `${lastError.message}\n\n${stack}`, [
-          { text: 'Entendido' },
+        showAlert(isFatal ? translate('system.fatalTitle') : 'Error', `${lastError.message}\n\n${stack}`, [
+          { text: translate('system.understood') },
         ]);
       } else if (isFatal) {
         showAlert(
-          'Algo salió mal',
-          'Hubo un problema inesperado. Si la pantalla no responde, cierra y vuelve a abrir la app.',
-          [{ text: 'Entendido' }]
+          translate('system.errorTitle'),
+          translate('system.fatalMessage'),
+          [{ text: translate('system.understood') }]
         );
       }
     } catch {

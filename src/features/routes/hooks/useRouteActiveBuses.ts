@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import firebaseBusTracking, { BusLocation } from '../../../services/firebaseBusTracking';
+import { translate } from '../../../services/i18n';
 
 interface RouteActiveBuses {
   buses: BusLocation[];
@@ -41,7 +42,7 @@ export function useRouteActiveBuses(routeId?: string): RouteActiveBuses {
         setError(
           subscriptionError instanceof Error
             ? subscriptionError
-            : new Error('No se pudo obtener el estado en vivo')
+            : new Error(translate('system.liveStatusFailed'))
         );
         setLoading(false);
       },

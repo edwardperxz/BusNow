@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Linking } from 'react-native';
 import { listTransportRoutes } from '../../../services/supabaseTransport';
 import type { TransportRoute, RouteSearchResult } from '../../../services/supabaseTransport';
+import { translate } from '../../../services/i18n';
 
 const SUPPORT_EMAIL = 'gamersocc25tt@gmail.com';
 
@@ -22,23 +23,23 @@ function buildMailto(
   action: 'add' | 'remove',
   routeName: string,
 ): string {
-  const busLabel = busNumber ? `Bus ${busNumber}` : 'Sin bus asignado';
+  const busLabel = busNumber ? `Bus ${busNumber}` : translate('system.noBus');
   const actionText = action === 'add'
-    ? `Solicito que se me asigne la ruta "${routeName}" para poder operarla.`
-    : `Solicito que se me retire la ruta "${routeName}" de mis rutas asignadas.`;
+    ? translate('system.mailAdd', { route: routeName })
+    : translate('system.mailRemove', { route: routeName });
 
   const body = [
-    'Hola, soy conductor de BusNow.',
-    `Vehículo: ${busLabel}`,
+    translate('system.mailGreeting'),
+    translate('system.mailVehicle', { bus: busLabel }),
     `UID: ${uid}`,
     '',
     actionText,
     '',
-    'Quedo atento a la confirmación.',
-    'Gracias.',
+    translate('system.mailClosing'),
+    translate('system.mailThanks'),
   ].join('\n');
 
-  const subject = `BusNow — Solicitud de ruta (${action === 'add' ? 'asignar' : 'retirar'})`;
+  const subject = action === 'add' ? translate('system.mailSubjectAdd') : translate('system.mailSubjectRemove');
 
   return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
@@ -47,22 +48,22 @@ function buildGeneralMailto(
   busNumber: string | undefined,
   uid: string,
 ): string {
-  const busLabel = busNumber ? `Bus ${busNumber}` : 'Sin bus asignado';
+  const busLabel = busNumber ? `Bus ${busNumber}` : translate('system.noBus');
 
   const body = [
-    'Hola, soy conductor de BusNow.',
-    `Vehículo: ${busLabel}`,
+    translate('system.mailGreeting'),
+    translate('system.mailVehicle', { bus: busLabel }),
     `UID: ${uid}`,
     '',
-    'Solicito que se me asignen las siguientes rutas para operar:',
+    translate('system.mailGeneral'),
     '',
-    '- (Escribe aquí las rutas que necesitas)',
+    translate('system.mailPlaceholder'),
     '',
-    'Quedo atento a la confirmación.',
-    'Gracias.',
+    translate('system.mailClosing'),
+    translate('system.mailThanks'),
   ].join('\n');
 
-  const subject = 'BusNow — Solicitud de asignación de rutas';
+  const subject = translate('system.mailSubjectGeneral');
 
   return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }

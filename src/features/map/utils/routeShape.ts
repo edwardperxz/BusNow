@@ -1,6 +1,7 @@
 import { RouteAnchorPoint, RouteData, RouteStop } from '../../routes/types';
 import { decodePolyline } from '../../../utils/polyline';
 import { MapCoordinate, RoutePoint } from '../types';
+import { translate } from '../../../services/i18n';
 
 export type RoutePathSource = 'geometry-polyline' | 'anchor-points' | 'stops' | 'empty';
 
@@ -56,8 +57,8 @@ function resolveEndpoints(route: RouteData, fallbackPath: MapCoordinate[]) {
 
   if (startAnchor && endAnchor && isValidCoordinate(startAnchor.coordinates) && isValidCoordinate(endAnchor.coordinates)) {
     return {
-      origin: toRoutePoint(startAnchor.label || route.startPoint || 'Origen', startAnchor.coordinates),
-      destination: toRoutePoint(endAnchor.label || route.endPoint || 'Destino', endAnchor.coordinates),
+      origin: toRoutePoint(startAnchor.label || route.startPoint || translate('system.origin'), startAnchor.coordinates),
+      destination: toRoutePoint(endAnchor.label || route.endPoint || translate('system.destination'), endAnchor.coordinates),
     };
   }
 
@@ -67,15 +68,15 @@ function resolveEndpoints(route: RouteData, fallbackPath: MapCoordinate[]) {
 
   if (firstStop && lastStop && isValidCoordinate(firstStop.coordinates) && isValidCoordinate(lastStop.coordinates)) {
     return {
-      origin: toRoutePoint(firstStop.name || route.startPoint || 'Origen', firstStop.coordinates),
-      destination: toRoutePoint(lastStop.name || route.endPoint || 'Destino', lastStop.coordinates),
+      origin: toRoutePoint(firstStop.name || route.startPoint || translate('system.origin'), firstStop.coordinates),
+      destination: toRoutePoint(lastStop.name || route.endPoint || translate('system.destination'), lastStop.coordinates),
     };
   }
 
   if (fallbackPath.length >= 2) {
     return {
-      origin: toRoutePoint(route.startPoint || route.origin || 'Origen', fallbackPath[0]),
-      destination: toRoutePoint(route.endPoint || route.destination || 'Destino', fallbackPath[fallbackPath.length - 1]),
+      origin: toRoutePoint(route.startPoint || route.origin || translate('system.origin'), fallbackPath[0]),
+      destination: toRoutePoint(route.endPoint || route.destination || translate('system.destination'), fallbackPath[fallbackPath.length - 1]),
     };
   }
 

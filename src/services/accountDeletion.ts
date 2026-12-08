@@ -7,6 +7,7 @@ import { callCallableWithPolicy } from './callableClient';
 import { stopBackgroundTracking } from './driverBackgroundLocation';
 import { pickUserStorageKeys } from './accountDeletionRules';
 import { clearLocalSearchHistory } from './searchHistoryStore';
+import { translate } from './i18n';
 
 /**
  * Elimina la cuenta de la sesión actual. Reautentica primero porque el backend exige un inicio de
@@ -15,7 +16,7 @@ import { clearLocalSearchHistory } from './searchHistoryStore';
 export async function deleteCurrentAccount(password: string): Promise<void> {
   const user = auth.currentUser;
   if (!user?.email) {
-    throw new Error('No hay sesión activa');
+    throw new Error(translate('system.noSession'));
   }
 
   await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
@@ -29,7 +30,7 @@ export async function deleteCurrentAccount(password: string): Promise<void> {
   await callCallableWithPolicy(
     httpsCallable(fn, 'deleteMyAccount'),
     {},
-    'No se pudo eliminar la cuenta',
+    translate('system.deleteAccountFailed'),
     { timeoutMs: 60_000, maxRetries: 0 }
   );
 }

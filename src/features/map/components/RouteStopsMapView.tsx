@@ -5,6 +5,7 @@ import { RouteStop } from '../../routes/types';
 import { DEFAULT_MAP_COORDINATES } from '../constants';
 import { MapCoordinate, RoutePoint } from '../types';
 import { useRoadRouteCoordinates } from '../hooks/useRoadRouteCoordinates';
+import { translate } from '../../../services/i18n';
 
 interface RouteStopsMapViewProps {
   stops: RouteStop[];
@@ -105,7 +106,7 @@ export default function RouteStopsMapView({
       return {
         latitude: routeCoordinatesProp[0].latitude,
         longitude: routeCoordinatesProp[0].longitude,
-        address: originLabel || validStops[0]?.name || 'Origen',
+        address: originLabel || validStops[0]?.name || translate('system.origin'),
       };
     }
 
@@ -120,7 +121,7 @@ export default function RouteStopsMapView({
       return {
         latitude: lastCoordinate.latitude,
         longitude: lastCoordinate.longitude,
-        address: destinationLabel || validStops[validStops.length - 1]?.name || 'Destino',
+        address: destinationLabel || validStops[validStops.length - 1]?.name || translate('system.destination'),
       };
     }
 

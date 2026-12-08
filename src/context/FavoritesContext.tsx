@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '../services/firebaseApp';
 import { useAuth } from './AuthContext';
+import { translate } from '../services/i18n';
 
 export interface FavoriteRoute {
   id: string;
@@ -95,7 +96,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         setError(
           snapshotError instanceof Error
             ? snapshotError
-            : new Error('No se pudieron cargar favoritos'),
+            : new Error(translate('system.favoritesLoadFailed')),
         );
         setLoading(false);
       },
@@ -122,7 +123,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         setError(
           mutationError instanceof Error
             ? mutationError
-            : new Error('No se pudo agregar favorito'),
+            : new Error(translate('system.favoriteAddFailed')),
         );
         throw mutationError;
       }
@@ -139,7 +140,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
         setError(
           mutationError instanceof Error
             ? mutationError
-            : new Error('No se pudo eliminar favorito'),
+            : new Error(translate('system.favoriteRemoveFailed')),
         );
         throw mutationError;
       }

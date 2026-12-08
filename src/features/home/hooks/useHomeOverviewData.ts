@@ -5,6 +5,7 @@ import { getRoutes } from '../../../services/routesApi';
 import { HomeStat } from '../types';
 import { useSettings } from '../../../context/SettingsContext';
 import { getTheme } from '../../../styles/colors';
+import { translate } from '../../../services/i18n';
 
 function extractFrequencyMinutes(frequency: string): number | null {
   const match = frequency.match(/\d+/);
@@ -42,7 +43,7 @@ export function useHomeOverviewData() {
         console.warn('[Home] No se pudieron leer buses activos', error);
         setActiveBuses([]);
         setBusesLoading(false);
-        setBusesError(error instanceof Error ? error : new Error('No se pudieron leer buses activos'));
+        setBusesError(error instanceof Error ? error : new Error(translate('system.activeBusesFailed')));
       },
       { onlyActive: true }
     );

@@ -26,6 +26,7 @@ import {
   removeSearchHistoryEntry,
   SearchLogEntry,
 } from '../services/searchHistoryStore';
+import { translate } from '../services/i18n';
 
 interface SearchHistoryScreenProps {
   navigation: AppNavigation;
@@ -90,7 +91,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
     try {
       setEntries(await getSearchHistory(uid));
     } catch (e) {
-      setError(e instanceof Error ? e : new Error('No se pudo cargar el historial'));
+      setError(e instanceof Error ? e : new Error(translate('system.historyLoadFailed')));
     }
   }, [uid]);
 

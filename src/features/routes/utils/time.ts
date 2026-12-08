@@ -1,3 +1,5 @@
+import { translate } from '../../../services/i18n';
+
 /**
  * Devuelve un token corto de tiempo transcurrido para interpolar en traducciones
  * (p. ej. "40 s", "5 min", "2 h"). No inventa datos: recibe un timestamp real.
@@ -24,7 +26,7 @@ export const getTimeStatus = (stopTime: string, now: Date) => {
   const diffMs = stopDate.getTime() - now.getTime();
   const diffMins = Math.floor(diffMs / (1000 * 60));
 
-  if (diffMins < 0) return { status: 'passed', text: 'Pasó' };
+  if (diffMins < 0) return { status: 'passed', text: translate('system.passed') };
   if (diffMins <= 5) return { status: 'arriving', text: `${diffMins} min` };
   if (diffMins <= 15) return { status: 'soon', text: `${diffMins} min` };
   return { status: 'scheduled', text: stopTime };

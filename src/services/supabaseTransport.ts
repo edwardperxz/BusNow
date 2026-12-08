@@ -10,6 +10,7 @@ import { decodePolyline } from '../utils/polyline';
 import { filterStopsByDirection } from './routePlanning';
 import { addSearchHistoryEntry } from './searchHistoryStore';
 import { normalizeDepartureTimes, type RouteSchedule } from '../features/routes/utils/schedules';
+import { translate } from './i18n';
 
 export interface TransportCoordinate {
   latitude: number;
@@ -503,7 +504,7 @@ function toRouteSuggestion(route: TransportRoute, routeStops: TransportRouteStop
     alightPoint: null,
     approxDistanceMeters: leg.approxDistanceMeters,
     approxDurationSeconds: leg.approxDurationSeconds,
-    explanation: `Camina hasta ${originCandidate.stop.name}, toma ${route.name} y bájate en ${destinationCandidate.stop.name}.`,
+    explanation: translate('system.directTrip', { from: originCandidate.stop.name, route: route.name, to: destinationCandidate.stop.name }),
   };
 }
 
@@ -563,16 +564,16 @@ function suggestionFromLegs(
     []
   );
 
-  const explanationParts = [`Camina hasta ${firstLeg.originStop.name}, toma ${firstLeg.route.name}`];
+  const explanationParts = [translate('system.walkAndTake', { stop: firstLeg.originStop.name, route: firstLeg.route.name })];
   for (let index = 1; index < legs.length; index += 1) {
     const leg = legs[index];
     if (leg.transferWalkFromPreviousLeg) {
-      explanationParts.push(`camina hasta ${leg.originStop.name} y toma ${leg.route.name}`);
+      explanationParts.push(translate('system.thenWalkAndTake', { stop: leg.originStop.name, route: leg.route.name }));
     } else {
-      explanationParts.push(`trasborda a ${leg.route.name} en ${leg.originStop.name}`);
+      explanationParts.push(translate('system.transferTo', { route: leg.route.name, stop: leg.originStop.name }));
     }
   }
-  explanationParts.push(`bájate en ${lastLeg.destinationStop.name}.`);
+  explanationParts.push(translate('system.getOffAt', { stop: lastLeg.destinationStop.name }));
 
   return {
     legs,
@@ -1308,7 +1309,7 @@ export interface FindNearbyBoardingOptionsInput {
 export async function searchStopPredictions(query: string) {
   const graph = await loadTransportGraph();
   const stops = Array.from(graph.routeStopsByRouteId.values()).flatMap((list) => list.map((item) => item.stop));
-  return matchStops(query, stops, 'Parada de bus');
+  return matchStops(query, stops, translate('system.busStop'));
 }
 
 /** En la última parada solo se baja: no sirve como punto de abordaje de ese sentido. */

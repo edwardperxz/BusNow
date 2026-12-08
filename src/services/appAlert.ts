@@ -1,4 +1,5 @@
 import { Alert } from 'react-native';
+import { translate } from './i18n';
 
 /**
  * Diálogos que también funcionan en web.
@@ -59,7 +60,7 @@ export function showAlert(
 ): void {
   // Sin botones explícitos, un único "Entendido" que solo cierra — igual que hace el Alert nativo.
   const resolvedButtons: AppAlertButton[] =
-    buttons && buttons.length > 0 ? buttons : [{ text: 'Entendido' }];
+    buttons && buttons.length > 0 ? buttons : [{ text: translate('system.understood') }];
 
   if (handler) {
     handler({ title, message, buttons: resolvedButtons, options });
