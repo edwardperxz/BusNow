@@ -178,7 +178,6 @@
     "markerManualOrigin": "Marked origin",
     "permissionRequiredTitle": "Location is off",
     "permissionRequiredMessage": "With your location we show nearby stops and buses. It's optional: you can also use the map without it.",
-    "noLocationNotice": "Without your location, trips start at the David Terminal.",
     "fromDefaultTerminal": "From David Terminal (without your location)",
     "defaultOriginName": "David Terminal",
     "closeMap": "Close map",

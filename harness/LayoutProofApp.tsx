@@ -343,7 +343,6 @@ function LayoutProofScreen() {
           <MapControlsPanel
             colors={colors}
             topOffset={safeTopOffset}
-            activeRouteName="Ruta 5 – David"
             location={
               {
                 coords: {
@@ -367,6 +366,9 @@ function LayoutProofScreen() {
         <View nativeID="proof-trip" style={StyleSheet.absoluteFill} pointerEvents="box-none">
           <TripSheetCard
             colors={colors}
+            title="Hospital Chiriquí"
+            subtitle="Ruta 5 – David"
+            steps={['Sube en Terminal de David', 'Bájate en Parque de Dolega']}
             eta={{
               selectedBusId: eta === 'live' ? 'bus-1' : null,
               hasStopLocation: true,

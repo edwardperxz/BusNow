@@ -1,5 +1,5 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import MapView, { Callout, Marker, Polyline, Region } from 'react-native-maps';
 
 import { useSettings } from '../../../context/SettingsContext';
@@ -20,6 +20,8 @@ import {
   getWalkDashPattern,
   SEGMENT_CALLOUT,
   MAP_MIN_ZOOM,
+  STOPS_MIN_ZOOM,
+  STOPS_MAX_LATITUDE_DELTA,
   MAP_MAX_DELTA,
   MAP_MAX_ZOOM,
   DARK_MAP_STYLE,
@@ -71,7 +73,7 @@ const FIT_MIN_DELTA = 0.005;
 function safeFit(
   map: MapView | null,
   coordinates: Array<{ latitude: number; longitude: number }>,
-  options: { animated: boolean }
+  options: { animated: boolean; coveredFraction?: number }
 ): void {
   const clean = sanitizeCoordinates(coordinates);
   if (!map || clean.length === 0) {
@@ -91,9 +93,11 @@ function safeFit(
 
   // Amplitud con margen, nunca por debajo del mínimo: un viaje de una manzana no debe dejar la
   // cámara pegada al suelo, y una amplitud cero no es una región válida.
+  // Parte de abajo tapada por la tarjeta (acotada para que la región siga siendo razonable).
+  const covered = Math.max(0, Math.min(0.5, options.coveredFraction ?? 0));
   const latitudeDelta = Math.min(
     MAP_MAX_DELTA,
-    Math.max(FIT_MIN_DELTA, (maxLat - minLat) * FIT_MARGIN_FACTOR)
+    Math.max(FIT_MIN_DELTA, ((maxLat - minLat) * FIT_MARGIN_FACTOR) / (1 - covered))
   );
   const longitudeDelta = Math.min(
     MAP_MAX_DELTA,
@@ -102,7 +106,7 @@ function safeFit(
 
   const region = {
     // El centro baja un poco para que el trazado suba en pantalla y la tarjeta no lo tape.
-    latitude: (minLat + maxLat) / 2 - latitudeDelta * FIT_BOTTOM_BIAS,
+    latitude: (minLat + maxLat) / 2 - latitudeDelta * Math.max(FIT_BOTTOM_BIAS, covered / 2),
     longitude: (minLng + maxLng) / 2,
     latitudeDelta,
     longitudeDelta,
@@ -182,6 +186,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       onSegmentPress,
       segmentCallout,
       boundsCoordinates,
+      bottomInset = 0,
       stops,
       incidents,
       focusedStop,
@@ -220,6 +225,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
     // Solo la parada recién (de)seleccionada necesita `tracksViewChanges` para repintar su color;
     // el resto se mantiene en `false` para no penalizar el rendimiento con muchas paradas.
     const previousFocusedStopIdRef = useRef<string | null>(null);
+    const [showAllStops, setShowAllStops] = useState(
+      Boolean(initialFocus && initialFocus.zoom >= STOPS_MIN_ZOOM)
+    );
+    const { height: windowHeight } = useWindowDimensions();
+    const coveredFraction = windowHeight > 0 ? bottomInset / windowHeight : 0;
 
     // react-native-maps usa deltas de región, no niveles de zoom: convertimos el zoom
     // (escala tipo web) a un delta aproximado (360 / 2^zoom) para el encuadre de la parada.
@@ -273,7 +283,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       // como factor sobre la amplitud de la región. Se mantiene en el tipo por compatibilidad con
       // los llamantes y con la variante web.
       fitToCoordinates: (coordinates) => {
-        safeFit(mapRef.current, coordinates, { animated: true });
+        safeFit(mapRef.current, coordinates, { animated: true, coveredFraction });
       },
     }));
 
@@ -455,12 +465,12 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           ...(routeDestination ? [routeDestination] : []),
           ...(passengerPoint ? [passengerPoint] : []),
         ];
-        safeFit(mapRef.current, focusPoints, { animated: true });
+        safeFit(mapRef.current, focusPoints, { animated: true, coveredFraction });
       }, BOUNDS_SETTLE_MS);
 
       return () => clearTimeout(timer);
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [routeBoundsPoints, routeDestination, passengerPoint, initialFocus]);
+    }, [routeBoundsPoints, routeDestination, passengerPoint, initialFocus, coveredFraction]);
 
     // Centra el mapa en la parada seleccionada (p. ej. al tocarla en la lista de paradas).
     useEffect(() => {
@@ -521,6 +531,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           onRegionChangeComplete={(region) => {
             // Fin de movimiento (gesto o programático): restaura el buscador si estaba colapsado.
             onInteractionEnd?.();
+            setShowAllStops(region.latitudeDelta <= STOPS_MAX_LATITUDE_DELTA);
             onRegionChange?.({
               latitude: region.latitude,
               longitude: region.longitude,
@@ -613,7 +624,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           ))}
 
           {/* Paradas públicas: puntos fijos con su nombre (dónde subir/bajar). No es el bus. */}
-          {(stops ?? []).filter((stop) => isRenderableCoordinate(stop)).map((stop) => {
+          {(stops ?? []).filter((stop) => isRenderableCoordinate(stop) && (showAllStops || stop.id === alightStopId || stop.id === focusedStop?.id)).map((stop) => {
             const isSelected = focusedStop?.id === stop.id;
             const isAlightStop = alightStopId === stop.id;
             const wasSelected = previousFocusedStopIdRef.current === stop.id;

@@ -27,7 +27,6 @@ import { SkeletonList } from './ui/Skeletons';
 import { RECENT_PLACES_KEY } from '../services/searchHistoryStore';
 import { useAuth } from '../context/AuthContext';
 import { getDeviceId } from '../utils/deviceId';
-import { SAME_STREET_RADIUS_METERS, DESTINATION_RADIUS_METERS } from '../features/map/constants';
 import { getSearchSheetPartialHeight, getSearchSheetPeekHeight } from './searchSheetMetrics';
 import { translate } from '../services/i18n';
 
@@ -78,6 +77,8 @@ interface GooglePlacesSearchProps {
   resetKey?: number;
   /** false = sin permiso de ubicación: el viaje sale desde la terminal por defecto. */
   hasUserLocation?: boolean;
+  /** Solo cuando falta el permiso: pide activar la ubicación desde la fila de origen. */
+  onEnableLocation?: () => void;
 }
 
 const MAX_RECENT_PLACES = 5;
@@ -185,6 +186,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   onClearSelection,
   resetKey,
   hasUserLocation = true,
+  onEnableLocation,
 }) => {
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -707,40 +709,9 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
       ? t('map.searchRoutePlaceholder')
       : placeholder ?? t('map.whereTo');
 
-  // Subtítulo bajo el toggle: en Modo 2 muestra la dirección del origen tocado.
-  const modeSubtitle = isPickOriginMode
-    ? hasDestination
-      ? originLabel
-        ? `${t('map.originPrefix')}: ${originLabel}`
-        : t('map.mode2Hint')
-      : t('map.mode2NeedDestination')
-    : t('map.mode1Hint');
-
-  // Caminata solo cuando de verdad hace falta: si el bus aborda/deja al pasajero prácticamente
-  // sobre su origen o destino (dentro del radio de "misma calle"), no se muestra tramo a pie.
-  const suggestion = controller.destinationSuggestion;
-  // Origen: radio de "misma calle" (45 m); el bus puede recoger al pasajero cerca de su punto.
-  const needsOriginWalk = suggestion ? suggestion.originDistanceMeters > SAME_STREET_RADIUS_METERS : false;
-  // Los buses SOLO paran en paradas: la bajada es SIEMPRE la parada elegida por el servicio (igual
-  // que el trazo del mapa, que se engancha a esa parada). La caminata final va parada→destino.
-  const finalWalkMeters = suggestion ? suggestion.destinationStopDistanceMeters : 0;
-  const needsDestinationWalk = suggestion ? finalWalkMeters > DESTINATION_RADIUS_METERS : false;
-  // Si tras bajarse en la parada aún queda tramo a pie, se rotula "Bájate cerca de {parada}"; si la
-  // parada cae prácticamente sobre el destino, basta con el nombre de la parada.
-  const showGetOffNearStop = needsDestinationWalk;
-
   // Rutas: con query útil se muestran resultados filtrados; sin ella, el catálogo completo.
   const isRouteQueryActive = panelMode === 'routes' && query.trim().length >= 2;
   const routesToDisplay = isRouteQueryActive ? routeResults : allRoutes;
-
-  const summaryMessage =
-    panelMode === 'routes'
-      ? selectedRouteId
-        ? t('map.routeSelectedSummary')
-        : t('map.exploreRoutesSummary')
-      : controller.destinationSuggestion
-        ? controller.destinationSuggestion.explanation
-        : t('map.selectDestinationSummary');
 
   // Resistencia elástica: 1:1 dentro de rango, con muelle blando al pasarse de los límites.
   const clampedTranslateY = translateY.interpolate({
@@ -887,22 +858,23 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
         style={[styles.expandedArea, { opacity: contentOpacity }]}
         pointerEvents={sheetState === 'hidden' ? 'none' : 'auto'}
       >
-        <View style={styles.summaryStrip}>
-          <Text style={[styles.summaryText, { color: colors.gray700 }]} numberOfLines={2}>
-            {summaryMessage}
-          </Text>
-        </View>
-
         {panelMode === 'destination' && (
-          <View style={[styles.routeSetupCard, { backgroundColor: colors.gray100, borderColor: colors.gray200 }]}>
-            {/* Simplificado: origen siempre GPS. El Modo 2 (elegir en mapa) se oculta hasta tener UX completa. */}
+          <TouchableOpacity
+            style={[styles.routeSetupCard, { backgroundColor: colors.gray100, borderColor: colors.gray200 }]}
+            onPress={onEnableLocation}
+            disabled={!onEnableLocation}
+            accessibilityRole={onEnableLocation ? 'button' : undefined}
+          >
             <View style={styles.originInfoRow}>
               <Ionicons name="navigate" size={14} color={colors.primaryText} />
-              <Text style={[styles.originInfoText, { color: colors.gray700 }]} numberOfLines={1}>
+              <Text style={[styles.originInfoText, { color: colors.gray700 }]} numberOfLines={2}>
                 {hasUserLocation ? t('map.fromCurrentLocation') : t('map.fromDefaultTerminal')}
+                {onEnableLocation ? (
+                  <Text style={{ color: colors.primaryText, fontWeight: '700' }}> · {t('eta.allowLocation')}</Text>
+                ) : null}
               </Text>
             </View>
-          </View>
+          </TouchableOpacity>
         )}
 
         <View style={styles.expandedContent}>
@@ -924,102 +896,6 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
 
           {panelState !== 'searching' && panelState !== 'error' && panelMode === 'destination' && (
             <>
-              {controller.destinationSuggestion && (
-                <View style={[styles.resultCard, { backgroundColor: colors.gray100, borderColor: colors.gray200 }]}>
-                  <View style={styles.resultCardHeader}>
-                    <View style={styles.resultCardIconWrap}>
-                      <Ionicons name="bus-outline" size={18} color={colors.onPrimary} />
-                    </View>
-                    <View style={styles.resultCardHeaderText}>
-                      <Text style={[styles.resultCardTitle, { color: colors.gray900 }]}>{t('map.suggestedRoute')}</Text>
-                      <Text style={[styles.resultCardSubtitle, { color: colors.gray600 }]} numberOfLines={1}>
-                        {controller.destinationSuggestion.legs.map((leg) => leg.route.name).join(' → ')}
-                      </Text>
-                    </View>
-                    <View style={[styles.resultCardBadge, { backgroundColor: colors.primary + '18' }]}>
-                      <Text style={[styles.resultCardBadgeText, { color: colors.primaryText }]}>
-                        {Math.max(1, Math.round(controller.destinationSuggestion.approxDurationSeconds / 60))} min
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.resultCardPoints}>
-                    <View style={styles.resultPointRow}>
-                      <View style={[styles.resultPointDot, { backgroundColor: colors.primary }]} />
-                      <View style={styles.resultPointTextBlock}>
-                        <Text style={[styles.resultPointLabel, { color: colors.gray600 }]}>{t('map.origin')}</Text>
-                        <Text style={[styles.resultPointValue, { color: colors.gray800 }]} numberOfLines={2}>
-                          {controller.selection.originLabel ??
-                            (hasUserLocation ? t('map.currentLocationShort') : t('map.defaultOriginName'))}
-                        </Text>
-                        <Text style={[styles.resultPointMeta, { color: colors.gray600 }]} numberOfLines={1}>
-                          {controller.destinationSuggestion.originStop.name}
-                        </Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.resultPointDivider} />
-
-                    <View style={styles.resultPointRow}>
-                      <View style={[styles.resultPointDot, { backgroundColor: colors.error }]} />
-                      <View style={styles.resultPointTextBlock}>
-                        <Text style={[styles.resultPointLabel, { color: colors.gray600 }]}>{t('map.destination')}</Text>
-                        <Text style={[styles.resultPointValue, { color: colors.gray800 }]} numberOfLines={2}>
-                          {controller.selection.destinationLabel ?? t('map.selectedDestination')}
-                        </Text>
-                        <Text style={[styles.resultPointMeta, { color: colors.gray600 }]} numberOfLines={1}>
-                          {controller.destinationSuggestion.alightPoint
-                            ? t('map.getOffOnRoute')
-                            : showGetOffNearStop
-                            ? t('map.getOffNear').replace('{stop}', controller.destinationSuggestion.destinationStop.name)
-                            : controller.destinationSuggestion.destinationStop.name}
-                        </Text>
-                      </View>
-                    </View>
-                  </View>
-
-                  <View style={styles.resultCardFooter}>
-                    {needsOriginWalk && (
-                      <View style={styles.resultStatPill}>
-                        <Ionicons name="walk-outline" size={14} color={colors.gray700} />
-                        <Text style={[styles.resultStatText, { color: colors.gray700 }]}>{t('map.walkToStop')}</Text>
-                      </View>
-                    )}
-                    {needsDestinationWalk && (
-                      <View style={styles.resultStatPill}>
-                        <Ionicons name="walk-outline" size={14} color={colors.gray700} />
-                        <Text style={[styles.resultStatText, { color: colors.gray700 }]}>
-                          {t('map.walkToDestination')}
-                        </Text>
-                      </View>
-                    )}
-                    {!needsOriginWalk && !needsDestinationWalk && (
-                      <View style={styles.resultStatPill}>
-                        <Ionicons name="checkmark-circle-outline" size={14} color="#34A853" />
-                        <Text style={[styles.resultStatText, { color: colors.gray700 }]}>{t('map.noWalkNeeded')}</Text>
-                      </View>
-                    )}
-                    {controller.destinationSuggestion.transferCount > 0 && (
-                      <View style={styles.resultStatPill}>
-                        <Ionicons name="swap-horizontal-outline" size={14} color={colors.gray700} />
-                        <Text style={[styles.resultStatText, { color: colors.gray700 }]}>
-                          {t('map.transferCount').replace('{count}', String(controller.destinationSuggestion.transferCount))}
-                        </Text>
-                      </View>
-                    )}
-                    <View style={styles.resultStatPill}>
-                      <Ionicons name="map-outline" size={14} color={colors.gray700} />
-                      <Text style={[styles.resultStatText, { color: colors.gray700 }]}>
-                        {t('map.approxDistance').replace(
-                          '{km}',
-                          String(Math.max(1, Math.round((controller.destinationSuggestion.approxDistanceMeters / 1000) * 10) / 10))
-                        )}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              )}
-
               {panelState === 'no_results' && predictions.length === 0 && query.trim().length > 0 && !controller.destinationSuggestion ? (
                 <View style={styles.centerState}>
                   <Ionicons name="bus-outline" size={22} color={colors.gray500} />
@@ -1234,15 +1110,6 @@ const styles = StyleSheet.create({
     padding: 4,
     marginLeft: 8,
   },
-  summaryStrip: {
-    paddingHorizontal: 16,
-    paddingBottom: 8,
-  },
-  summaryText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-  },
   expandedContent: {
     flex: 1,
     paddingTop: 8,
@@ -1268,109 +1135,6 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     paddingHorizontal: 16,
     marginBottom: 8,
-  },
-  resultCard: {
-    marginHorizontal: 16,
-    marginBottom: 12,
-    borderRadius: 18,
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
-  },
-  resultCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  resultCardIconWrap: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    backgroundColor: '#1D4ED8',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  resultCardHeaderText: {
-    flex: 1,
-  },
-  resultCardTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-  },
-  resultCardSubtitle: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  resultCardBadge: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-  },
-  resultCardBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  resultCardPoints: {
-    gap: 10,
-  },
-  resultPointRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-  },
-  resultPointDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    marginTop: 4,
-  },
-  resultPointTextBlock: {
-    flex: 1,
-  },
-  resultPointLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.3,
-    marginBottom: 2,
-  },
-  resultPointValue: {
-    fontSize: 14,
-    fontWeight: '700',
-    lineHeight: 18,
-  },
-  resultPointMeta: {
-    fontSize: 12,
-    lineHeight: 16,
-    marginTop: 2,
-  },
-  resultPointDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: '#D1D5DB',
-    marginLeft: 22,
-    marginVertical: 2,
-  },
-  resultCardFooter: {
-    flexDirection: 'row',
-    gap: 8,
-    flexWrap: 'wrap',
-  },
-  resultStatPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    backgroundColor: '#FFFFFF',
-  },
-  resultStatText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  resultCardText: {
-    fontSize: 13,
-    lineHeight: 18,
   },
   resultsSection: {
     flex: 1,

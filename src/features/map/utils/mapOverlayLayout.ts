@@ -37,6 +37,8 @@ export interface MapOverlayLayoutInput {
   /** Alto medido de la columna de controles (0 si está oculta). */
   controlsHeight: number;
   searchSheetState: SearchSheetPublicState;
+  /** Con un viaje o ruta elegidos el buscador no se pinta: la tarjeta baja hasta el borde. */
+  searchSheetAbsent?: boolean;
   device: SearchSheetLayoutInput;
 }
 
@@ -65,7 +67,9 @@ export function computeMapOverlayLayout(input: MapOverlayLayoutInput): MapOverla
 
   const controlsBottom = safeTopOffset + controlsHeight;
 
-  const searchSheetVisibleHeight = getSearchSheetVisibleHeight(searchSheetState, device);
+  const searchSheetVisibleHeight = input.searchSheetAbsent
+    ? 0
+    : getSearchSheetVisibleHeight(searchSheetState, device);
   const tripCardBottomOffset = searchSheetVisibleHeight + ELEMENT_GAP;
 
   const freeHeight = windowHeight - (controlsBottom + ELEMENT_GAP) - tripCardBottomOffset;
@@ -80,6 +84,6 @@ export function computeMapOverlayLayout(input: MapOverlayLayoutInput): MapOverla
     tripCardBottomOffset,
     tripCardMaxHeight,
     tripCardNeedsCompactWidth: tripCardMaxHeight < TRIP_CARD_COLLAPSED_HEIGHT,
-    searchSheetCoversMap: searchSheetState === 'expanded',
+    searchSheetCoversMap: !input.searchSheetAbsent && searchSheetState === 'expanded',
   };
 }

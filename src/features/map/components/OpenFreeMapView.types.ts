@@ -89,6 +89,8 @@ export interface OpenFreeMapViewProps {
   // separa del render para que el zoom a los bounds del viaje no vibre mientras el trazo se dibuja
   // progresivamente tramo por tramo.
   boundsCoordinates?: MapCoordinate[];
+  // Franja inferior tapada por la tarjeta: el encuadre automático deja el trazado por encima.
+  bottomInset?: number;
   // Paradas públicas de la ruta: se dibujan como puntos con su nombre (info para turistas).
   stops?: MapStopMarker[];
   // Parada actualmente seleccionada (p. ej. al tocarla en la lista o en el mapa): el mapa se

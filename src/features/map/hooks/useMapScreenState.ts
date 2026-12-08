@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useCallback, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Location from 'expo-location';
@@ -339,6 +339,18 @@ export function useMapScreenState() {
     setActiveRouteId(routeId);
   };
 
+  // Cierra el viaje o la ruta explorada: el mapa vuelve a quedar limpio.
+  const unlockRoute = useCallback(() => {
+    setRouteLocked(false);
+    setSingleRouteId(null);
+    setSelectedBusId(null);
+    setBusApproaching(null);
+    setActiveRouteId(null);
+    setRouteCoordinates([]);
+    setRouteOrigin(null);
+    setRouteDestination(null);
+  }, []);
+
   const applyFallbackRoute = () => {
     setRouteCoordinates([]);
     setRouteOrigin(null);
@@ -506,6 +518,7 @@ export function useMapScreenState() {
     selectRoute,
     cycleRoute,
     lockRoute,
+    unlockRoute,
     loadingRoute,
     buses,
     selectedBusId,

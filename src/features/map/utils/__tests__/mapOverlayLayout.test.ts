@@ -222,8 +222,8 @@ test('fundir el ETA en la tarjeta devuelve el sitio que se comía la segunda tar
     device: { isDesktop: false, isTablet: false, isLandscape: false, isSmallPhone: false },
   });
 
-  assert.equal(layout.searchSheetVisibleHeight, 210);
-  assert.equal(layout.tripCardBottomOffset, 210 + ELEMENT_GAP);
+  assert.equal(layout.searchSheetVisibleHeight, 270);
+  assert.equal(layout.tripCardBottomOffset, 270 + ELEMENT_GAP);
   assert.equal(layout.tripCardNeedsCompactWidth, false);
 
   const ETA_CARD_HEIGHT = 190;
@@ -236,4 +236,18 @@ test('fundir el ETA en la tarjeta devuelve el sitio que se comía la segunda tar
     layout.tripCardMaxHeight >= TRIP_CARD_COLLAPSED_HEIGHT + TRIP_CARD_MIN_TIMELINE_HEIGHT,
     `con una sola tarjeta debe caber la línea de tiempo (${layout.tripCardMaxHeight}px)`
   );
+});
+
+test('sin buscador la tarjeta baja hasta el borde y no se considera tapada', () => {
+  const layout = computeMapOverlayLayout({
+    windowHeight: 844,
+    safeTopOffset: 20,
+    controlsHeight: 100,
+    searchSheetState: 'expanded',
+    searchSheetAbsent: true,
+    device: { isDesktop: false, isTablet: false, isLandscape: false, isSmallPhone: false },
+  });
+  assert.equal(layout.searchSheetVisibleHeight, 0);
+  assert.equal(layout.searchSheetCoversMap, false);
+  assert.ok(layout.tripCardBottomOffset < 20);
 });
