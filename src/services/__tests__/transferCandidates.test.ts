@@ -5,6 +5,7 @@ import {
   buildTransferCandidatesFromGraph,
   pickBestCandidate,
   totalWalkMeters,
+  oneOptionPerRoute,
 } from '../supabaseTransport';
 import type { TransportGraph, TransportRoute, TransportRouteStop } from '../supabaseTransport';
 
@@ -189,4 +190,14 @@ test('una ruta sin terminal se nombra por sus paradas extremas', async () => {
     originTerminalName: 'Terminal de David',
     destinationTerminalName: 'Mini Super Don Mauro',
   });
+});
+
+test('las alternativas no repiten la ruta de partida y conservan la mejor', () => {
+  const options = [
+    { route: { id: 'a' }, nombre: 'mejor' },
+    { route: { id: 'b' }, nombre: 'otra' },
+    { route: { id: 'a' }, nombre: 'a con trasbordo' },
+    { route: { id: 'b' }, nombre: 'b con trasbordo' },
+  ];
+  assert.deepEqual(oneOptionPerRoute(options).map((option) => option.nombre), ['mejor', 'otra']);
 });

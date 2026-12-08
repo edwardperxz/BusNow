@@ -1058,12 +1058,23 @@ export async function suggestRoutesForDestination(
     return [];
   }
 
-  const others = withinAcceptableWalk(reachableCandidates)
-    .filter((candidate) => candidate.route.id !== best.route.id)
-    .sort(compareCandidates);
+  const others = withinAcceptableWalk(reachableCandidates).sort(compareCandidates);
 
   const limit = options.limit ?? 3;
-  return [best, ...others].slice(0, Math.max(1, limit));
+  return oneOptionPerRoute([best, ...others]).slice(0, Math.max(1, limit));
+}
+
+// Varias combinaciones pueden empezar por la misma ruta (directa, o con distintos trasbordos). La
+// pantalla identifica cada alternativa por esa ruta, así que se queda solo la primera (la mejor).
+export function oneOptionPerRoute<T extends { route: { id: string } }>(candidates: T[]): T[] {
+  const seen = new Set<string>();
+  return candidates.filter((candidate) => {
+    if (seen.has(candidate.route.id)) {
+      return false;
+    }
+    seen.add(candidate.route.id);
+    return true;
+  });
 }
 
 /**
