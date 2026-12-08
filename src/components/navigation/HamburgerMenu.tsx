@@ -24,7 +24,6 @@ import IconButton from '../ui/IconButton';
 import RouteStripe from '../ui/RouteStripe';
 import { useSettings } from '../../context/SettingsContext';
 import { useAuth } from '../../context/AuthContext';
-import { useGuestUsage } from '../../hooks/useGuestUsage';
 import {
   PASSENGER_NAV_SECTIONS,
   DRIVER_NAV_SECTIONS,
@@ -61,7 +60,6 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
 }) => {
   const { theme, t } = useSettings();
   const { profile } = useAuth();
-  const guestUsage = useGuestUsage('eta');
   const colors = getTheme(theme === 'dark');
   const { width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -140,10 +138,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
     if (isInDriverMode) return t('auth.driverRole');
     if (profile?.role === 'driver') return t('auth.driverRole');
     if (profile?.role === 'admin') return t('auth.adminRole');
-    if (isAnonymous) {
-      if (guestUsage.exhausted) return t('auth.guestTrialExhaustedShort');
-      return `${t('auth.guestTrialBadge')}`;
-    }
+    if (isAnonymous) return t('auth.guestBadge');
     return t('auth.passengerRole');
   };
 
@@ -172,11 +167,7 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
     if (profile?.role === 'admin') {
       return t('auth.adminRole');
     }
-    if (isAnonymous) {
-      return guestUsage.exhausted
-        ? t('auth.guestLockedTitle')
-        : `${guestUsage.remaining}/${guestUsage.limit} ${t('auth.guestTrialRemainingSuffix')}`;
-    }
+    if (isAnonymous) return t('auth.guestSubtitle');
     return profile?.email || `${t('driver.travelCompanion')}`;
   };
 
@@ -323,9 +314,6 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
         </ScrollView>
 
         <View style={[styles.footer, { borderTopColor: colors.border, paddingBottom: insets.bottom + spacing.md }]}>
-          {isAnonymous && guestUsage.exhausted && onGoToAuth ? (
-            <Button label={t('auth.guestLockedCreateAccount')} onPress={onGoToAuth} />
-          ) : null}
           <Text style={[styles.version, { color: colors.textMuted }]}>
             BusNow v{APP_VERSION} · {t('settings.appTagline')}
           </Text>

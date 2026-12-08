@@ -16,7 +16,6 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import { BRAND_LOCKUP, BRAND_LOCKUP_ASPECT_RATIO } from '../brand/BrandLogo';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
-import { useGuestUsage } from '../../hooks/useGuestUsage';
 import { Brand } from '../../styles/colors';
 
 /** Logo del splash: versión blanca, sobre el verde de marca. */
@@ -69,11 +68,9 @@ interface AnimatedSplashGateProps {
  * Debe montarse dentro de `SettingsProvider` y `AuthProvider`.
  */
 const AnimatedSplashGate: React.FC<AnimatedSplashGateProps> = ({ children }) => {
-  const { loading: authLoading } = useAuth();
-  const { loading: guestLoading } = useGuestUsage('eta');
+  const { loading } = useAuth();
   const { t } = useSettings();
   const { width } = useWindowDimensions();
-  const loading = authLoading || guestLoading;
 
   /** `null` mientras no se conoce la preferencia: nada se mueve ni suena todavía. */
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);

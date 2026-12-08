@@ -41,13 +41,14 @@ export interface TripSheetEtaHeaderProps {
   eta: TripEtaData | null;
   lastUpdatedAt: number | null;
   isStale: boolean;
-  usageMessage?: string | null;
   /** Nombre de la parada de abordaje: el ETA es «el bus llega a {parada}». */
   boardingStopName?: string | null;
   /** Resumen del viaje ya formateado («21 min · 660 m caminando · 1 trasbordo»). */
   summaryText?: string | null;
   /** Hay un viaje activo pero ningún bus reportando en la ruta. */
   noBusesActive?: boolean;
+  /** Próxima salida según horario; sustituye al aviso de "sin buses" cuando existe. */
+  departure?: { title: string; detail: string } | null;
   /** El bus seguido ya rebasó la parada de abordaje. */
   busPassedStop?: boolean;
   onRetry?: () => void;
@@ -88,10 +89,10 @@ function TripSheetEtaHeader({
   eta,
   lastUpdatedAt,
   isStale,
-  usageMessage,
   boardingStopName,
   summaryText,
   noBusesActive = false,
+  departure,
   busPassedStop = false,
   onRetry,
 }: TripSheetEtaHeaderProps) {
@@ -153,13 +154,13 @@ function TripSheetEtaHeader({
   if (noBusesActive) {
     return (
       <View style={styles.row}>
-        {iconBlock('bus-outline', colors.gray500)}
+        {departure ? iconBlock('time-outline', colors.primaryText) : iconBlock('bus-outline', colors.gray500)}
         <View style={styles.text}>
           <Text style={[styles.title, { color: colors.gray900, fontSize: labelSize + 2 }]} numberOfLines={2}>
-            {t('map.noBusesActive')}
+            {departure?.title ?? t('map.noBusesActive')}
           </Text>
-          <Text style={[styles.meta, { color: colors.gray600, fontSize: metaSize }]} numberOfLines={2}>
-            {t('map.noBusesHint')}
+          <Text style={[styles.meta, { color: colors.gray600, fontSize: metaSize }]} numberOfLines={3}>
+            {departure?.detail ?? t('map.noBusesHint')}
           </Text>
           {summaryLine}
         </View>
@@ -200,11 +201,7 @@ function TripSheetEtaHeader({
           <Text style={[styles.title, { color: colors.gray800, fontSize: labelSize }]} numberOfLines={3}>
             {getFriendlyEtaError(error, t)}
           </Text>
-          {usageMessage ? (
-            <Text style={[styles.meta, { color: colors.primaryText, fontSize: metaSize }]}>
-              {t('map.limitReachedHint')}
-            </Text>
-          ) : onRetry ? (
+          {onRetry ? (
             <TouchableOpacity
               style={[styles.retryButton, { borderColor: colors.primary }]}
               onPress={onRetry}

@@ -7,7 +7,6 @@ import { calculateEta } from '../services/mapProviders';
 import { useAuth } from '../context/AuthContext';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 import { haversineDistanceMeters } from '../utils/geo';
-import { getDeviceId } from '../utils/deviceId';
 import { DEMO_MODE, ENABLE_TEST_FEATURES } from '../demo/demoConfig';
 import { translate } from '../services/i18n';
 
@@ -45,12 +44,6 @@ interface Params {
   /** Segundos sin actualizar antes de marcar el ETA como obsoleto (default: 30) */
   staleAfterSeconds?: number;
   /**
-   * Cuando la pantalla ya descuenta la consulta de prueba del invitado por acción del usuario
-   * (p. ej. ETAPanel al iniciar el seguimiento de una ruta), se pasa `true` para que las
-   * actualizaciones en vivo del bus no vuelvan a consumir cupo y se cuente doble.
-   */
-  skipUsageConsumption?: boolean;
-  /**
    * Trazado de la ruta activa. Sin él el backend rutea libremente bus→parada, que en una ruta con
    * vueltas o sentidos únicos no es el camino que el bus puede seguir.
    */
@@ -77,12 +70,11 @@ export function useDynamicETA({
   stopLocation,
   enabled = true,
   staleAfterSeconds = 30,
-  skipUsageConsumption = false,
   routePolyline,
   stopsAheadCount,
   routeId,
 }: Params) {
-  const { loading: authLoading, profile, isAnonymous, user } = useAuth();
+  const { loading: authLoading } = useAuth();
   const [eta, setEta] = useState<ETAData | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +85,6 @@ export function useDynamicETA({
   const targetKey = `${busId}|${stopLocation?.latitude}|${stopLocation?.longitude}`;
   /** El último reporte del bus es demasiado viejo para calcular nada honesto. */
   const [busFixStale, setBusFixStale] = useState(false);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
   // Pausa las suscripciones/recalcs cuando la app no está en primer plano.
   const [appActive, setAppActive] = useState(() => AppState.currentState !== 'background');
   const lastRequest = useRef<number>(0);
@@ -103,10 +94,6 @@ export function useDynamicETA({
   const latestBusFix = useRef<{ location: LocationCoord; reportedAtMs: number } | null>(null);
   const requestVersion = useRef(0);
   const staleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    void getDeviceId().then(setDeviceId);
-  }, []);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
@@ -125,10 +112,6 @@ export function useDynamicETA({
 
   const calculate = useCallback(async (busLoc: LocationCoord, force = false) => {
     if (!stopLocation || authLoading) return;
-
-    const isGuestUsage = Boolean(isAnonymous || (!user?.uid && !profile?.uid));
-    // Para invitados se usa el deviceId como clave de uso: así no comparten el cupo 'anonymous'.
-    const usageUserKey = profile?.uid || user?.uid || deviceId;
 
     const previousBusLoc = lastBusLocation.current;
     const movedMeters = previousBusLoc ? haversineDistanceMeters(previousBusLoc, busLoc) : Number.POSITIVE_INFINITY;
@@ -170,15 +153,11 @@ export function useDynamicETA({
         routePolyline,
         stopsAheadCount,
         routeId,
-        userKey: usageUserKey,
-        isGuest: isGuestUsage,
-        skipUsageConsumption,
       });
 
-      if (data?.usageBlocked || !data?.ok || !data.eta) {
-        const usageMessage = data?.usageStatus?.message || translate('system.etaUnavailableNow');
+      if (!data?.ok || !data.eta) {
         setEta(null);
-        setError(usageMessage);
+        setError(translate('system.etaUnavailableNow'));
         setLoading(false);
         return;
       }
@@ -246,11 +225,6 @@ export function useDynamicETA({
     scheduleStaleCheck,
     eta,
     authLoading,
-    isAnonymous,
-    profile?.uid,
-    user?.uid,
-    deviceId,
-    skipUsageConsumption,
     routePolyline,
     stopsAheadCount,
     routeId,

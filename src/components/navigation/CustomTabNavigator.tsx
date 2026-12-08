@@ -21,13 +21,11 @@ import HamburgerMenu from './HamburgerMenu';
 import HamburgerButton from './HamburgerButton';
 import ScreenFade from './ScreenFade';
 import AppSkeleton from '../ui/AppSkeleton';
-import GuestTrialBanner from '../GuestTrialBanner';
 import { getTheme } from '../../styles/colors';
 import { useSettings } from '../../context/SettingsContext';
 import { useSearch } from '../../context/SearchContext';
 import { useNavChrome } from '../../context/NavChromeContext';
 import { useAuth } from '../../context/AuthContext';
-import { useGuestUsage } from '../../hooks/useGuestUsage';
 import { AppMode, AppScreen, NavigateParams } from '../../types/navigation';
 import { flattenNavSections, PASSENGER_NAV_SECTIONS } from '../../navigation/appStructure';
 import { getLandingScreenForRole } from '../../navigation/landing';
@@ -40,7 +38,6 @@ const DRIVER_ALLOWED_SCREENS: AppScreen[] = ['driver', 'settings', 'faq', 'priva
 
 const CustomTabNavigator: React.FC = () => {
   const { profile, loading, isAnonymous, signOut } = useAuth();
-  const guestUsage = useGuestUsage('eta');
   const [activeScreen, setActiveScreen] = useState<AppScreen>('map');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
@@ -303,20 +300,7 @@ const CustomTabNavigator: React.FC = () => {
     // Pantallas normales (disponibles para todos en modo pasajero)
     switch (activeScreen) {
       case 'map':
-        // Invitado con cupo agotado: no puede ver el mapa ni calcular ETA.
-        if (guestUsage.exhausted) {
-          return (
-            <GuestTrialBanner
-              remaining={guestUsage.remaining}
-              limit={guestUsage.limit}
-              onPressCreateAccount={() => {
-                setAuthScreen('register');
-                navigateTo('auth');
-              }}
-            />
-          );
-        }
-        return <MapScreen guestUsageRemaining={guestUsage.isGuest ? guestUsage.remaining : undefined} />;
+        return <MapScreen />;
       case 'routes':
         return (
           <RoutesScreen
@@ -347,20 +331,7 @@ const CustomTabNavigator: React.FC = () => {
       case 'terms':
         return <TermsScreen navigation={{ navigate: navigateTo, goBack }} />;
       default:
-        // El fallback también respeta el bloqueo de mapa para invitados agotados.
-        if (guestUsage.exhausted) {
-          return (
-            <GuestTrialBanner
-              remaining={guestUsage.remaining}
-              limit={guestUsage.limit}
-              onPressCreateAccount={() => {
-                setAuthScreen('register');
-                navigateTo('auth');
-              }}
-            />
-          );
-        }
-        return <MapScreen guestUsageRemaining={guestUsage.isGuest ? guestUsage.remaining : undefined} />;
+        return <MapScreen />;
     }
   };
 

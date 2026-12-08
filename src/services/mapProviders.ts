@@ -3,7 +3,6 @@ import { searchStopPredictions } from './supabaseTransport';
 
 import { fn } from './firebaseApp';
 import { callCallableWithPolicy } from './callableClient';
-import { consumeMapUsage, getMapUsageStatus as getMapUsageStatusService } from './mapUsageService';
 import { CachedPlaceRow, getCachedPlaces, normalizeQuery, setCachedPlaces } from './placeSearchCache';
 import { RUNTIME_CONFIG } from '../config/runtimeConfig';
 import { decodePolyline, encodePolyline } from '../utils/polyline';
@@ -88,15 +87,6 @@ interface EtaResponse {
     busPassed?: boolean;
     /** Instante del cálculo en el servidor; ancla de la cuenta atrás del cliente. */
     calculatedAtMs?: number;
-  };
-  usageBlocked?: boolean;
-  usageStatus?: {
-    allowed: boolean;
-    remaining: number;
-    usageCount: number;
-    limit: number;
-    isGuest: boolean;
-    message: string;
   };
 }
 
@@ -880,35 +870,7 @@ export async function calculateEta(params: {
   /** Paradas de la ruta entre el bus y la parada de abordaje (tiempo de detención). */
   stopsAheadCount?: number;
   routeId?: string;
-  userKey?: string | null;
-  isGuest?: boolean;
-  /**
-   * Cuando la capa de UI ya descuenta la consulta de prueba por acción del usuario
-   * (p. ej. ETAPanel consume una prueba al seleccionar/reintentar una ruta), este flag
-   * evita que el consumo también ocurra aquí y se cuente doble por las actualizaciones
-   * en vivo del bus.
-   */
-  skipUsageConsumption?: boolean;
 }): Promise<EtaResponse> {
-  // El cupo de prueba (20 consultas) solo aplica a invitados. Los usuarios registrados
-  // tienen acceso ilimitado, así que no se consume ni se comprueba su uso.
-  if (params.isGuest && !params.skipUsageConsumption) {
-    const guestUsage = await consumeMapUsage({
-      eventType: 'eta',
-      userKey: params.userKey,
-      isGuest: true,
-    });
-
-    if (!guestUsage.allowed) {
-      return {
-        ok: false,
-        eta: undefined,
-        usageBlocked: true,
-        usageStatus: guestUsage,
-      } as EtaResponse & { usageBlocked: boolean; usageStatus: typeof guestUsage };
-    }
-  }
-
   // El refresh de token se delega a `callableClient`, que solo lo fuerza ante
   // `functions/unauthenticated`. Refrescarlo aquí en cada llamada era una petición
   // de red redundante (el SDK ya rota el token cuando expira).
@@ -917,16 +879,4 @@ export async function calculateEta(params: {
     params,
     translate('system.etaFailed')
   );
-}
-
-export async function getMapUsageStatus(params: {
-  userKey?: string | null;
-  isGuest?: boolean;
-  eventType?: 'eta' | 'route';
-}) {
-  return getMapUsageStatusService({
-    eventType: params.eventType ?? 'eta',
-    userKey: params.userKey,
-    isGuest: params.isGuest,
-  });
 }

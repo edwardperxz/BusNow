@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import { getPlaceDetails, searchPlaces } from '../../../services/mapProviders';
-import { consumeMapUsage } from '../../../services/mapUsageService';
 import {
   DestinationRouteSuggestion,
   listTransportRoutes,
@@ -98,25 +97,17 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
       // Consumo de uso: se descuenta tras resolver el lugar (geocoding),
       // independientemente de si se encontró ruta. Las llamadas a searchPlaces
       // y getPlaceDetails ya gastaron recursos del backend.
-      void Promise.all([
-        recordSearchLog({
-          mode: 'destination_mode',
-          passengerId: passengerId ?? null,
-          deviceId: deviceId ?? null,
-          origin,
-          destination,
-          destinationLabel: topPrediction.structured_formatting.main_text,
-          selectedRouteId: suggestion?.route.id ?? null,
-          selectedOriginStopId: suggestion?.originStop.id ?? null,
-          selectedDestinationStopId: suggestion?.destinationStop.id ?? null,
-        }),
-        consumeMapUsage({
-          eventType: 'eta',
-          userKey: deviceId ?? passengerId ?? 'anonymous',
-          passengerId,
-          isGuest: !passengerId,
-        }),
-      ]).catch(() => {
+      void recordSearchLog({
+        mode: 'destination_mode',
+        passengerId: passengerId ?? null,
+        deviceId: deviceId ?? null,
+        origin,
+        destination,
+        destinationLabel: topPrediction.structured_formatting.main_text,
+        selectedRouteId: suggestion?.route.id ?? null,
+        selectedOriginStopId: suggestion?.originStop.id ?? null,
+        selectedDestinationStopId: suggestion?.destinationStop.id ?? null,
+      }).catch(() => {
         // best-effort
       });
 
@@ -181,25 +172,17 @@ export function useSearchController({ passengerId, deviceId, fallbackOrigin }: U
       setDestinationSuggestion(suggestion);
       setState('results');
 
-      void Promise.all([
-        recordSearchLog({
-          mode: 'destination_mode',
-          passengerId: passengerId ?? null,
-          deviceId: deviceId ?? null,
-          origin,
-          destination,
-          destinationLabel: label,
-          selectedRouteId: suggestion.route.id,
-          selectedOriginStopId: suggestion.originStop.id,
-          selectedDestinationStopId: suggestion.destinationStop.id,
-        }),
-        consumeMapUsage({
-          eventType: 'eta',
-          userKey: deviceId ?? passengerId ?? 'anonymous',
-          passengerId,
-          isGuest: !passengerId,
-        }),
-      ]).catch(() => {
+      void recordSearchLog({
+        mode: 'destination_mode',
+        passengerId: passengerId ?? null,
+        deviceId: deviceId ?? null,
+        origin,
+        destination,
+        destinationLabel: label,
+        selectedRouteId: suggestion.route.id,
+        selectedOriginStopId: suggestion.originStop.id,
+        selectedDestinationStopId: suggestion.destinationStop.id,
+      }).catch(() => {
         // Logging best-effort: no debe afectar la experiencia.
       });
 

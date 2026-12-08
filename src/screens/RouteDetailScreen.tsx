@@ -21,7 +21,6 @@ import RouteJourneyHeader from '../features/routes/components/RouteJourneyHeader
 import { RouteData } from '../features/routes/types';
 import { useAppTheme } from '../hooks/useAppTheme';
 import { useSettings } from '../context/SettingsContext';
-import { useGuestUsage } from '../hooks/useGuestUsage';
 import { useFavorites } from '../features/routes/hooks/useFavorites';
 import ScreenShell from '../components/layout/ScreenShell';
 import { buildRouteMapShape } from '../features/map/utils/routeShape';
@@ -60,7 +59,6 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
     useRouteDetailData(routeId, routeProp);
   const { colors } = useAppTheme();
   const { t } = useSettings();
-  const guestUsage = useGuestUsage('eta');
   const { isFavorite, toggleFavorite, canFavorite } = useFavorites();
   const [favBusy, setFavBusy] = useState(false);
 
@@ -147,23 +145,6 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
           selectedStopId={selectedStop}
           onStopPress={(stopId) => setSelectedStop(stopId === selectedStop ? null : stopId)}
         />
-
-        {/* Overlay de bloqueo para invitados agotados */}
-        {guestUsage.exhausted && (
-          <View style={styles.mapLockOverlay}>
-            <MapFloatingPanel elevation="elevated" backgroundColor={colors.surface} padding={20} maxWidth={280} bordered={false}>
-              <View style={styles.mapLockContent}>
-                <Ionicons name="lock-closed" size={28} color={colors.error} />
-                <Text style={[type.bodyStrong, styles.centered, { color: colors.text }]}>
-                  {t('auth.guestLockedTitle')}
-                </Text>
-                <Text style={[type.caption, styles.centered, { color: colors.textMuted }]}>
-                  {t('auth.guestLockedBody')}
-                </Text>
-              </View>
-            </MapFloatingPanel>
-          </View>
-        )}
       </View>
     </View>
   ) : null;
