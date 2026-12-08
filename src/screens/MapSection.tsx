@@ -1081,11 +1081,11 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
             style={{ left: edgeMargin }}
           >
             <MapBadge
-              backgroundColor={`${colors.accent}15`}
-              borderColor={`${colors.accent}30`}
+              backgroundColor={colors.accentSoft}
+              borderColor={colors.accent}
             >
-              <Ionicons name="flash-outline" size={14} color={colors.accent} />
-              <Text style={[styles.guestUsageText, { color: colors.gray700 }]}>
+              <Ionicons name="flash" size={14} color={colors.accentText} />
+              <Text style={[styles.guestUsageText, { color: colors.accentText }]}>
                 {guestUsageRemaining} {t('auth.guestTrialRemainingSuffix')}
               </Text>
             </MapBadge>

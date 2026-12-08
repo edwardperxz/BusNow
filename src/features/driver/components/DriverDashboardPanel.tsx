@@ -10,6 +10,9 @@ import {
 } from 'react-native';
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import AppHeader from '../../../components/ui/AppHeader';
+import { contentWidth, type } from '../../../styles/tokens';
 import { getTheme } from '../../../styles/colors';
 import { useSettings } from '../../../context/SettingsContext';
 import { useAuth } from '../../../context/AuthContext';
@@ -58,7 +61,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
   const colors = getTheme(theme === 'dark');
   const { routes } = useDriverRoutes();
   const [showRouteManager, setShowRouteManager] = useState(false);
-  const { horizontalPadding, contentMaxWidth } = useResponsiveLayout();
+  const { horizontalPadding } = useResponsiveLayout();
   const { isTracking, setIsTracking } = useDriverTracking();
 
   const [currentLocation, setCurrentLocation] = useState<Location.LocationObject | null>(null);
@@ -81,9 +84,29 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
   // (envío en primer plano vía scheduler). Determina cómo detener el servicio.
   const usingBackgroundRef = useRef(false);
 
+  // La ruta la asigna el administrador, pero el conductor elige el sentido de cada vuelta: sin esto
+  // el regreso se publicaba como si siguiera en el viaje de ida. Se recuerda en el dispositivo.
+  const routeChoiceKey = profile?.uid ? `driver.routeChoice.${profile.uid}` : null;
+
   useEffect(() => {
-    setSelectedRouteId(profile?.currentRouteId ?? '');
-  }, [profile?.currentRouteId]);
+    let cancelled = false;
+    const assigned = profile?.currentRouteId ?? '';
+    setSelectedRouteId(assigned);
+    if (routeChoiceKey) {
+      void AsyncStorage.getItem(routeChoiceKey).then((saved) => {
+        if (!cancelled && saved) setSelectedRouteId(saved);
+      });
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.currentRouteId, routeChoiceKey]);
+
+  const handleSelectRoute = (routeId: string) => {
+    setSelectedRouteId(routeId);
+    setShowRouteManager(false);
+    if (routeChoiceKey) void AsyncStorage.setItem(routeChoiceKey, routeId);
+  };
 
   const stopTracking = (options?: { silent?: boolean; authExpired?: boolean }) => {
     const silent = options?.silent === true;
@@ -513,37 +536,21 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
   const statusColor = isTracking ? colors.busActive : colors.busInactive;
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.gray100 }]}>
-      {/* Barra superior mínima: menú + título */}
-      <View style={[styles.topBar, { backgroundColor: colors.white, borderBottomColor: colors.gray200 }]}>
-        {/* Con el servicio activo se oculta el menú: el conductor debe detener el servicio
-            antes de navegar a otras partes de la app. */}
-        {onOpenMenu && !isTracking ? (
-          <TouchableOpacity
-            onPress={onOpenMenu}
-            style={styles.iconButton}
-            activeOpacity={0.7}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-            accessibilityRole="button"
-            accessibilityLabel={t('common.openMenu') ?? 'Abrir menú'}
-          >
-            <Ionicons name="menu" size={24} color={colors.gray700} />
-          </TouchableOpacity>
-        ) : (
-          <View style={styles.iconButton} />
-        )}
-        <Text style={[styles.topBarTitle, { color: colors.gray900 }]} numberOfLines={1}>
-          {t('driver.title')}
-        </Text>
-        <View style={styles.iconButton} />
-      </View>
+    <View style={[styles.container, { backgroundColor: colors.background }]}>
+      {/* Con el servicio activo se oculta el menú: el conductor debe detener el servicio antes de
+          navegar a otras partes de la app. */}
+      <AppHeader
+        title={t('driver.title')}
+        subtitle={profile?.name}
+        onMenu={!isTracking ? onOpenMenu : undefined}
+      />
 
       <ScrollView
         contentContainerStyle={[
           styles.content,
           {
             paddingHorizontal: horizontalPadding,
-            maxWidth: contentMaxWidth,
+            maxWidth: contentWidth.reading,
             alignSelf: 'center',
             width: '100%',
           },
@@ -553,13 +560,15 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
         <View style={styles.identityRow}>
           {profile?.busNumber ? (
             <View style={[styles.busBadge, { backgroundColor: colors.primary }]}>
-              <Ionicons name="bus" size={14} color="#fff" style={{ marginRight: 6 }} />
+              <Ionicons name="bus" size={14} color={colors.onPrimary} style={{ marginRight: 6 }} />
               <Text style={styles.busBadgeText}>{`${t('driver.busBadgePrefix')}${profile.busNumber}`}</Text>
             </View>
           ) : null}
           <TouchableOpacity
-            style={[styles.routeChip, { backgroundColor: colors.white, borderColor: colors.gray200 }]}
+            style={[styles.routeChip, { backgroundColor: colors.surface, borderColor: colors.border }]}
             onPress={() => setShowRouteManager(true)}
+            // Cambiar de ruta con el servicio activo dejaría la posición en dos rutas.
+            disabled={isTracking}
             activeOpacity={0.7}
           >
             <Ionicons name="git-branch-outline" size={14} color={colors.gray500} style={{ marginRight: 6 }} />
@@ -574,13 +583,13 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
         <View
           style={[
             styles.statusHero,
-            { backgroundColor: colors.white, borderColor: `${statusColor}40` },
+            { backgroundColor: colors.surface, borderColor: `${statusColor}40` },
           ]}
         >
           <View style={[styles.statusRing, { borderColor: `${statusColor}30`, backgroundColor: `${statusColor}14` }]}>
             <View style={[styles.statusDot, { backgroundColor: statusColor }]} />
           </View>
-          <Text style={[styles.statusTitle, { color: colors.gray900 }]}>
+          <Text style={[styles.statusTitle, type.display, { color: colors.text }]}>
             {isTracking ? t('driver.inService') : t('driver.outOfService')}
           </Text>
           <Text style={[styles.statusSubtitle, { color: colors.gray600 }]}>
@@ -627,7 +636,7 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
             color="#fff"
             style={{ marginRight: 10 }}
           />
-          <Text style={styles.mainButtonText}>
+          <Text style={[styles.mainButtonText, type.title, { color: '#FFFFFF' }]}>
             {isTracking ? t('driver.stopService') : t('driver.startService')}
           </Text>
         </TouchableOpacity>
@@ -635,12 +644,12 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
         {/* Extras discretos */}
         {isTracking && (
           <TouchableOpacity
-            style={[styles.secondaryButton, { borderColor: '#D32F2F' }]}
+            style={[styles.secondaryButton, { borderColor: colors.error }]}
             onPress={handleReportIncident}
             activeOpacity={0.7}
           >
-            <Ionicons name="warning-outline" size={18} color="#D32F2F" style={{ marginRight: 8 }} />
-            <Text style={[styles.secondaryButtonText, { color: '#D32F2F' }]}>{t('driver.emergency')}</Text>
+            <Ionicons name="warning-outline" size={18} color={colors.error} style={{ marginRight: 8 }} />
+            <Text style={[styles.secondaryButtonText, { color: colors.error }]}>{t('driver.emergency')}</Text>
           </TouchableOpacity>
         )}
 
@@ -655,7 +664,12 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
       </ScrollView>
 
       {/* Modal de gestión de rutas */}
-      <DriverRouteManager visible={showRouteManager} onClose={() => setShowRouteManager(false)} />
+      <DriverRouteManager
+        visible={showRouteManager}
+        selectedRouteId={selectedRouteId}
+        onSelect={handleSelectRoute}
+        onClose={() => setShowRouteManager(false)}
+      />
     </View>
   );
 }
@@ -663,27 +677,6 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: Platform.OS === 'ios' ? 54 : 24,
-    paddingBottom: 12,
-    paddingHorizontal: 8,
-    borderBottomWidth: 1,
-  },
-  iconButton: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  topBarTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: '700',
-    textAlign: 'center',
   },
   content: {
     paddingTop: 20,

@@ -796,13 +796,13 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
           </TouchableOpacity>
 
         <View style={styles.searchContainer}>
-          <View style={styles.modeTabs}>
+          <View style={[styles.modeTabs, { backgroundColor: colors.surfaceAlt }]}>
             <TouchableOpacity
               style={[
                 styles.modeTab,
                 {
-                  backgroundColor: panelMode === 'destination' ? colors.primary : colors.gray100,
-                  borderColor: panelMode === 'destination' ? colors.primary : colors.gray200,
+                  backgroundColor: panelMode === 'destination' ? colors.primary : 'transparent',
+                  borderColor: 'transparent',
                 },
               ]}
               onPress={() => handleModeChange('destination')}
@@ -815,8 +815,8 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
               style={[
                 styles.modeTab,
                 {
-                  backgroundColor: panelMode === 'routes' ? colors.primary : colors.gray100,
-                  borderColor: panelMode === 'routes' ? colors.primary : colors.gray200,
+                  backgroundColor: panelMode === 'routes' ? colors.primary : 'transparent',
+                  borderColor: 'transparent',
                 },
               ]}
               onPress={() => handleModeChange('routes')}
@@ -831,7 +831,8 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
             style={[
               styles.inputWrapper,
               {
-                backgroundColor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
+                backgroundColor: colors.background,
+                borderColor: colors.border,
               },
             ]}
           >
@@ -1117,8 +1118,12 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     zIndex: 500,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    // En tablet y escritorio el panel no ocupa todo el ancho: deja ver el mapa.
+    width: '100%',
+    maxWidth: 560,
+    marginHorizontal: 'auto',
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: {
@@ -1197,12 +1202,14 @@ const styles = StyleSheet.create({
   },
   modeTabs: {
     flexDirection: 'row',
-    gap: 8,
+    gap: 4,
+    padding: 4,
+    borderRadius: 18,
   },
   modeTab: {
     flex: 1,
     minHeight: 40,
-    borderRadius: 18,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
@@ -1214,9 +1221,10 @@ const styles = StyleSheet.create({
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: 25,
+    borderRadius: 16,
+    borderWidth: 1.5,
     paddingHorizontal: 16,
-    height: 50,
+    height: 52,
   },
   searchIcon: {
     marginRight: 12,

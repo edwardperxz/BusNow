@@ -116,7 +116,7 @@ function MapControlsPanel({
       {location && (
         <MapControlButton
           iconName="locate"
-          iconColor={colors.primary}
+          iconColor={colors.primaryText}
           iconSize={isSmallPhone ? 18 : 20}
           backgroundColor={colors.white}
           onPress={onCenterUser}

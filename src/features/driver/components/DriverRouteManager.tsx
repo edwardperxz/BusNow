@@ -2,6 +2,7 @@ import React from 'react';
 import {
   View,
   Text,
+  Pressable,
   TouchableOpacity,
   Modal,
   ScrollView,
@@ -16,6 +17,8 @@ import type { RouteSearchResult, TransportRouteStop } from '../../../services/su
 
 interface DriverRouteManagerProps {
   visible: boolean;
+  selectedRouteId: string;
+  onSelect: (routeId: string) => void;
   onClose: () => void;
 }
 
@@ -38,42 +41,45 @@ function getRouteEndpoints(item: RouteSearchResult): string | null {
 
 function RouteRow({
   item,
-  onRequest,
+  selected,
+  onPress,
   colors,
 }: {
   item: RouteSearchResult;
-  onRequest: () => void;
+  selected: boolean;
+  onPress: () => void;
   colors: ReturnType<typeof getTheme>;
 }) {
   const endpoints = getRouteEndpoints(item);
   return (
-    <View style={[styles.routeRow, { backgroundColor: colors.white }]}>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="radio"
+      accessibilityState={{ selected, checked: selected }}
+      accessibilityLabel={item.route.name}
+      style={[
+        styles.routeRow,
+        { backgroundColor: selected ? colors.primarySoft : colors.surface, borderColor: selected ? colors.primaryText : colors.border },
+      ]}
+    >
       <View style={{ flex: 1 }}>
-        <Text style={[styles.routeRowName, { color: colors.gray900 }]}>
-          {item.route.name}
-        </Text>
-        {endpoints ? (
-          <Text style={[styles.routeRowMeta, { color: colors.gray500 }]}>
-            {endpoints}
-          </Text>
-        ) : null}
+        <Text style={[styles.routeRowName, { color: colors.text }]}>{item.route.name}</Text>
+        {endpoints ? <Text style={[styles.routeRowMeta, { color: colors.textMuted }]}>{endpoints}</Text> : null}
       </View>
-      <TouchableOpacity
-        onPress={onRequest}
-        style={[styles.requestButton, { backgroundColor: colors.primary }]}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.requestButtonText}>Solicitar</Text>
-      </TouchableOpacity>
-    </View>
+      <Ionicons
+        name={selected ? 'checkmark-circle' : 'ellipse-outline'}
+        size={24}
+        color={selected ? colors.primaryText : colors.gray300}
+      />
+    </Pressable>
   );
 }
 
-export default function DriverRouteManager({ visible, onClose }: DriverRouteManagerProps) {
+export default function DriverRouteManager({ visible, selectedRouteId, onSelect, onClose }: DriverRouteManagerProps) {
   const { theme, t } = useSettings();
   const colors = getTheme(theme === 'dark');
   const { profile } = useAuth();
-  const { availableRoutes, requestRoute, requestRoutesGeneral, loading } =
+  const { availableRoutes, requestRoutesGeneral, loading } =
     useDriverRoutePrefs(profile?.uid, profile?.busNumber);
 
   return (
@@ -83,10 +89,10 @@ export default function DriverRouteManager({ visible, onClose }: DriverRouteMana
       animationType="slide"
       onRequestClose={onClose}
     >
-      <View style={styles.overlay}>
-        <View style={[styles.sheet, { backgroundColor: colors.gray100 }]}>
+      <View style={[styles.overlay, { backgroundColor: colors.scrim }]}>
+        <View style={[styles.sheet, { backgroundColor: colors.background }]}>
           {/* Header */}
-          <View style={[styles.header, { backgroundColor: colors.white }]}>
+          <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
             <Text style={[styles.headerTitle, { color: colors.gray900 }]}>
               {t('driver.manageRoutesTitle')}
             </Text>
@@ -137,7 +143,8 @@ export default function DriverRouteManager({ visible, onClose }: DriverRouteMana
                 key={item.route.id}
                 item={item}
                 colors={colors}
-                onRequest={() => requestRoute(item.route, 'add')}
+                selected={item.route.id === selectedRouteId}
+                onPress={() => onSelect(item.route.id)}
               />
             ))}
 
@@ -169,11 +176,13 @@ export default function DriverRouteManager({ visible, onClose }: DriverRouteMana
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.5)',
     justifyContent: 'flex-end',
   },
   sheet: {
     maxHeight: '85%',
+    width: '100%',
+    maxWidth: 680,
+    alignSelf: 'center',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
   },
@@ -184,7 +193,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 16,
     borderBottomWidth: 1,
-    borderBottomColor: '#EDEDED',
   },
   headerTitle: {
     fontSize: 18,
@@ -226,7 +234,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 14,
     paddingVertical: 12,
-    borderRadius: 12,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    gap: 12,
+    minHeight: 60,
     marginBottom: 8,
   },
   routeRowName: {
@@ -236,16 +247,6 @@ const styles = StyleSheet.create({
   routeRowMeta: {
     fontSize: 12,
     marginTop: 2,
-  },
-  requestButton: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 8,
-  },
-  requestButtonText: {
-    color: '#FFFFFF',
-    fontWeight: '600',
-    fontSize: 12,
   },
   emailButton: {
     flexDirection: 'row',
