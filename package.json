@@ -1,6 +1,7 @@
 {
   "name": "busnow",
   "version": "1.0.0",
+  "author": "edwardcode",
   "main": "index.js",
   "scripts": {
     "start": "expo start",

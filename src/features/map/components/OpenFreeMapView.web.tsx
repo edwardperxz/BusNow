@@ -19,6 +19,7 @@ import {
   WALK_DASH_WEB,
   SEGMENT_CALLOUT,
   MAP_MIN_ZOOM,
+  STOPS_MIN_ZOOM,
   MAP_MAX_ZOOM,
   CHIRIQUI_BOUNDS,
   OPENFREEMAP_STYLE_URL_LIGHT,
@@ -131,6 +132,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
       onSegmentPress,
       segmentCallout,
       boundsCoordinates,
+      bottomInset = 0,
       stops,
       incidents,
       focusedStop,
@@ -265,6 +267,16 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
 
       mapRef.current = map;
       map.once('load', markMapReady);
+
+      map.on('zoom', () => {
+        const hidden = map.getZoom() < STOPS_MIN_ZOOM;
+        stopMarkersRef.current.forEach((marker) => {
+          const element = marker.getElement();
+          if (!element.dataset.keep) {
+            element.style.display = hidden ? 'none' : '';
+          }
+        });
+      });
 
       map.on('moveend', () => {
         const onRegionChangeCb = callbacksRef.current.onRegionChange;
@@ -775,6 +787,11 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           boxShadow: '0 1px 3px rgba(0,0,0,0.3)',
           cursor: 'pointer',
         } as Partial<CSSStyleDeclaration>);
+        if (isAlightStop || isSelected) {
+          element.dataset.keep = 'true';
+        } else if (map.getZoom() < STOPS_MIN_ZOOM) {
+          element.style.display = 'none';
+        }
 
         const popup = new maplibregl.Popup({ offset: 12, closeButton: false }).setText(
           isAlightStop ? t('map.markerAlightStop') : stop.name
@@ -934,7 +951,13 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           if (cleanRoutePoints.length >= 2) {
             const bounds = new maplibregl.LngLatBounds();
             focusPoints.forEach((point) => bounds.extend([point.longitude, point.latitude]));
-            map.fitBounds(bounds, { padding: 80, maxZoom: 15, duration: 700 });
+            // Nunca más margen que mapa: MapLibre ignora el encuadre si no cabe.
+            const bottom = 80 + Math.max(0, Math.min(bottomInset, map.getContainer().clientHeight - 260));
+            map.fitBounds(bounds, {
+              padding: { top: 80, left: 60, right: 60, bottom },
+              maxZoom: 15,
+              duration: 700,
+            });
           } else if (selectedPlace && isRenderableCoordinate(selectedPlace)) {
             map.flyTo({
               center: [selectedPlace.longitude, selectedPlace.latitude],
@@ -944,7 +967,7 @@ const OpenFreeMapView = forwardRef<OpenFreeMapHandle, OpenFreeMapViewProps>(
           }
         }
       }
-    }, [segments, boundsCoordinates, routeCoordinates, routeDestination, selectedPlace, initialFocus]);
+    }, [segments, boundsCoordinates, routeCoordinates, routeDestination, selectedPlace, initialFocus, bottomInset]);
 
     // Cada paso se reaplica por su cuenta, con sus propias dependencias.
     useEffect(applyGeometry, [applyGeometry]);

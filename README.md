@@ -41,3 +41,7 @@ Ver [`BUILD.md`](./BUILD.md) (builds y CI) y [`STORE.md`](./STORE.md) (Google Pl
 ## Para el equipo de desarrollo
 
 Toda la documentación técnica y guía de trabajo está en **`CLAUDE.md`** en la raíz del repositorio. Es la fuente de verdad — confía en ese archivo y en el código fuente.
+
+## Créditos
+
+BusNow fue creado por **edwardcode**.

@@ -15,11 +15,7 @@ import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
 import { MapFloatingPanel, MapOverlayContainer } from '../../../components/map/MapOverlay';
 import { getEdgeMargin, MIN_TOUCH_SIZE, OVERLAY_BORDER } from '../../../theme/mapOverlayStyles';
 import { withAlpha } from '../utils/colorAlpha';
-import {
-  TRIP_CARD_COLLAPSED_HEIGHT,
-  TRIP_CARD_HEADER_ESTIMATE,
-  TRIP_CARD_MIN_TIMELINE_HEIGHT,
-} from '../utils/mapOverlayLayout';
+import { TRIP_CARD_COLLAPSED_HEIGHT } from '../utils/mapOverlayLayout';
 import type { TripLegView } from '../trip/tripLegLabels';
 import TripSheetEtaHeader, {
   hasEtaContent,
@@ -32,6 +28,14 @@ type EtaProps = Omit<TripSheetEtaHeaderProps, 'colors' | 'summaryText'>;
 
 interface TripSheetCardProps {
   colors: ReturnType<typeof getTheme>;
+  /** Destino elegido, o nombre de la ruta que se está explorando. */
+  title: string;
+  /** Bus que hay que tomar, o terminales de la ruta explorada. */
+  subtitle?: string | null;
+  /** Dónde subir y dónde bajar, a la vista sin desplegar nada. */
+  steps?: string[];
+  /** Solo sin permiso de ubicación: de dónde sale el viaje y cómo activarla. */
+  locationAction?: { text: string; actionLabel: string; onPress: () => void } | null;
   /** Estado del tiempo de llegada; se pinta como cabecera de esta misma tarjeta. */
   eta: EtaProps;
   /** Acción bajo el tiempo de llegada (aviso "tu bus está cerca"). */
@@ -72,6 +76,10 @@ interface TripSheetCardProps {
  */
 function TripSheetCard({
   colors,
+  title,
+  subtitle,
+  steps = [],
+  locationAction,
   eta,
   etaFooter,
   summaryText,
@@ -91,14 +99,13 @@ function TripSheetCard({
   const { isSmallPhone, isTablet, isDesktop } = useResponsiveLayout();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const rowOffsetsRef = useRef<Record<string, number>>({});
-  // Alto real de la cabecera (ETA + botones). Varía con el estado del ETA —«sin buses» ocupa dos
-  // renglones, un ETA en vivo cuatro—, así que estimarlo con una constante era justo lo que hacía
-  // que la línea de tiempo se saliera del hueco.
-  const [headerHeight, setHeaderHeight] = useState(0);
+  const timelineOffsetRef = useRef(0);
+  // Alto real del título: el resto de la tarjeta se desplaza dentro de lo que queda.
+  const [titleHeight, setTitleHeight] = useState(0);
 
-  const handleHeaderLayout = useCallback((event: LayoutChangeEvent) => {
+  const handleTitleLayout = useCallback((event: LayoutChangeEvent) => {
     const height = event.nativeEvent.layout.height;
-    setHeaderHeight((current) => (current === height ? current : height));
+    setTitleHeight((current) => (current === height ? current : height));
   }, []);
 
   const edgeMargin = getEdgeMargin(isDesktop, isTablet, isSmallPhone);
@@ -112,16 +119,8 @@ function TripSheetCard({
 
   // Tope duro de la tarjeta entera; nunca por debajo de la altura colapsada, que el reparto reserva.
   const cardMaxHeight = Math.max(maxHeight, TRIP_CARD_COLLAPSED_HEIGHT);
-  // Hueco que le queda a la línea de tiempo bajo la cabecera. Si no dan ni unas pocas filas, la
-  // tarjeta se muestra colapsada aunque el usuario la haya desplegado: es preferible a invadir la
-  // columna de controles o el buscador.
-  const timelineMaxHeight = Math.max(
-    0,
-    cardMaxHeight - (headerHeight > 0 ? headerHeight : TRIP_CARD_HEADER_ESTIMATE)
-  );
   const hasTimeline = legs.length > 0 || alternatives.length > 0;
-  const canExpand = hasTimeline && timelineMaxHeight >= TRIP_CARD_MIN_TIMELINE_HEIGHT;
-  const isExpanded = expanded && canExpand;
+  const isExpanded = expanded && hasTimeline;
 
   // Selección hecha desde el MAPA: la fila correspondiente se trae a la vista.
   useEffect(() => {
@@ -130,14 +129,12 @@ function TripSheetCard({
     }
     const offset = rowOffsetsRef.current[selectedLegId];
     if (typeof offset === 'number') {
-      scrollRef.current?.scrollTo({ y: Math.max(0, offset - 12), animated: true });
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, timelineOffsetRef.current + offset - 12),
+        animated: true,
+      });
     }
   }, [selectedLegId]);
-
-  // Sin tramos y sin nada que decir del bus, la tarjeta no tiene contenido: mejor no pintar el marco.
-  if (legs.length === 0 && !summaryText && !hasEtaContent(eta)) {
-    return null;
-  }
 
   return (
     <MapOverlayContainer
@@ -153,57 +150,83 @@ function TripSheetCard({
         backgroundColor={colors.white}
         style={[styles.panel, { maxHeight: cardMaxHeight }]}
       >
-        <View onLayout={handleHeaderLayout}>
-        <View style={styles.header}>
-          <TouchableOpacity
-            style={styles.headerMain}
-            onPress={canExpand ? onToggleExpanded : undefined}
-            activeOpacity={canExpand ? 0.7 : 1}
-            disabled={!canExpand}
-            accessibilityRole={canExpand ? 'button' : undefined}
-            accessibilityLabel={
-              canExpand ? (isExpanded ? t('map.hideTripDetails') : t('map.showTripDetails')) : undefined
-            }
-          >
-            <TripSheetEtaHeader {...eta} colors={colors} summaryText={summaryText} />
-          </TouchableOpacity>
-
-          <View style={styles.headerActions}>
-            <TouchableOpacity
-              style={styles.iconButton}
-              onPress={onClearTrip}
-              activeOpacity={0.7}
-              accessibilityRole="button"
-              accessibilityLabel={t('map.clearTrip')}
-            >
-              <Ionicons name="close" size={18} color={colors.gray600} />
-            </TouchableOpacity>
-            {canExpand ? (
-              <TouchableOpacity
-                style={styles.iconButton}
-                onPress={onToggleExpanded}
-                activeOpacity={0.7}
-                accessibilityRole="button"
-                accessibilityLabel={isExpanded ? t('map.hideTripDetails') : t('map.showTripDetails')}
-              >
-                <Ionicons
-                  name={isExpanded ? 'chevron-down' : 'chevron-up'}
-                  size={18}
-                  color={colors.gray600}
-                />
-              </TouchableOpacity>
+        <View style={styles.header} onLayout={handleTitleLayout}>
+          <View style={styles.headerMain}>
+            <Text style={[styles.title, { color: colors.gray900 }]} numberOfLines={1}>
+              {title}
+            </Text>
+            {subtitle ? (
+              <Text style={[styles.subtitle, { color: colors.gray600 }]} numberOfLines={1}>
+                {subtitle}
+              </Text>
             ) : null}
           </View>
-        </View>
-        {etaFooter ? <View style={styles.etaFooter}>{etaFooter}</View> : null}
+          <TouchableOpacity
+            style={styles.iconButton}
+            onPress={onClearTrip}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel={t('map.clearTrip')}
+          >
+            <Ionicons name="close" size={20} color={colors.gray600} />
+          </TouchableOpacity>
         </View>
 
-        {isExpanded ? (
-          <ScrollView
-            ref={scrollRef}
-            style={{ maxHeight: timelineMaxHeight }}
-            contentContainerStyle={styles.timeline}
-            showsVerticalScrollIndicator={false}
+        <ScrollView
+          ref={scrollRef}
+          style={{ maxHeight: Math.max(0, cardMaxHeight - titleHeight) }}
+          showsVerticalScrollIndicator={false}
+        >
+          {hasEtaContent(eta) || summaryText ? (
+            <View style={styles.body}>
+              <TripSheetEtaHeader {...eta} colors={colors} summaryText={summaryText} />
+            </View>
+          ) : null}
+
+          {steps.length > 0 && !isExpanded ? (
+            <View style={styles.body}>
+              {steps.map((step) => (
+                <View key={step} style={styles.step}>
+                  <View style={[styles.stepDot, { backgroundColor: colors.primary }]} />
+                  <Text style={[styles.stepText, { color: colors.gray800 }]} numberOfLines={2}>
+                    {step}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {etaFooter ? <View style={styles.body}>{etaFooter}</View> : null}
+
+          {locationAction ? (
+            <TouchableOpacity style={styles.body} onPress={locationAction.onPress} accessibilityRole="button">
+              <Text style={[styles.subtitle, { color: colors.gray600 }]}>
+                {locationAction.text}
+                <Text style={{ color: colors.primaryText, fontWeight: '700' }}> · {locationAction.actionLabel}</Text>
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+
+          {hasTimeline ? (
+            <TouchableOpacity
+              style={styles.detailsButton}
+              onPress={onToggleExpanded}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: isExpanded }}
+            >
+              <Text style={[styles.detailsText, { color: colors.primaryText }]}>
+                {isExpanded ? t('map.hideTripDetails') : t('map.showTripDetails')}
+              </Text>
+              <Ionicons name={isExpanded ? 'chevron-up' : 'chevron-down'} size={16} color={colors.primaryText} />
+            </TouchableOpacity>
+          ) : null}
+
+          {isExpanded ? (
+          <View
+            style={styles.timeline}
+            onLayout={(event) => {
+              timelineOffsetRef.current = event.nativeEvent.layout.y;
+            }}
           >
             {legs.map((leg, index) => {
               const isSelected = leg.id === selectedLegId;
@@ -283,8 +306,9 @@ function TripSheetCard({
                 ))}
               </View>
             ) : null}
-          </ScrollView>
-        ) : null}
+          </View>
+          ) : null}
+        </ScrollView>
       </MapFloatingPanel>
     </MapOverlayContainer>
   );
@@ -298,10 +322,6 @@ function TripSheetCard({
 export default React.memo(TripSheetCard);
 
 const styles = StyleSheet.create({
-  etaFooter: {
-    paddingHorizontal: 12,
-    paddingBottom: 8,
-  },
   // Con padding 0 las filas llegan al borde: hay que recortarlas al radio del panel.
   panel: {
     overflow: 'hidden',
@@ -315,14 +335,50 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingLeft: 14,
     paddingRight: 6,
-    paddingVertical: 12,
+    paddingTop: 10,
+    paddingBottom: 8,
   },
   headerMain: {
     flex: 1,
   },
-  headerActions: {
+  title: {
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  subtitle: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  body: {
+    paddingHorizontal: 14,
+    paddingBottom: 8,
+  },
+  step: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 10,
+    paddingVertical: 2,
+  },
+  stepDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  stepText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  detailsButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 4,
+    minHeight: MIN_TOUCH_SIZE,
+  },
+  detailsText: {
+    fontSize: 13,
+    fontWeight: '700',
   },
   iconButton: {
     width: 34,

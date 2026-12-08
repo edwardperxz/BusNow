@@ -1,10 +1,11 @@
 import type { MapRegion } from './types';
 
 // Terminal de Transporte de David: fallback cuando no hay GPS disponible al arrancar
-// (coordenadas tomadas de la parada "Terminal de Buses" del dataset de rutas).
+// (coordenadas de la parada "Terminal de David" del dataset de rutas; si se alejan de ella, el
+// itinerario sin GPS empieza con una caminata que no existe).
 export const DAVID_TERMINAL_COORDINATES: MapRegion = {
-  latitude: 8.4295,
-  longitude: -82.4360,
+  latitude: 8.434742,
+  longitude: -82.421831,
   latitudeDelta: 0.02,
   longitudeDelta: 0.02,
 };
@@ -138,6 +139,11 @@ export const CHIRIQUI_BOUNDS = {
 export const MAP_MIN_ZOOM = 9;
 // Zoom máximo: nivel calle detallado.
 export const MAP_MAX_ZOOM = 18;
+
+// Con una ruta entera en pantalla, sus veinte paradas se pisan y tapan el trazado: solo se pintan al
+// acercarse. La de bajada y la seleccionada se ven siempre. Mismo umbral en web (zoom) y nativo (delta).
+export const STOPS_MIN_ZOOM = 13.5;
+export const STOPS_MAX_LATITUDE_DELTA = 0.05;
 
 // Delta mínimo para react-native-maps: limita cuánto puede alejarse el usuario.
 // latitudeDelta de ~1.0 cubre toda la provincia de Chiriquí.

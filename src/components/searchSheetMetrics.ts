@@ -16,7 +16,7 @@ export interface SearchSheetLayoutInput {
   isSmallPhone: boolean;
 }
 
-/** Altura visible en reposo: cabecera + pestañas + campo de búsqueda. */
+/** Altura visible en reposo: cabecera + pestañas + campo de búsqueda + fila de origen. */
 export function getSearchSheetPartialHeight({
   isDesktop,
   isLandscape,
@@ -24,7 +24,7 @@ export function getSearchSheetPartialHeight({
 }: SearchSheetLayoutInput): number {
   if (isDesktop) return 260;
   if (isLandscape) return isSmallPhone ? 150 : 168;
-  return isSmallPhone ? 196 : 210;
+  return isSmallPhone ? 256 : 270;
 }
 
 /** Altura visible cuando el sheet está replegado (solo asoma el borde para volver a subirlo). */

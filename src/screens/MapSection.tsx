@@ -1,6 +1,6 @@
 import { showAlert } from '../services/appAlert';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
+import { Linking, Platform, View, StyleSheet, Text, type LayoutChangeEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 
@@ -61,7 +61,6 @@ import {
   MapOverlayContainer,
 } from '../components/map/MapOverlay';
 import { isStopInDirection } from '../services/routePlanning';
-import MapLocationNotice from '../features/map/components/MapLocationNotice';
 import MapIncidentsChip from '../features/incidents/components/MapIncidentsChip';
 import { useActiveIncidents } from '../features/incidents/hooks/useActiveIncidents';
 import { getMappableIncidents } from '../features/incidents/utils/incidents';
@@ -129,6 +128,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     routeDestination,
     activeRouteName,
     lockRoute,
+    unlockRoute,
     activeRouteStops,
     activeRouteId,
     buses,
@@ -143,7 +143,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     busApproaching,
     noBusesActive,
     locationDenied,
-    locationRetrying,
     canAskLocation,
     retryLocation,
   } = useMapScreenState();
@@ -170,6 +169,8 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
   // Trazado de UNA ruta completa en el modo exploración (el usuario elige una ruta, sin destino).
   // Los tramos de un viaje puerta a puerta NO pasan por aquí: los resuelve `useTripPlanGeometry`.
   const [searchRouteRequest, setSearchRouteRequest] = useState<{ stops: MapCoordinate[]; encodedPolyline?: string | null } | null>(null);
+  // Ruta que se está explorando (sin destino): tiene su propia tarjeta en lugar del buscador.
+  const [exploredRoute, setExploredRoute] = useState<RouteSearchResult | null>(null);
   // Tramo del viaje seleccionado (desde el mapa o desde el itinerario); `null` = ninguno.
   const [selectedLegId, setSelectedLegId] = useState<string | null>(null);
   // Burbuja de tiempo/distancia anclada al punto del trazado que el usuario tocó; `null` = oculta.
@@ -502,6 +503,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     setPassengerPoint(realDestination);
     // Guarda la sugerencia: de aquí se deriva la parada de abordaje (objetivo del ETA).
     setActiveSuggestion(suggestion);
+    setExploredRoute(null);
     // Fija la ruta sugerida: una sola ruta a la vez, sin revertir.
     lockRoute(suggestion.route.id);
 
@@ -617,6 +619,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
 
     // Una ruta directa: se muestra completa, fija y sin destino puntual ni caminata.
     lockRoute(route.route.id);
+    setExploredRoute(route);
     setActiveSuggestion(null);
     setFinalDestinationPlace(null);
     setTripOrigin(null);
@@ -850,7 +853,9 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
     setOriginLabel(null);
     setSelectedPlace(null);
     setPassengerPoint(null);
-  }, [setSelectedPlace, setPassengerPoint, setActiveSuggestion]);
+    setExploredRoute(null);
+    unlockRoute();
+  }, [setSelectedPlace, setPassengerPoint, setActiveSuggestion, unlockRoute]);
 
   const handleMapInteractionStart = useCallback(() => setIsMapInteracting(true), []);
   const handleMapInteractionEnd = useCallback(() => setIsMapInteracting(false), []);
@@ -863,6 +868,50 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
       applyDestinationSuggestion(finalDestinationPlace, suggestion);
     }
   }, [alternativeSuggestions, finalDestinationPlace, applyDestinationSuggestion]);
+
+  // Con algo elegido se muestra SOLO su tarjeta; al cerrarla vuelve el buscador.
+  const hasSelection = Boolean(tripPlan || exploredRoute);
+  useEffect(() => {
+    // El buscador se desmonta sin avisar: sin esto podría quedar registrado como desplegado.
+    if (hasSelection) {
+      handleSearchStateChange('neutral');
+    }
+  }, [hasSelection, handleSearchStateChange]);
+
+  const locationAction = useMemo(
+    () =>
+      locationDenied && !location
+        ? {
+            text: t('map.fromDefaultTerminal'),
+            actionLabel: canAskLocation || Platform.OS === 'web' ? t('eta.allowLocation') : t('eta.openDeviceSettings'),
+            onPress: () =>
+              canAskLocation || Platform.OS === 'web' ? retryLocation() : void Linking.openSettings(),
+          }
+        : null,
+    [locationDenied, location, canAskLocation, retryLocation, t]
+  );
+
+  const tripSteps = useMemo(() => {
+    const busLegs = (tripPlan?.legs ?? []).filter(isBusLeg);
+    if (busLegs.length === 0) {
+      return [];
+    }
+    const first = busLegs[0];
+    const last = busLegs[busLegs.length - 1];
+    return [
+      t('map.legBoardAt').replace('{stop}', first.from.label),
+      last.alightPoint ? t('map.getOffOnRoute') : t('map.legGetOffAt').replace('{stop}', last.to.label),
+    ];
+  }, [tripPlan, t]);
+
+  const cardTitle = tripPlan
+    ? finalDestinationPlace?.structured_formatting.main_text ?? ''
+    : exploredRoute?.route.name ?? '';
+  const cardSubtitle = tripPlan
+    ? tripPlan.legs.filter(isBusLeg).map((leg) => leg.route.name).join(' → ')
+    : exploredRoute
+      ? `${exploredRoute.route.originTerminalName} → ${exploredRoute.route.destinationTerminalName}`
+      : null;
 
   // --- Posiciones calculadas para elementos flotantes ---
   // Márgenes responsivos desde los bordes de la pantalla.
@@ -889,19 +938,22 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           safeTopOffset,
           controlsHeight,
           searchSheetState,
+          searchSheetAbsent: hasSelection,
           device: { isDesktop, isTablet, isLandscape, isSmallPhone },
         }),
-      [overlayAreaHeight, safeTopOffset, controlsHeight, searchSheetState, isDesktop, isTablet, isLandscape, isSmallPhone]
+      [overlayAreaHeight, safeTopOffset, controlsHeight, searchSheetState, hasSelection, isDesktop, isTablet, isLandscape, isSmallPhone]
     );
 
   // La tarjeta de viaje se retira si hay un modal abierto o si el buscador está desplegado sobre
   // el mapa (ahí ya ocupa toda la pantalla y taparía la tarjeta).
-  const tripCardVisible = overlayState.areOverlaysVisible && !searchSheetCoversMap;
+  const tripCardVisible = hasSelection && overlayState.areOverlaysVisible;
 
   // Pila de la esquina superior izquierda, de arriba abajo: botón de cerrar → badge de usos. Se
   // calcula en un sitio para que añadir o quitar un elemento no deje huecos ni solapes (antes cada
   // bloque sumaba sus offsets a mano con cifras sueltas).
-  const showGuestBadge = typeof guestUsageRemaining === 'number' && guestUsageRemaining > 0;
+  // El contador solo avisa cuando se está acabando; con cupo de sobra es ruido sobre el mapa.
+  const showGuestBadge =
+    typeof guestUsageRemaining === 'number' && guestUsageRemaining > 0 && guestUsageRemaining <= 3;
   const topLeftStack = useMemo(() => {
     let cursor = safeTopOffset;
     const closeButtonTop = cursor;
@@ -1043,6 +1095,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           onSegmentPress={handleSegmentPressOnMap}
           segmentCallout={segmentCallout}
           boundsCoordinates={tripBoundsCoordinates}
+          bottomInset={hasSelection ? Math.round(Math.min(300, overlayAreaHeight * 0.4)) : 0}
           stops={activeRouteStops}
           alightStopId={lastBusLeg && !lastBusLeg.alightPoint ? lastBusLeg.alightStop.id : null}
           selectedPlace={selectedPlace}
@@ -1096,17 +1149,9 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           </MapOverlayContainer>
         ) : null}
 
-        {/* Avisos no bloqueantes, bajo la pila superior izquierda y la hamburguesa. */}
+        {/* Incidentes: bajo la pila superior izquierda. */}
         {overlayState.areOverlaysVisible && !searchSheetCoversMap && !itineraryExpanded ? (
           <View style={[styles.notices, { top: noticesTop, left: edgeMargin }]}>
-            {locationDenied && !location ? (
-              <MapLocationNotice
-                colors={colors}
-                canAsk={canAskLocation}
-                retrying={locationRetrying}
-                onRetry={retryLocation}
-              />
-            ) : null}
             <MapIncidentsChip
               colors={colors}
               incidents={incidents}
@@ -1120,7 +1165,6 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
           topOffset={safeTopOffset}
           onHeightChange={handleControlsHeightChange}
           colors={colors}
-          activeRouteName={activeRouteName}
           location={location}
           onCenterUser={centerOnUser}
           demoMode={DEMO_MODE}
@@ -1131,6 +1175,10 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         {tripCardVisible ? (
           <TripSheetCard
             colors={colors}
+            title={cardTitle}
+            subtitle={cardSubtitle}
+            steps={tripSteps}
+            locationAction={tripPlan ? locationAction : null}
             eta={etaHeaderProps}
             etaFooter={etaFooter}
             summaryText={tripSummaryText}
@@ -1162,7 +1210,7 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
 
       <NoRouteModal visible={noRouteModalVisible} onDismiss={handleNoRouteDismiss} />
 
-      <OpenSourcePlacesSearch
+      {hasSelection ? null : <OpenSourcePlacesSearch
         onPlaceSelect={handlePlaceSelect}
         onRouteSelect={handleRouteSelect}
         onDestinationResolved={handleDestinationResolved}
@@ -1179,7 +1227,8 @@ export default function MapSection({ onClose, guestUsageRemaining }: MapSectionP
         hasDestination={Boolean(finalDestinationPlace)}
         onClearSelection={clearSearchTrace}
         resetKey={noRouteResetKey}
-      />
+        onEnableLocation={locationAction?.onPress}
+      />}
     </ScreenShell>
   );
 }

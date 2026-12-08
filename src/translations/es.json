@@ -178,7 +178,6 @@
     "markerManualOrigin": "Origen marcado",
     "permissionRequiredTitle": "Ubicación desactivada",
     "permissionRequiredMessage": "Con tu ubicación te mostramos las paradas y buses cercanos. Es opcional: también puedes usar el mapa sin ella.",
-    "noLocationNotice": "Sin tu ubicación: los viajes salen desde la Terminal de David.",
     "fromDefaultTerminal": "Desde la Terminal de David (sin tu ubicación)",
     "defaultOriginName": "Terminal de David",
     "closeMap": "Cerrar mapa",

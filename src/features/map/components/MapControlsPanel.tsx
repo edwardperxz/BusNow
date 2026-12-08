@@ -9,8 +9,7 @@ import { useResponsiveLayout } from '../../../hooks/useResponsiveLayout';
 import {
   getEdgeMargin,
   FLOAT_SHADOW,
-  PANEL_BORDER_RADIUS,
-  CARD_BORDER_RADIUS,
+  PANEL_BORDER_RADIUS,
   Z_LAYERS,
   OVERLAY_BORDER,
   ELEMENT_GAP,
@@ -26,7 +25,6 @@ const MAP_TYPE_OPTIONS: Array<{ value: MapType; icon: keyof typeof Ionicons.glyp
 
 interface MapControlsPanelProps {
   colors: ReturnType<typeof getTheme>;
-  activeRouteName: string | null;
   location: Location.LocationObject | null;
   onCenterUser: () => void;
   demoMode: boolean;
@@ -48,7 +46,6 @@ interface MapControlsPanelProps {
 
 function MapControlsPanel({
   colors,
-  activeRouteName,
   location,
   onCenterUser,
   demoMode,
@@ -67,16 +64,10 @@ function MapControlsPanel({
 
   // Márgenes laterales según dispositivo (usando helper centralizado).
   const hInset = getEdgeMargin(isDesktop, isTablet, isSmallPhone);
-  // Ancho del chip de info de ruta.
-  const chipMaxWidth = isDesktop ? 260 : isTablet ? 230 : isSmallPhone ? 170 : 200;
-
   const resolvedTopOffset =
     topOffset ?? Math.max(hInset, insets.top) + (isLandscape ? 8 : isDesktop ? 12 : 10);
 
   if (!overlaysVisible) return null;
-
-  // Solo hay ruta activa mostrable cuando el nombre existe y no está vacío.
-  const hasActiveRoute = Boolean(activeRouteName && activeRouteName.trim());
 
   return (
     <View
@@ -92,26 +83,6 @@ function MapControlsPanel({
         }
       }}
     >
-      {/* Tarjeta de ruta activa: solo se muestra cuando hay una ruta activa mostrable.
-          (La ubicación/conteo de buses no se muestra: solo alimenta el ETA.) */}
-      {hasActiveRoute && (
-        <View
-          style={[
-            styles.infoCard,
-            {
-              backgroundColor: colors.white,
-              maxWidth: chipMaxWidth,
-              borderColor: `${colors.primary}18`,
-            },
-          ]}
-        >
-          <Text style={[styles.routeLabel, { color: colors.gray500 }]}>{t('map.currentRoute')}</Text>
-          <Text style={[styles.routeName, { color: colors.gray900 }]} numberOfLines={1}>
-            {activeRouteName}
-          </Text>
-        </View>
-      )}
-
       {/* Botón de centrar en el usuario */}
       {location && (
         <MapControlButton
@@ -195,25 +166,6 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: ELEMENT_GAP,
     zIndex: Z_LAYERS.infoPanels,
-  },
-  infoCard: {
-    borderRadius: CARD_BORDER_RADIUS,
-    borderWidth: 1,
-    borderColor: OVERLAY_BORDER,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    ...FLOAT_SHADOW,
-  },
-  routeLabel: {
-    fontSize: 10,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  routeName: {
-    fontSize: 13,
-    fontWeight: '700',
-    marginTop: 1,
   },
   layersWrapper: {
     alignItems: 'flex-end',
