@@ -5,7 +5,7 @@ import { useAppTheme } from '../hooks/useAppTheme';
 import { useSettings } from '../context/SettingsContext';
 
 /** Quien explora la demo debe saber que ni los buses ni su ubicación son reales. */
-export default function DemoBanner({ onShowTour }: { onShowTour: () => void }) {
+export default function DemoBanner({ onShowTour, onFeedback }: { onShowTour: () => void; onFeedback: () => void }) {
   const { colors } = useAppTheme();
   const { t } = useSettings();
 
@@ -14,6 +14,9 @@ export default function DemoBanner({ onShowTour }: { onShowTour: () => void }) {
       <Text style={[styles.text, { color: colors.accentText }]}>{t('demo.banner')}</Text>
       <Pressable onPress={onShowTour} hitSlop={10} accessibilityRole="button">
         <Text style={[styles.text, styles.link, { color: colors.accentText }]}>{t('demo.tour')}</Text>
+      </Pressable>
+      <Pressable onPress={onFeedback} hitSlop={10} accessibilityRole="button">
+        <Text style={[styles.text, styles.link, { color: colors.accentText }]}>{t('demo.feedback')}</Text>
       </Pressable>
     </View>
   );

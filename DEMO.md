@@ -1,8 +1,8 @@
 # BusNow — demo web
 
 Rama para enseñar BusNow (portfolio, presentaciones). Al abrirla: elección de idioma (español o
-inglés), recorrido guiado, formulario de opinión y, si se quiere, la app para explorarla
-(`?app` en la dirección entra directo a la app).
+inglés), recorrido guiado con la app real dentro (se puede tocar en cada paso), formulario de
+opinión y la app a pantalla completa ("Probar la app", o `?app` en la dirección).
 
 En la app de la demo cambian las fuentes de datos:
 
@@ -36,7 +36,6 @@ Para incrustarla en el portfolio:
 <iframe src="https://busnow-demo.pages.dev" width="390" height="844" title="BusNow demo"></iframe>
 ```
 
-Las capturas del recorrido están en `src/demo/tour/screens/`: hay que rehacerlas si cambia la
-interfaz.
+El recorrido abre la app con `?app&embed&start=search|trip|eta|route` (ver `src/demo/embed.ts`).
 
 No fusionar esta rama en `main`.

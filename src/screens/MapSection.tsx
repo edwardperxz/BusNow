@@ -51,6 +51,7 @@ import {
   EMPTY_COORDINATES,
 } from '../features/map/utils/buildMapSegments';
 import { buildTripLegViews, buildTripSummaryView } from '../features/map/trip/tripLegLabels';
+import { DEMO_DESTINATION, DEMO_START } from '../demo/embed';
 import TripSheetCard from '../features/map/components/TripSheetCard';
 import { useTripTimetable } from '../features/map/trip/useTripTimetable';
 import NoRouteModal from '../components/NoRouteModal';
@@ -590,6 +591,20 @@ export default function MapSection({ onClose }: MapSectionProps) {
     }
   }, [getPassengerOrigin, applyDestinationSuggestion, openNoRouteModal, t]);
   retryDestinationRef.current = resolveAndApplyDestination;
+
+  // Demo: el recorrido abre el mapa con un viaje ya calculado.
+  const demoTripOpened = useRef(false);
+  useEffect(() => {
+    if (DEMO_START !== 'trip' || !location || demoTripOpened.current) return;
+    demoTripOpened.current = true;
+    void resolveAndApplyDestination({
+      place_id: `coord:${DEMO_DESTINATION.latitude},${DEMO_DESTINATION.longitude}`,
+      description: DEMO_DESTINATION.name,
+      structured_formatting: { main_text: DEMO_DESTINATION.name, secondary_text: '' },
+      latitude: DEMO_DESTINATION.latitude,
+      longitude: DEMO_DESTINATION.longitude,
+    } as SelectedPlace);
+  }, [location, resolveAndApplyDestination]);
 
   const handleRouteSelect = useCallback((route: RouteSearchResult) => {
     const built = buildRoutePointsFromStops(route.routeStops.map((routeStop) => ({

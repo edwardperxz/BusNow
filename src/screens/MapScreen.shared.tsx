@@ -4,6 +4,7 @@ import { Modal, View, StyleSheet } from 'react-native';
 import { usePreferenceMode } from '../hooks/usePreferenceMode';
 import ETAPanel from '../features/map/components/ETAPanel';
 import MapSection from './MapSection';
+import { DEMO_START } from '../demo/embed';
 
 /**
  * Pantalla principal de mapa/ETA. Renderiza según el modo de visualización elegido por el usuario
@@ -17,7 +18,7 @@ import MapSection from './MapSection';
  */
 export default function MapScreenShared() {
   const { preferenceMode } = usePreferenceMode();
-  const [mapModalVisible, setMapModalVisible] = useState(false);
+  const [mapModalVisible, setMapModalVisible] = useState(DEMO_START === 'search' || DEMO_START === 'trip');
 
   if (preferenceMode === 'map_only') {
     return <MapSection />;

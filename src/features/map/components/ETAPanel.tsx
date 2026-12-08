@@ -26,6 +26,7 @@ import { Brand, CommonStyles } from '../../../styles/colors';
 import { contentWidth, radius, type } from '../../../styles/tokens';
 import AppHeader from '../../../components/ui/AppHeader';
 import { findNearestStop } from '../../../services/supabaseTransport';
+import { DEMO_FEATURED_ROUTE_ID, DEMO_START } from '../../../demo/embed';
 import { encodePolyline } from '../../../utils/polyline';
 import type { MapCoordinate } from '../types';
 import ArrivalAlertControl, { useArrivalAlert } from '../../arrivalAlert/ArrivalAlertControl';
@@ -313,6 +314,17 @@ export default function ETAPanel({ onOpenMap, showExpandButton = false }: ETAPan
     },
     [passedRoutes]
   );
+
+  // Demo: el recorrido abre directamente la cuenta atrás de la ruta destacada.
+  const demoOpened = useRef(false);
+  useEffect(() => {
+    if (DEMO_START !== 'eta' || demoOpened.current) return;
+    const featured = options.find((option) => option.route.id === DEMO_FEATURED_ROUTE_ID);
+    if (featured) {
+      demoOpened.current = true;
+      handleSelectCard(featured);
+    }
+  }, [options, handleSelectCard]);
 
   const currentRoutePassed = currentRouteId ? passedRoutes.has(currentRouteId) : false;
 

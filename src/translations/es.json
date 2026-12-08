@@ -718,6 +718,7 @@
   },
   "demo": {
     "banner": "Demo · buses simulados · ubicación fija en David",
-    "tour": "Ver recorrido"
+    "tour": "Ver recorrido",
+    "feedback": "Dar opinión"
   }
 }

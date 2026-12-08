@@ -718,6 +718,7 @@
   },
   "demo": {
     "banner": "Demo · simulated buses · fixed location in David",
-    "tour": "Watch tour"
+    "tour": "Watch tour",
+    "feedback": "Give feedback"
   }
 }

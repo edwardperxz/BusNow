@@ -36,9 +36,11 @@ import { getLandingScreenForRole } from '../../navigation/landing';
  */
 const DRIVER_ALLOWED_SCREENS: AppScreen[] = ['driver', 'settings', 'faq', 'privacy', 'terms', 'notices', 'support'];
 
+import { DEMO_FEATURED_ROUTE_ID, DEMO_START } from '../../demo/embed';
+
 const CustomTabNavigator: React.FC = () => {
   const { profile, loading, isAnonymous, signOut } = useAuth();
-  const [activeScreen, setActiveScreen] = useState<AppScreen>('map');
+  const [activeScreen, setActiveScreen] = useState<AppScreen>(DEMO_START === 'route' ? 'routes' : 'map');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
   // Pila de historial de navegación: registra las pantallas visitadas para que el
@@ -47,7 +49,9 @@ const CustomTabNavigator: React.FC = () => {
   const [history, setHistory] = useState<AppScreen[]>([]);
   // Ruta pendiente de abrir en detalle: se establece al navegar a 'routes' con un
   // routeId (p. ej. al tocar un favorito) y RoutesScreen la consume una sola vez.
-  const [pendingRouteId, setPendingRouteId] = useState<string | null>(null);
+  const [pendingRouteId, setPendingRouteId] = useState<string | null>(
+    DEMO_START === 'route' ? DEMO_FEATURED_ROUTE_ID : null
+  );
   const { theme } = useSettings();
   const { searchState } = useSearch();
   const { chromeHidden } = useNavChrome();

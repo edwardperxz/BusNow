@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 
 import BrandLogo from '../../components/brand/BrandLogo';
@@ -8,16 +8,32 @@ import { useAppTheme } from '../../hooks/useAppTheme';
 import { useSettings, type Language } from '../../context/SettingsContext';
 import { contentWidth, elevation, radius, spacing, type } from '../../styles/tokens';
 import DemoBanner from '../DemoBanner';
+import { DEMO_EMBED, type DemoStart } from '../embed';
 import FeedbackForm from './FeedbackForm';
 import { TOUR_STEPS, UI } from './content';
 
 type Phase = 'language' | 'tour' | 'feedback' | 'done' | 'app';
 
-/** Proporción de las capturas (780 × 1642). */
-const SCREEN_RATIO = 780 / 1642;
+/** Tamaño de teléfono con el que se dibuja la app dentro del recorrido. */
+const PHONE = { width: 390, height: 780 };
 
 /** Con `?app` en la dirección se entra directo a la app, sin recorrido. */
 const startsInApp = () => /[?&]app\b/.test(globalThis.location?.search ?? '');
+
+/** La app real, usable, situada en el momento que explica el paso. */
+function LiveApp({ start, title }: { start: DemoStart; title: string }) {
+  return (
+    <View style={{ flex: 1, alignSelf: 'stretch' }}>
+      <ActivityIndicator style={StyleSheet.absoluteFill} />
+      {React.createElement('iframe', {
+        key: start,
+        src: `/?app&embed&start=${start}`,
+        title,
+        style: { position: 'relative', width: '100%', height: '100%', border: 0 },
+      })}
+    </View>
+  );
+}
 
 /**
  * Presentación de la demo: idioma, recorrido guiado, opinión y, solo si se quiere, la app.
@@ -39,10 +55,14 @@ export default function DemoExperience({ children }: { children: React.ReactNode
     setPhase('tour');
   };
 
+  if (DEMO_EMBED) {
+    return <>{children}</>;
+  }
+
   if (phase === 'app') {
     return (
       <>
-        <DemoBanner onShowTour={restart} />
+        <DemoBanner onShowTour={restart} onFeedback={() => setPhase('feedback')} />
         {children}
       </>
     );
@@ -100,7 +120,35 @@ export default function DemoExperience({ children }: { children: React.ReactNode
   const steps = TOUR_STEPS[language];
   const step = steps[index];
   const last = index === steps.length - 1;
-  const phoneHeight = wide ? Math.min(height - 190, 680) : Math.max(300, Math.min(height - 400, 560));
+  const live = step.kind === 'live';
+  const scale = Math.min(1, (height - 190) / PHONE.height);
+
+  const copy = (
+    <View style={[styles.copy, wide && live && styles.copyWide, !wide && live && styles.copyCompact]}>
+      {step.kind === 'intro' ? <BrandLogo width={150} /> : null}
+      <Text style={[type.overline, { color: colors.accentText }]}>{step.label}</Text>
+      <Text style={[!wide && live ? type.title : type.display, { color: colors.text }]} accessibilityRole="header">
+        {step.title}
+      </Text>
+      <Text style={[!wide && live ? type.caption : type.body, { color: colors.textMuted }]}>{step.body}</Text>
+      {step.kind === 'live' ? (
+        <Text style={[!wide ? type.caption : type.bodyStrong, styles.tryIt, { color: colors.accentText, backgroundColor: colors.accentSoft }]}>
+          {step.tryIt}
+        </Text>
+      ) : null}
+      {step.kind === 'list'
+        ? step.items.map((item) => (
+            <View key={item.title} style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+              <Ionicons name={item.icon} size={26} color={colors.primaryText} />
+              <View style={{ flex: 1 }}>
+                <Text style={[type.bodyStrong, { color: colors.text }]}>{item.title}</Text>
+                <Text style={[type.caption, { color: colors.textMuted }]}>{item.text}</Text>
+              </View>
+            </View>
+          ))
+        : null}
+    </View>
+  );
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.background }]}>
@@ -113,43 +161,39 @@ export default function DemoExperience({ children }: { children: React.ReactNode
             />
           ))}
         </View>
+        <Pressable onPress={() => setPhase('app')} hitSlop={12} accessibilityRole="button">
+          <Text style={[type.bodyStrong, { color: colors.primaryText }]}>{ui.tryApp}</Text>
+        </Pressable>
         <Pressable onPress={() => setPhase('feedback')} hitSlop={12} accessibilityRole="button">
           <Text style={[type.bodyStrong, { color: colors.primaryText }]}>{ui.skip}</Text>
         </Pressable>
       </View>
 
-      {/* La clave devuelve el desplazamiento arriba al cambiar de paso. */}
-      <ScrollView key={index} style={{ flex: 1 }} contentContainerStyle={styles.scrollCentered}>
-        <View style={[styles.step, wide && step.kind === 'screen' && styles.stepWide]}>
-          <View style={[styles.copy, wide && step.kind === 'screen' && styles.copyWide]}>
-            {step.kind === 'intro' ? <BrandLogo width={150} /> : null}
-            <Text style={[type.overline, { color: colors.accentText }]}>{step.label}</Text>
-            <Text style={[type.display, { color: colors.text }]} accessibilityRole="header">{step.title}</Text>
-            <Text style={[type.body, { color: colors.textMuted }]}>{step.body}</Text>
-            {step.kind === 'list'
-              ? step.items.map((item) => (
-                  <View key={item.title} style={[styles.item, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-                    <Ionicons name={item.icon} size={26} color={colors.primaryText} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[type.bodyStrong, { color: colors.text }]}>{item.title}</Text>
-                      <Text style={[type.caption, { color: colors.textMuted }]}>{item.text}</Text>
-                    </View>
-                  </View>
-                ))
-              : null}
+      {step.kind === 'live' && !wide ? (
+        // En pantallas estrechas la app ocupa todo el hueco, para poder tocarla con comodidad.
+        <View style={{ flex: 1 }}>
+          {copy}
+          <View style={[styles.liveNarrow, { borderColor: colors.border }]}>
+            <LiveApp start={step.start} title={step.title} />
           </View>
-          {step.kind === 'screen' ? (
-            <View style={[styles.phone, elevation.raised, { borderColor: colors.header }]}>
-              <Image
-                source={step.image}
-                style={{ height: phoneHeight, width: phoneHeight * SCREEN_RATIO }}
-                resizeMode="cover"
-                accessibilityLabel={step.title}
-              />
-            </View>
-          ) : null}
         </View>
-      </ScrollView>
+      ) : (
+        // La clave devuelve el desplazamiento arriba al cambiar de paso.
+        <ScrollView key={index} style={{ flex: 1 }} contentContainerStyle={styles.scrollCentered}>
+          <View style={[styles.step, live && styles.stepWide]}>
+            {copy}
+            {step.kind === 'live' ? (
+              <View style={[styles.phone, elevation.raised, { borderColor: colors.header }]}>
+                <View style={{ width: PHONE.width * scale, height: PHONE.height * scale, overflow: 'hidden' }}>
+                  <View style={{ ...PHONE, transform: [{ scale }], transformOrigin: 'top left' }}>
+                    <LiveApp start={step.start} title={step.title} />
+                  </View>
+                </View>
+              </View>
+            ) : null}
+          </View>
+        </ScrollView>
+      )}
 
       <View style={styles.footer}>
         {index > 0 ? (
@@ -194,6 +238,9 @@ const styles = StyleSheet.create({
   stepWide: { maxWidth: contentWidth.list, flexDirection: 'row-reverse', justifyContent: 'center', gap: spacing.xxl },
   copy: { alignSelf: 'stretch', gap: spacing.sm },
   copyWide: { flex: 1, alignSelf: 'center', maxWidth: contentWidth.form },
+  copyCompact: { flexGrow: 0, flexShrink: 0, gap: 2, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
+  tryIt: { padding: spacing.sm, borderRadius: radius.sm },
+  liveNarrow: { flex: 1, borderTopWidth: 1, borderBottomWidth: 1 },
   item: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, padding: spacing.md, borderWidth: 1, borderRadius: radius.md },
   phone: { borderWidth: 8, borderRadius: radius.xl, overflow: 'hidden' },
   footer: {

@@ -17,12 +17,16 @@ import { AuthProvider } from './src/context/AuthContext';
 import { FavoritesProvider } from './src/context/FavoritesContext';
 import AppQueryProvider from './src/providers/AppQueryProvider';
 import DemoExperience from './src/demo/tour/DemoExperience';
+import { DEMO_EMBED } from './src/demo/embed';
 import { configureNotificationHandler } from './src/services/notificationService';
 import { installGlobalErrorHandler } from './src/services/globalErrorHandler';
 // Importado por su efecto secundario: registra la tarea de ubicación en segundo plano del
 // conductor (TaskManager.defineTask) al arranque, incluso si el SO relanza la app en headless
 // para el foreground service.
 import './src/services/driverBackgroundLocation';
+
+// Dentro del recorrido la animación de entrada se repetiría en cada paso.
+const SplashGate = DEMO_EMBED ? React.Fragment : AnimatedSplashGate;
 
 // Antes que nada: un error durante el arranque también tiene que verse.
 installGlobalErrorHandler();
@@ -54,11 +58,11 @@ export default function App() {
                 <FavoritesProvider>
                   <SearchProvider>
                     <NavChromeProvider>
-                      <AnimatedSplashGate>
+                      <SplashGate>
                         <DemoExperience>
                           <CustomTabNavigator />
                         </DemoExperience>
-                      </AnimatedSplashGate>
+                      </SplashGate>
                     </NavChromeProvider>
                     {/* Host de diálogos: dentro de SettingsProvider para heredar el tema, y como
                         último hermano para que su Modal quede por encima de todo lo demás. */}
