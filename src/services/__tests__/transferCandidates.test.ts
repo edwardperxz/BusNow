@@ -165,3 +165,16 @@ test('encadena 2 trasbordos (3 tramos de bus) cuando hace falta para llegar al d
   assert.equal(twoTransferCandidate!.legs.length, 3);
   assert.equal(twoTransferCandidate!.destinationStop.id, 'c1');
 });
+
+test('no se aborda en la última parada de un sentido', async () => {
+  const { boardableStops } = await import('../supabaseTransport');
+  const stops = [{ stopOrder: 1 }, { stopOrder: 3 }, { stopOrder: 2 }];
+  assert.deepEqual(boardableStops(stops).map((stop) => stop.stopOrder), [1, 2]);
+});
+
+test('un tramo sin medición se estima a velocidad interurbana', async () => {
+  const { estimateSegmentSeconds } = await import('../supabaseTransport');
+  // ~39 km en 22 tramos, como David - Boquete: entre 50 y 80 minutos.
+  const minutes = (22 * estimateSegmentSeconds(39000 / 22)) / 60;
+  assert.ok(minutes > 50 && minutes < 80, `${minutes} min`);
+});

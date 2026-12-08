@@ -1,4 +1,5 @@
 import { httpsCallable } from 'firebase/functions';
+import { searchStopPredictions } from './supabaseTransport';
 
 import { fn } from './firebaseApp';
 import { callCallableWithPolicy } from './callableClient';
@@ -661,12 +662,17 @@ async function fetchPlacesFromProviders(
   return providerResults;
 }
 
-export async function searchPlaces(params: {
-  query: string;
-  countryCode: string;
-  location: string;
-  radius: number;
-}): Promise<PlacePrediction[]> {
+/** Destinos sugeridos: primero las paradas propias que coinciden y después los lugares del mapa. */
+export async function searchPlaces(params: PlacesQueryParams): Promise<PlacePrediction[]> {
+  // Sin datos de transporte (o sin conexión) el buscador de lugares sigue funcionando.
+  const [stops, places] = await Promise.all([
+    searchStopPredictions(params.query).catch(() => []),
+    searchExternalPlaces(params),
+  ]);
+  return [...stops, ...places];
+}
+
+async function searchExternalPlaces(params: PlacesQueryParams): Promise<PlacePrediction[]> {
   const normalizedQuery = normalizeQuery(params.query);
   if (!normalizedQuery) {
     return [];

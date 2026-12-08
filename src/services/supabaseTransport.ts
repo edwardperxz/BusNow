@@ -1,3 +1,4 @@
+import { matchStops } from './stopSearch';
 import { supabase } from '../utils/supabase';
 import {
   haversineDistanceMeters,
@@ -142,6 +143,8 @@ export interface TransportGraph {
 // Distancia máxima razonable entre el destino buscado y el trazado de la ruta más cercana.
 // Si ninguna ruta pasa dentro de este radio del destino, no hay una sugerencia útil.
 const DEFAULT_MAX_DESTINATION_DISTANCE_METERS = 4000;
+/** Radio alrededor de la última parada en el que ya no se ofrece abordar sobre el trazado. */
+const END_OF_LINE_METERS = 300;
 
 // Caminata máxima razonable (m) desde la parada de bajada hasta el destino. Gobierna DÓNDE bajarse:
 // - Si la parada más cercana al destino queda dentro de este radio, el destino está prácticamente
@@ -391,6 +394,14 @@ function buildOrderedRouteStops(routeId: string, graph: TransportGraph) {
     .filter((routeStop) => Number.isFinite(routeStop.stop.lat) && Number.isFinite(routeStop.stop.lng));
 }
 
+/**
+ * Duración de un tramo sin tiempo medido en `stop_segments`: marcha a ~40 km/h más la detención en
+ * la parada. Con esto David - Boquete ronda la hora; la fórmula anterior daba dos horas y media.
+ */
+export function estimateSegmentSeconds(distanceMeters: number): number {
+  return distanceMeters / 11 + 25;
+}
+
 function buildPathMetrics(routeStops: TransportRouteStop[], startIndex: number, endIndex: number, segments: TransportStopSegment[]) {
   let approxDurationSeconds = 0;
   let approxDistanceMeters = 0;
@@ -420,7 +431,7 @@ function buildPathMetrics(routeStops: TransportRouteStop[], startIndex: number, 
     );
 
     approxDistanceMeters += fallbackDistance;
-    approxDurationSeconds += Math.max(90, fallbackDistance / 4.5);
+    approxDurationSeconds += estimateSegmentSeconds(fallbackDistance);
   }
 
   return {
@@ -1277,6 +1288,19 @@ export interface FindNearbyBoardingOptionsInput {
  * El resultado se ordena por cercanía al punto de abordaje (más cerca primero). El cálculo del
  * tiempo de llegada del bus se difiere hasta que el usuario selecciona una tarjeta.
  */
+/** Paradas de todas las rutas que coinciden con el texto, para ofrecerlas como destino. */
+export async function searchStopPredictions(query: string) {
+  const graph = await loadTransportGraph();
+  const stops = Array.from(graph.routeStopsByRouteId.values()).flatMap((list) => list.map((item) => item.stop));
+  return matchStops(query, stops, 'Parada de bus');
+}
+
+/** En la última parada solo se baja: no sirve como punto de abordaje de ese sentido. */
+export function boardableStops<T extends { stopOrder: number }>(routeStops: T[]): T[] {
+  const last = Math.max(...routeStops.map((item) => item.stopOrder));
+  return routeStops.filter((item) => item.stopOrder < last);
+}
+
 export async function findNearbyBoardingOptions(
   location: TransportCoordinate,
   options: FindNearbyBoardingOptionsInput = {}
@@ -1293,9 +1317,15 @@ export async function findNearbyBoardingOptions(
   const results: NearbyBoardingOption[] = [];
 
   for (const route of graph.routes) {
-    const routeStops = (graph.routeStopsByRouteId.get(route.id) ?? []).filter(
+    const allStops = (graph.routeStopsByRouteId.get(route.id) ?? []).filter(
       (routeStop) => Number.isFinite(routeStop.stop.lat) && Number.isFinite(routeStop.stop.lng)
     );
+    const routeStops = boardableStops(allStops);
+    const finalStop = allStops.find((routeStop) => !routeStops.includes(routeStop))?.stop;
+    const atEndOfLine = (point: TransportCoordinate) =>
+      Boolean(finalStop) &&
+      haversineDistanceMeters(point, { latitude: Number(finalStop!.lat), longitude: Number(finalStop!.lng) }) <=
+        END_OF_LINE_METERS;
 
     // Parada de abordaje: la parada de ESTA ruta más cercana al usuario (si hay alguna con coords).
     let nearestStop: TransportStop | null = null;
@@ -1332,7 +1362,7 @@ export async function findNearbyBoardingOptions(
     // Sin parada cercana, pero el trazado pasa dentro del radio pequeño: se aborda sobre la ruta.
     if (geometry && routeDistanceMeters <= routeRadius) {
       const projection = nearestPointOnPolyline(location, geometry);
-      if (projection) {
+      if (projection && !atEndOfLine(projection)) {
         results.push({
           route,
           stop: null,
