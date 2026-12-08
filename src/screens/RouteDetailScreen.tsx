@@ -44,6 +44,8 @@ interface RouteDetailScreenProps {
   highlightedStopId?: string | null;
   /** Índice de la ruta en la lista (para color de acento). */
   routeIndex?: number;
+  /** Panel derecho de la vista lista + detalle (escritorio web): no oculta el menú. */
+  embedded?: boolean;
 }
 
 const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
@@ -52,8 +54,9 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
   onBack,
   highlightedStopId = null,
   routeIndex = 0,
+  embedded = false,
 }) => {
-  useHideNavChrome();
+  useHideNavChrome(!embedded);
 
   const { route, loadingRoute, notFound, selectedStop, setSelectedStop, currentTime, error, refetch } =
     useRouteDetailData(routeId, routeProp);

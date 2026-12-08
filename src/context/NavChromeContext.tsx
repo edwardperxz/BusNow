@@ -36,11 +36,12 @@ export const useNavChrome = () => {
  * Oculta el chrome flotante mientras el componente que lo usa esté montado y lo restaura al
  * desmontarse. Úsalo en pantallas con header/back propio.
  */
-export const useHideNavChrome = () => {
+export const useHideNavChrome = (enabled = true) => {
   const { setChromeHidden } = useNavChrome();
 
   React.useEffect(() => {
+    if (!enabled) return undefined;
     setChromeHidden(true);
     return () => setChromeHidden(false);
-  }, [setChromeHidden]);
+  }, [enabled, setChromeHidden]);
 };

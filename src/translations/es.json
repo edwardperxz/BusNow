@@ -299,6 +299,8 @@
     }
   },
   "routes": {
+    "pickRouteTitle": "Elige una ruta",
+    "pickRouteHint": "Verás sus paradas, el mapa y los buses en vivo aquí.",
     "screenTitle": "Rutas de Buses",
     "searchPlaceholder": "Buscar ruta, origen o destino…",
     "oneResult": "1 resultado",

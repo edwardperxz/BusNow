@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Modal, View, StyleSheet } from 'react-native';
+import { Modal, Platform, View, StyleSheet } from 'react-native';
 
 import { usePreferenceMode } from '../hooks/usePreferenceMode';
 import ETAPanel from '../features/map/components/ETAPanel';
 import MapSection from './MapSection';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 
 /**
  * Pantalla principal de mapa/ETA. Renderiza según el modo de visualización elegido por el usuario
@@ -18,8 +19,11 @@ import MapSection from './MapSection';
 export default function MapScreenShared() {
   const { preferenceMode } = usePreferenceMode();
   const [mapModalVisible, setMapModalVisible] = useState(false);
+  const { isDesktop } = useResponsiveLayout();
 
-  if (preferenceMode === 'map_only') {
+  // Escritorio web: la pantalla es horizontal y sobra sitio para el mapa con el buscador y el viaje
+  // en una columna lateral. El panel de ETA a pantalla completa es un formato de teléfono.
+  if (preferenceMode === 'map_only' || (Platform.OS === 'web' && isDesktop)) {
     return <MapSection />;
   }
 

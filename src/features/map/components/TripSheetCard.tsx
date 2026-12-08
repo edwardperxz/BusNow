@@ -66,6 +66,8 @@ interface TripSheetCardProps {
    * pintarse encima.
    */
   compactWidth?: boolean;
+  /** Panel lateral fijo (escritorio web): anclado arriba y a todo el ancho de su columna. */
+  docked?: boolean;
 }
 
 /**
@@ -94,6 +96,7 @@ function TripSheetCard({
   bottomOffset,
   maxHeight,
   compactWidth = false,
+  docked = false,
 }: TripSheetCardProps) {
   const { t } = useSettings();
   const { isSmallPhone, isTablet, isDesktop } = useResponsiveLayout();
@@ -115,7 +118,7 @@ function TripSheetCard({
   // 700 px de ancho para una lista de tramos no se lee bien.
   const pick = <T,>(desktop: T, tablet: T, phone: T): T =>
     isDesktop ? desktop : isTablet ? tablet : phone;
-  const maxWidth = compactWidth ? pick(380, 340, 300) : pick<number | undefined>(440, 420, undefined);
+  const maxWidth = docked ? undefined : compactWidth ? pick(380, 340, 300) : pick<number | undefined>(440, 420, undefined);
 
   // Tope duro de la tarjeta entera; nunca por debajo de la altura colapsada, que el reparto reserva.
   const cardMaxHeight = Math.max(maxHeight, TRIP_CARD_COLLAPSED_HEIGHT);
@@ -138,8 +141,9 @@ function TripSheetCard({
 
   return (
     <MapOverlayContainer
-      zone="bottom-left"
-      bottomOffset={bottomOffset}
+      zone={docked ? 'top-left' : 'bottom-left'}
+      topOffset={docked ? edgeMargin : undefined}
+      bottomOffset={docked ? undefined : bottomOffset}
       // La zona abarca todo el ancho: sin `box-none` se tragaría los gestos del mapa a los lados de
       // la tarjeta en tablet/escritorio, donde el panel sí se topa antes del borde.
       style={{ left: edgeMargin, right: edgeMargin, pointerEvents: 'box-none' }}

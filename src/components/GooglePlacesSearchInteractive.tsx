@@ -67,6 +67,8 @@ interface GooglePlacesSearchProps {
   onSearchStateChange?: (state: 'hidden' | 'neutral' | 'expanded') => void;
   // El usuario está arrastrando el mapa: colapsar el sheet (auto-hide estilo Waze).
   mapInteracting?: boolean;
+  /** Panel lateral fijo (escritorio web): ocupa todo el alto de su columna, sin arrastre ni hoja. */
+  docked?: boolean;
   // Dirección del punto tocado como origen en Modo 2 (subtítulo de la barra).
   originLabel?: string | null;
   // Si ya hay un destino fijado (controla placeholder y borrado en Modo 2).
@@ -181,6 +183,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   radius = 50000,
   onSearchStateChange,
   mapInteracting = false,
+  docked = false,
   originLabel = null,
   hasDestination = false,
   onClearSelection,
@@ -322,7 +325,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   // (no un gesto manual del usuario sobre el sheet).
   const autoCollapsedFromRef = useRef<SheetState | null>(null);
   useEffect(() => {
-    if (mapInteracting) {
+    if (mapInteracting && !docked) {
       if (sheetStateRef.current !== 'hidden' && autoCollapsedFromRef.current === null) {
         autoCollapsedFromRef.current = sheetStateRef.current;
         goToState('hidden');
@@ -332,7 +335,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
       autoCollapsedFromRef.current = null;
       goToState(restoreTo);
     }
-  }, [mapInteracting, goToState]);
+  }, [mapInteracting, docked, goToState]);
 
   // Reposiciona SIN salto cuando cambian las dimensiones (p. ej. al rotar el dispositivo).
   // No re-anima en cambios de estado: de eso se encarga goToState.
@@ -740,12 +743,14 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
     <Animated.View
       style={[
         styles.container,
-        {
-          height: sheetHeight,
-          transform: [{ translateY: clampedTranslateY }],
-          backgroundColor: colors.white,
-          paddingBottom: insets.bottom > 0 ? Math.max(6, insets.bottom - 2) : 0,
-        },
+        docked
+          ? [styles.containerDocked, { backgroundColor: colors.white, borderColor: colors.gray200 }]
+          : {
+              height: sheetHeight,
+              transform: [{ translateY: clampedTranslateY }],
+              backgroundColor: colors.white,
+              paddingBottom: insets.bottom > 0 ? Math.max(6, insets.bottom - 2) : 0,
+            },
       ]}
     >
       {/* Zona de arrastre: handle + tabs + input. Arrastrar aquí mueve el sheet;
@@ -756,7 +761,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
         activeOffsetY={[-DRAG_ACTIVATION_THRESHOLD, DRAG_ACTIVATION_THRESHOLD]}
       >
         <Animated.View>
-          <TouchableOpacity
+          {docked ? <View style={styles.dockedTopSpace} /> : <TouchableOpacity
             style={styles.dragHandle}
             onPress={handleDragBarPress}
             activeOpacity={0.5}
@@ -766,7 +771,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
             accessibilityHint={t('map.adjustPanelHint')}
           >
             <View style={[styles.dragIndicator, { backgroundColor: colors.gray300 }]} />
-          </TouchableOpacity>
+          </TouchableOpacity>}
 
         <View style={styles.searchContainer}>
           <View style={[styles.modeTabs, { backgroundColor: colors.surfaceAlt }]}>
@@ -855,8 +860,8 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
 
       {/* Contenido: se desvanece/clip al contraer y no interfiere con el drag del sheet. */}
       <Animated.View
-        style={[styles.expandedArea, { opacity: contentOpacity }]}
-        pointerEvents={sheetState === 'hidden' ? 'none' : 'auto'}
+        style={[styles.expandedArea, { opacity: docked ? 1 : contentOpacity }]}
+        pointerEvents={sheetState === 'hidden' && !docked ? 'none' : 'auto'}
       >
         {panelMode === 'destination' && (
           <TouchableOpacity
@@ -1005,6 +1010,20 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.14,
     shadowRadius: 12,
     elevation: 12,
+  },
+  containerDocked: {
+    top: 0,
+    bottom: 0,
+    maxWidth: undefined,
+    marginHorizontal: 0,
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    borderRightWidth: 1,
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  dockedTopSpace: {
+    height: 16,
   },
   expandedArea: {
     flex: 1,
