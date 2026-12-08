@@ -169,7 +169,7 @@ export default function RoutesScreen({
                 ? t('routes.oneResult')
                 : t('routes.manyResults').replace('{count}', String(filteredRoutes.length))}
             </Text>
-          ) : null
+          ) : undefined
         }
         ListEmptyComponent={emptyContent}
         refreshControl={

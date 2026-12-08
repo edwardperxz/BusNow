@@ -217,7 +217,7 @@ const GooglePlacesSearchInteractive: React.FC<GooglePlacesSearchProps> = ({
   const retryRef = useRef<() => void>(() => {});
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(null);
 
-  const textInputRef = useRef<TextInput>(null);
+  const textInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Secuencia de búsqueda: al escribir rápido, una respuesta lenta antigua no debe sobrescribir
   // los resultados de una búsqueda más reciente. Solo se pinta la respuesta cuyo id sigue vigente.

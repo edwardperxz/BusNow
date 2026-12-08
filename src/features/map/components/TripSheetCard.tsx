@@ -89,7 +89,7 @@ function TripSheetCard({
 }: TripSheetCardProps) {
   const { t } = useSettings();
   const { isSmallPhone, isTablet, isDesktop } = useResponsiveLayout();
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const rowOffsetsRef = useRef<Record<string, number>>({});
   // Alto real de la cabecera (ETA + botones). Varía con el estado del ETA —«sin buses» ocupa dos
   // renglones, un ETA en vivo cuatro—, así que estimarlo con una constante era justo lo que hacía

@@ -40,7 +40,7 @@ export function MapOverlayContainer({
 }: MapOverlayContainerProps) {
   if (hidden) return null;
 
-  const zoneStyle: ViewStyle = {
+  const zoneStyle: { -readonly [K in keyof ViewStyle]: ViewStyle[K] } = {
     position: 'absolute',
     zIndex: Z_LAYERS.infoPanels,
   };

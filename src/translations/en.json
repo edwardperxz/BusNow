@@ -48,7 +48,8 @@
     "displayMode_map_only_desc": "Explore routes, stops and buses on the map",
     "displayMode_both_title": "Both",
     "displayMode_both_desc": "Arrival times and map when you need it",
-    "sectionAbout": "About BusNow"
+    "sectionAbout": "About BusNow",
+    "createdBy": "Created by edwardcode"
   },
   "eta": {
     "title": "When is your bus coming?",

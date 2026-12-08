@@ -48,7 +48,8 @@
     "displayMode_map_only_desc": "Explora rutas, paradas y buses en el mapa",
     "displayMode_both_title": "Ambos",
     "displayMode_both_desc": "Tiempo de llegada y mapa cuando lo necesites",
-    "sectionAbout": "Acerca de BusNow"
+    "sectionAbout": "Acerca de BusNow",
+    "createdBy": "Creado por edwardcode"
   },
   "eta": {
     "title": "¿Cuándo llega tu bus?",
