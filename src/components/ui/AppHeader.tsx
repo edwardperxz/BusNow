@@ -6,6 +6,7 @@ import { useAppTheme } from '../../hooks/useAppTheme';
 import { useResponsiveLayout } from '../../hooks/useResponsiveLayout';
 import { useSettings } from '../../context/SettingsContext';
 import { contentWidth, radius, spacing, type } from '../../styles/tokens';
+import { useWideWeb } from '../../hooks/useWideWeb';
 import IconButton from './IconButton';
 import RouteStripe from './RouteStripe';
 
@@ -25,6 +26,19 @@ interface AppHeaderProps {
   children?: React.ReactNode;
 }
 
+/**
+ * En la web ancha la marca ya está en la barra de navegación superior, así que las cabeceras de
+ * página sin contenido propio (buscador, resumen de la ruta) pasan a ser un título sobre el fondo de
+ * la página: dos franjas verdes seguidas se leían como una sola cabecera gigante.
+ */
+export function useAppHeaderTone(hasChildren = false) {
+  const { colors } = useAppTheme();
+  const light = useWideWeb() && !hasChildren;
+  return light
+    ? { light, background: colors.background, text: colors.text, muted: colors.textMuted, control: colors.surfaceAlt, onControl: colors.primaryText }
+    : { light, background: colors.header, text: colors.onHeader, muted: colors.onHeaderMuted, control: colors.headerControl, onControl: colors.onHeader };
+}
+
 /** Cabecera de marca común a todas las pantallas que no son el mapa. */
 export default function AppHeader({
   title,
@@ -37,8 +51,8 @@ export default function AppHeader({
   maxWidth = contentWidth.reading,
   children,
 }: AppHeaderProps) {
-  const { colors } = useAppTheme();
   const { t } = useSettings();
+  const tone = useAppHeaderTone(Boolean(children));
   const { horizontalPadding } = useResponsiveLayout();
   const insets = useSafeAreaInsets();
 
@@ -46,30 +60,31 @@ export default function AppHeader({
     <View
       style={[
         styles.header,
+        tone.light && styles.headerLight,
         {
-          backgroundColor: colors.header,
-          paddingTop: insets.top + spacing.sm,
+          backgroundColor: tone.background,
+          paddingTop: insets.top + (tone.light ? spacing.lg : spacing.sm),
           paddingLeft: insets.left,
           paddingRight: insets.right,
         },
       ]}
     >
-      <StatusBar style="light" />
+      {tone.light ? null : <StatusBar style="light" />}
       <View style={[styles.column, { maxWidth, paddingHorizontal: horizontalPadding }]}>
         <View style={styles.row}>
           {onBack ? (
-            <IconButton icon="chevron-back" label={backLabel ?? t('common.back')} onPress={onBack} color={colors.onHeader} backgroundColor={colors.headerControl} />
+            <IconButton icon="chevron-back" label={backLabel ?? t('common.back')} onPress={onBack} color={tone.onControl} backgroundColor={tone.control} />
           ) : onMenu ? (
-            <IconButton icon="menu" label={t('common.openMenu')} onPress={onMenu} color={colors.onHeader} backgroundColor={colors.headerControl} />
+            <IconButton icon="menu" label={t('common.openMenu')} onPress={onMenu} color={tone.onControl} backgroundColor={tone.control} />
           ) : reserveLeading ? (
             <View style={styles.leadingSpace} />
           ) : null}
           <View style={styles.titles}>
-            <Text style={[type.title, { color: colors.onHeader }]} numberOfLines={2} accessibilityRole="header">
+            <Text style={[type.title, { color: tone.text }]} numberOfLines={2} accessibilityRole="header">
               {title}
             </Text>
             {subtitle ? (
-              <Text style={[type.caption, { color: colors.onHeaderMuted }]} numberOfLines={2}>
+              <Text style={[type.caption, { color: tone.muted }]} numberOfLines={2}>
                 {subtitle}
               </Text>
             ) : null}
@@ -88,6 +103,11 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: radius.xl,
     borderBottomRightRadius: radius.xl,
     paddingBottom: spacing.md,
+  },
+  headerLight: {
+    borderBottomLeftRadius: 0,
+    borderBottomRightRadius: 0,
+    paddingBottom: spacing.sm,
   },
   column: { width: '100%', alignSelf: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },

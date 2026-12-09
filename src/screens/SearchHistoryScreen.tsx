@@ -12,7 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
-import AppHeader from '../components/ui/AppHeader';
+import AppHeader, { useAppHeaderTone } from '../components/ui/AppHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { SkeletonList } from '../components/ui/Skeletons';
 import IconButton from '../components/ui/IconButton';
@@ -77,6 +77,7 @@ function formatTime(isoDate: string, language: string): string {
 export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenProps) {
   const { theme, t, language } = useSettings();
   const colors = getTheme(theme === 'dark');
+  const headerTone = useAppHeaderTone();
   const { profile, isAnonymous } = useAuth();
   const uid = !isAnonymous && profile ? profile.uid : null;
   const { horizontalPadding } = useResponsiveLayout();
@@ -298,8 +299,8 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
               icon="trash-outline"
               label={t('searchHistory.clear')}
               onPress={handleClearHistory}
-              color={colors.onHeader}
-              backgroundColor={colors.headerControl}
+              color={headerTone.onControl}
+              backgroundColor={headerTone.control}
             />
           ) : null
         }
