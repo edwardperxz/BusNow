@@ -11,6 +11,7 @@ import { getDeviceId } from '../utils/deviceId';
 import { DEMO_MODE } from '../demo/demoConfig';
 import { useDynamicETA } from '../hooks/useDynamicETA';
 import { useAppTheme } from '../hooks/useAppTheme';
+import { sidePaneWidth, useWideWeb } from '../hooks/useWideWeb';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import { useMapOverlayState } from '../hooks/useMapOverlayState';
 import MapControlsPanel from '../features/map/components/MapControlsPanel';
@@ -115,7 +116,7 @@ function buildRoutePointsFromStops(
 export default function MapSection({ onClose }: MapSectionProps) {
   const { colors } = useAppTheme();
   const { t, theme } = useSettings();
-  const { height: windowHeight, isSmallPhone, isTablet, isDesktop, isLandscape } = useResponsiveLayout();
+  const { width: windowWidth, height: windowHeight, isSmallPhone, isTablet, isDesktop, isLandscape } = useResponsiveLayout();
   const overlayState = useMapOverlayState();
   const { setSearchState } = useSearch();
   const { profile, isAnonymous } = useAuth();
@@ -978,9 +979,7 @@ export default function MapSection({ onClose }: MapSectionProps) {
   const overlayAreaHeight = mapAreaHeight > 0 ? mapAreaHeight : windowHeight;
   // Escritorio web: pantalla horizontal, así que buscador y viaje van en una columna lateral fija y
   // el mapa ocupa el resto, en lugar de apilar una hoja móvil sobre el mapa.
-  const isWideWeb = Platform.OS === 'web' && isDesktop;
-  // Sin botón de cierre (modo mapa) el botón de menú flota sobre la esquina superior izquierda.
-  const sideTopSpace = onClose ? 0 : SIDE_TOP_SPACE;
+  const isWideWeb = useWideWeb();
 
   // --- Reparto vertical de la pantalla, de arriba abajo y sin solapes ---
   // 1) columna de controles (arriba, medida)  2) tarjeta de viaje  3) buscador.
@@ -1161,7 +1160,7 @@ export default function MapSection({ onClose }: MapSectionProps) {
             alternatives={etaAlternatives}
             onSelectAlternative={handleSelectAlternative}
             bottomOffset={tripCardBottomOffset}
-            maxHeight={isWideWeb ? Math.max(0, overlayAreaHeight - sideTopSpace - edgeMargin * 2) : tripCardMaxHeight}
+            maxHeight={isWideWeb ? Math.max(0, overlayAreaHeight - edgeMargin * 2) : tripCardMaxHeight}
             compactWidth={tripCardNeedsCompactWidth}
             docked={isWideWeb}
           />
@@ -1196,8 +1195,8 @@ export default function MapSection({ onClose }: MapSectionProps) {
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
       <View style={isWideWeb ? styles.wideRow : styles.fill}>
       {isWideWeb ? (
-        <View style={[styles.sidePanel, { backgroundColor: colors.white, borderColor: colors.gray200 }]}>
-          <View style={[styles.sideContent, { marginTop: sideTopSpace }]}>{hasSelection ? tripCard : searchPanel}</View>
+        <View style={[styles.sidePanel, { width: sidePaneWidth(windowWidth),  backgroundColor: colors.white, borderColor: colors.gray200 }]}>
+          <View style={styles.sideContent}>{hasSelection ? tripCard : searchPanel}</View>
         </View>
       ) : null}
       <View style={styles.mapContainer} onLayout={handleMapAreaLayout}>
@@ -1291,9 +1290,6 @@ export default function MapSection({ onClose }: MapSectionProps) {
   );
 }
 
-// Hueco superior de la columna lateral: ahí queda el botón de menú, que flota sobre la esquina.
-const SIDE_TOP_SPACE = 72;
-const SIDE_PANEL_WIDTH = 420;
 
 const styles = StyleSheet.create({
   fill: {
@@ -1304,7 +1300,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
   },
   sidePanel: {
-    width: SIDE_PANEL_WIDTH,
     borderRightWidth: 1,
     zIndex: 5,
   },
