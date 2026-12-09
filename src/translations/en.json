@@ -266,7 +266,7 @@
     "registerOptionalHint": "An account is optional and free: it keeps your favorites across your devices.",
     "guestBadge": "Guest",
     "guestSubtitle": "You're using BusNow without an account",
-    "continueWithoutAccount": "Try as a guest (20 uses)",
+    "continueWithoutAccount": "Continue as a guest",
     "forgotPassword": "Forgot your password?",
     "resetEmailSentTitle": "Email sent",
     "resetEmailSent": "We sent you a link to reset your password. Check your inbox.",
