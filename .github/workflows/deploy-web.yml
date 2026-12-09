@@ -1,0 +1,67 @@
+name: Publicar web
+
+# Publica la web de pasajeros en https://busnow-app.pages.dev cada vez que cambia `main`
+# (mismos pasos que publicar-web.sh). También se puede lanzar a mano desde la pestaña Actions.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicar-web
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      PROJECT: busnow-app
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+
+      # Solo las variables públicas de la app (EXPO_PUBLIC_*): Expo las mete en la web compilada.
+      # Las claves de servidor no deben guardarse en este secreto.
+      - name: Configuración de la web
+        env:
+          WEB_ENV: ${{ secrets.WEB_ENV }}
+        run: |
+          if [ -z "$WEB_ENV" ]; then echo "Falta el secreto WEB_ENV"; exit 1; fi
+          printf '%s\n' "$WEB_ENV" | tr -d '\r' | grep -E '^EXPO_PUBLIC_' | grep -v '^EXPO_PUBLIC_FIREBASE_APPCHECK_DEBUG_TOKEN=' > .env
+
+      - name: Compilar
+        run: |
+          EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_DEMO_MODE=false EXPO_PUBLIC_ENABLE_TEST_FEATURES=false \
+          EXPO_PUBLIC_FIREBASE_APPCHECK_DEBUG_TOKEN= npx expo export -p web --clear --output-dir out/web
+
+      - name: Preparar para Cloudflare Pages
+        run: |
+          # Pages no sube carpetas "node_modules" y Expo deja ahí fuentes e iconos: se renombran.
+          if [ -d out/web/assets/node_modules ]; then
+            mv out/web/assets/node_modules out/web/assets/vendor
+            find out/web/_expo -name '*.js' -exec sed -i 's#assets/node_modules/#assets/vendor/#g' {} +
+            for js in out/web/_expo/static/js/web/*.js; do
+              new="${js%.js}-pages.js"
+              mv "$js" "$new"
+              sed -i "s#$(basename "$js")#$(basename "$new")#g" out/web/index.html
+            done
+          fi
+          printf '/*\n  X-Content-Type-Options: nosniff\n  X-Frame-Options: DENY\n  Referrer-Policy: strict-origin-when-cross-origin\n' > out/web/_headers
+
+      - name: Publicar
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          cd out
+          npx --yes wrangler@4 pages deploy web --project-name "$PROJECT" --branch main
+          echo "Publicado: https://$PROJECT.pages.dev"
