@@ -158,7 +158,13 @@ export default function RoutesScreen({
         keyExtractor={(route) => route.id}
         renderItem={({ item, index }) => (
           <View style={columns > 1 ? styles.cell : undefined}>
-            <RouteCard route={item} index={index} colors={colors} onPress={handleRoutePress} />
+            <RouteCard
+              route={item}
+              index={index}
+              colors={colors}
+              onPress={handleRoutePress}
+              selected={isWideWeb && showRouteDetail && item.id === selectedRoute}
+            />
           </View>
         )}
         columnWrapperStyle={columns > 1 ? styles.columnGap : undefined}

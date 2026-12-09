@@ -50,6 +50,13 @@ export default function DesktopNavBar({
       );
   const [primary, ...rest] = sections;
   const secondary = rest.flatMap((section) => section.items);
+  // El invitado no tiene sección de cuenta, pero Configuración (idioma, tema) debe seguir a mano,
+  // igual que en el engranaje del menú del teléfono.
+  if (!secondary.some((item) => item.key === 'settings')) {
+    const at = secondary.findIndex((item) => item.key === 'login' || item.key === 'logout');
+    const settings: NavItem = { key: 'settings', label: 'settings', icon: 'settings-outline' };
+    secondary.splice(at < 0 ? secondary.length : at, 0, settings);
+  }
 
   const labelFor = (item: NavItem) => {
     const key = navLabelKey(item.key, isInDriverMode);
@@ -63,8 +70,10 @@ export default function DesktopNavBar({
   };
 
   const renderItem = (item: NavItem, showLabel: boolean) => {
-    const active = item.key === activeItem;
-    const isLogin = item.key === 'login';
+    // La pantalla de acceso se llama 'auth'; en la barra la representa "Iniciar sesión".
+    const active = item.key === activeItem || (item.key === 'login' && activeItem === 'auth');
+    // Destacado en ámbar mientras no se esté ya en la pantalla de acceso.
+    const isLogin = item.key === 'login' && !active;
     const label = labelFor(item);
     return (
       <Pressable
@@ -122,7 +131,7 @@ export default function DesktopNavBar({
       <View style={styles.group}>
         {secondary.map((item) =>
           // Iniciar sesión siempre se lee entero: es la acción principal para un invitado.
-          renderItem(item, item.key === 'login' || !compact)
+          renderItem(item, item.key === 'login' || (!compact && !(isAnonymous && item.key === 'settings')))
         )}
       </View>
     </View>

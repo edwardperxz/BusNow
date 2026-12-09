@@ -12,9 +12,11 @@ interface RouteCardProps {
   index: number;
   colors: ReturnType<typeof getTheme>;
   onPress: (routeId: string) => void;
+  /** Ruta abierta en el panel de detalle (vista lista + detalle de la web ancha). */
+  selected?: boolean;
 }
 
-function RouteCard({ route, index, colors, onPress }: RouteCardProps) {
+function RouteCard({ route, index, colors, onPress, selected = false }: RouteCardProps) {
   const { t } = useSettings();
   const accent = getRouteColor(index + 1, colors);
   const statusColor = getRouteStatusColor(route.status, colors);
@@ -35,9 +37,14 @@ function RouteCard({ route, index, colors, onPress }: RouteCardProps) {
       style={({ pressed }) => [
         styles.card,
         elevation.card,
-        { backgroundColor: colors.surface, borderColor: pressed ? accent : colors.border },
+        {
+          backgroundColor: selected ? colors.primarySoft : colors.surface,
+          borderColor: pressed || selected ? accent : colors.border,
+          borderWidth: selected ? 2 : undefined,
+        },
       ]}
       accessibilityRole="button"
+      accessibilityState={{ selected }}
       accessibilityLabel={`${route.name}. ${route.origin} - ${route.destination}. ${statusText}`}
     >
       <View style={styles.top}>
