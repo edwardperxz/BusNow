@@ -54,7 +54,7 @@ const CustomTabNavigator: React.FC = () => {
   const [pendingRouteId, setPendingRouteId] = useState<string | null>(null);
   const { theme } = useSettings();
   const { searchState } = useSearch();
-  const { chromeHidden } = useNavChrome();
+  const { chromeHidden, navLocked } = useNavChrome();
   const colors = getTheme(theme === 'dark');
   const lastRedirectedUid = React.useRef<string | null>(null);
 
@@ -363,6 +363,7 @@ const CustomTabNavigator: React.FC = () => {
           driverMode={driverMode}
           onExitDriverMode={exitDriverMode}
           onLogout={handleLogout}
+          locked={navLocked}
         />
       ) : null}
       {/* Contenido de la pantalla */}

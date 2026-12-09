@@ -20,6 +20,7 @@ import EmptyState from '../components/ui/EmptyState';
 import { contentWidth } from '../styles/tokens';
 import { useAuth } from '../context/AuthContext';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { useWideWeb } from '../hooks/useWideWeb';
 import { AppNavigation } from '../types/navigation';
 import { clearLocalUserData, deleteCurrentAccount } from '../services/accountDeletion';
 import { getDeletionErrorKey } from '../services/accountDeletionRules';
@@ -33,6 +34,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
   const colors = getTheme(theme === 'dark');
   const { user, profile, isAnonymous, signOut, continueAsGuest, updateProfile, resetPassword } = useAuth();
   const { horizontalPadding } = useResponsiveLayout();
+  const wideWeb = useWideWeb();
 
   const [editingName, setEditingName] = useState(false);
   const [nameValue, setNameValue] = useState('');
@@ -206,19 +208,29 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['bottom']}>
-      <AppHeader title={t('profile.title')} onBack={handleBack} />
+      <AppHeader
+        title={t('profile.title')}
+        onBack={wideWeb ? undefined : handleBack}
+        maxWidth={wideWeb ? contentWidth.list : undefined}
+      />
 
       {isAnonymous || !profile ? (
         renderAnonymous()
       ) : (
         <KeyboardAvoidingView style={styles.container} behavior="padding">
         <ScrollView
-          contentContainerStyle={[styles.scrollContent, { paddingHorizontal: horizontalPadding }]}
+          contentContainerStyle={[styles.scrollContent, wideWeb && styles.scrollContentWide, { paddingHorizontal: horizontalPadding }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Avatar + name */}
-          <View style={styles.avatarSection}>
+          {/* En la web ancha la identidad queda fija en una tarjeta a la izquierda y los datos a la derecha. */}
+          <View style={wideWeb ? styles.columns : undefined}>
+          <View
+            style={[
+              styles.avatarSection,
+              wideWeb && [styles.avatarSectionWide, { backgroundColor: colors.surface, borderColor: colors.border }],
+            ]}
+          >
             <View style={[styles.avatarCircle, { backgroundColor: colors.primary }]}>
               <Text style={styles.avatarText}>{getInitial()}</Text>
             </View>
@@ -233,6 +245,7 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
             </View>
           </View>
 
+          <View style={wideWeb ? styles.mainColumn : undefined}>
           {/* Personal Info */}
           <View style={styles.section}>
             <Text style={[styles.sectionTitle, { color: colors.textMuted }]}>
@@ -493,6 +506,8 @@ export default function ProfileScreen({ navigation }: ProfileScreenProps) {
               </TouchableOpacity>
             )}
           </View>
+          </View>
+          </View>
 
           {/* Bottom spacing */}
           <View style={{ height: 24 }} />
@@ -513,6 +528,26 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingTop: 16,
     paddingBottom: 24,
+  },
+  scrollContentWide: {
+    maxWidth: contentWidth.list,
+  },
+  columns: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 24,
+  },
+  avatarSectionWide: {
+    width: 280,
+    marginVertical: 0,
+    paddingVertical: 32,
+    paddingHorizontal: 16,
+    borderWidth: 1,
+    borderRadius: 16,
+  },
+  mainColumn: {
+    flex: 1,
+    minWidth: 0,
   },
   editHint: {
     ...CommonStyles.typography.small,

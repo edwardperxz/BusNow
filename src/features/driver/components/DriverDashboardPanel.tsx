@@ -11,6 +11,8 @@ import {
 import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useLockNav } from '../../../context/NavChromeContext';
+import { useWideWeb } from '../../../hooks/useWideWeb';
 import AppHeader from '../../../components/ui/AppHeader';
 import { contentWidth, type } from '../../../styles/tokens';
 import { getTheme } from '../../../styles/colors';
@@ -535,6 +537,10 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
     );
   };
 
+  // En la web ancha la barra superior siempre está visible: se desactiva mientras dure el servicio.
+  useLockNav(isTracking);
+  const wideWeb = useWideWeb();
+
   const selectedRoute = routes.find((r) => r.id === selectedRouteId);
   const statusColor = isTracking ? colors.busActive : colors.busInactive;
 
@@ -665,7 +671,8 @@ export default function DriverDashboardPanel({ onExitDriverMode, onOpenMenu }: D
 
         {/* Con el servicio activo se oculta la salida del modo conductor: hay que detener
             el servicio primero. */}
-        {onExitDriverMode && !isTracking && (
+        {/* En la web ancha la salida ya está en la barra superior. */}
+        {onExitDriverMode && !isTracking && !wideWeb && (
           <TouchableOpacity style={styles.exitButton} onPress={handleExitMode} activeOpacity={0.7}>
             <Ionicons name="exit-outline" size={16} color={colors.gray500} style={{ marginRight: 6 }} />
             <Text style={[styles.exitButtonText, { color: colors.gray500 }]}>{t('driver.exitMode')}</Text>

@@ -292,7 +292,7 @@ export default function SearchHistoryScreen({ navigation }: SearchHistoryScreenP
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['bottom']}>
       <AppHeader
         title={t('searchHistory.title')}
-        onBack={() => (navigation.goBack ? navigation.goBack() : navigation.navigate('home'))}
+        onBack={headerTone.light ? undefined : () => (navigation.goBack ? navigation.goBack() : navigation.navigate('home'))}
         right={
           entries.length > 0 ? (
             <IconButton

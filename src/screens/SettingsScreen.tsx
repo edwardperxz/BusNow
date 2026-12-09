@@ -12,6 +12,8 @@ import { useAuth } from '../context/AuthContext';
 import { AppNavigation } from '../types/navigation';
 import AppHeader from '../components/ui/AppHeader';
 import { contentWidth } from '../styles/tokens';
+import { useWideWeb } from '../hooks/useWideWeb';
+import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
 import SettingsGroup from '../features/settings/components/SettingsGroup';
 import SettingsRow from '../features/settings/components/SettingsRow';
 import { SUPPORT_EMAIL } from '../features/settings/content/legal';
@@ -30,6 +32,8 @@ const COPYRIGHT_YEAR = new Date().getFullYear();
 
 export default function SettingsScreen({ navigation }: SettingsScreenProps) {
   const { language, theme, preferenceMode, setLanguage, setTheme, setPreferenceMode, t } = useSettings();
+  const wideWeb = useWideWeb();
+  const { horizontalPadding } = useResponsiveLayout();
   const { colors } = useAppTheme();
 
   // Opciones del selector de modo de visualización (icono + color por modo).
@@ -125,20 +129,51 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     ]);
   };
 
+  // En la web ancha va en la columna izquierda, que si no queda mucho más corta que la derecha.
+  const legalGroup = (
+    <SettingsGroup colors={colors} title={t('settings.sectionLegal')}>
+      <SettingsRow
+        colors={colors}
+        icon="shield-checkmark-outline"
+        iconColor={colors.primaryText}
+        title={t('settings.privacyPolicy')}
+        variant="nav"
+        onPress={() => navigation.navigate('privacy')}
+      />
+      <SettingsRow
+        colors={colors}
+        icon="document-text-outline"
+        iconColor={colors.primaryText}
+        title={t('settings.terms')}
+        variant="nav"
+        onPress={() => navigation.navigate('terms')}
+        isLast
+      />
+    </SettingsGroup>
+  );
+
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['bottom']}>
-      <AppHeader title={t('settings.title')} onBack={() => (navigation.goBack ? navigation.goBack() : navigation.navigate('map'))} />
+      <AppHeader
+        title={t('settings.title')}
+        onBack={wideWeb ? undefined : () => (navigation.goBack ? navigation.goBack() : navigation.navigate('map'))}
+        maxWidth={wideWeb ? contentWidth.list : undefined}
+      />
 
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={{
-          paddingHorizontal: CommonStyles.spacing.md,
+          paddingHorizontal: wideWeb ? horizontalPadding : CommonStyles.spacing.md,
           paddingTop: CommonStyles.spacing.lg,
           paddingBottom: CommonStyles.spacing.xxl,
-          width: '100%', maxWidth: contentWidth.reading, alignSelf: 'center',
+          width: '100%', maxWidth: wideWeb ? contentWidth.list : contentWidth.reading, alignSelf: 'center',
         }}
       >
-        {/* PANTALLA DE INICIO */}
+        <View style={wideWeb ? styles.columns : undefined}>
+        <View style={wideWeb ? styles.column : undefined}>
+        {/* PANTALLA DE INICIO: en la web ancha el mapa siempre va con su panel lateral, así que
+            elegir entre mapa y tiempos de llegada no cambiaría nada. */}
+        {wideWeb ? null : (
         <SettingsGroup
           colors={colors}
           title={t('settings.sectionDisplayMode')}
@@ -159,6 +194,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             />
           ))}
         </SettingsGroup>
+        )}
 
         {/* PREFERENCIAS */}
         <SettingsGroup colors={colors} title={t('settings.sectionPreferences')}>
@@ -202,6 +238,9 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           ) : null}
         </SettingsGroup>
 
+        {wideWeb ? legalGroup : null}
+        </View>
+        <View style={wideWeb ? styles.column : undefined}>
         {/* CUENTA (solo autenticado) */}
         {!isAnonymous ? (
           <SettingsGroup colors={colors} title={t('settings.sectionAccount')}>
@@ -268,26 +307,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           />
         </SettingsGroup>
 
-        {/* PRIVACIDAD Y LEGAL */}
-        <SettingsGroup colors={colors} title={t('settings.sectionLegal')}>
-          <SettingsRow
-            colors={colors}
-            icon="shield-checkmark-outline"
-            iconColor={colors.primaryText}
-            title={t('settings.privacyPolicy')}
-            variant="nav"
-            onPress={() => navigation.navigate('privacy')}
-          />
-          <SettingsRow
-            colors={colors}
-            icon="document-text-outline"
-            iconColor={colors.primaryText}
-            title={t('settings.terms')}
-            variant="nav"
-            onPress={() => navigation.navigate('terms')}
-            isLast
-          />
-        </SettingsGroup>
+        {wideWeb ? null : legalGroup}
 
         {/* ACERCA DE */}
         <View style={styles.about}>
@@ -302,12 +322,16 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           <Text style={[styles.aboutMeta, { color: colors.textMuted }]}>{`© ${COPYRIGHT_YEAR} BusNow Team`}</Text>
           <Text style={[styles.aboutMeta, { color: colors.textMuted }]}>{t('settings.createdBy')}</Text>
         </View>
+        </View>
+        </View>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  columns: { flexDirection: 'row', alignItems: 'flex-start', gap: CommonStyles.spacing.lg },
+  column: { flex: 1, minWidth: 0 },
   about: {
     alignItems: 'center',
     paddingVertical: CommonStyles.spacing.lg,
