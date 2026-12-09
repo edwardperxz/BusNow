@@ -10,15 +10,23 @@ interface NavChromeContextType {
   chromeHidden: boolean;
   /** Marca/desmarca la ocultación del chrome. */
   setChromeHidden: (hidden: boolean) => void;
+  /**
+   * true mientras una pantalla no deja salir de ella (el conductor con el servicio activo). En el
+   * móvil basta con ocultar el botón de menú; en la web ancha la barra superior está siempre a la
+   * vista y tiene que desactivarse.
+   */
+  navLocked: boolean;
+  setNavLocked: (locked: boolean) => void;
 }
 
 const NavChromeContext = createContext<NavChromeContextType | undefined>(undefined);
 
 export const NavChromeProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [chromeHidden, setChromeHidden] = useState(false);
+  const [navLocked, setNavLocked] = useState(false);
 
   return (
-    <NavChromeContext.Provider value={{ chromeHidden, setChromeHidden }}>
+    <NavChromeContext.Provider value={{ chromeHidden, setChromeHidden, navLocked, setNavLocked }}>
       {children}
     </NavChromeContext.Provider>
   );
@@ -44,4 +52,15 @@ export const useHideNavChrome = (enabled = true) => {
     setChromeHidden(true);
     return () => setChromeHidden(false);
   }, [enabled, setChromeHidden]);
+};
+
+/** Bloquea la navegación de la app mientras `locked` sea true y el componente siga montado. */
+export const useLockNav = (locked: boolean) => {
+  const { setNavLocked } = useNavChrome();
+
+  React.useEffect(() => {
+    if (!locked) return undefined;
+    setNavLocked(true);
+    return () => setNavLocked(false);
+  }, [locked, setNavLocked]);
 };

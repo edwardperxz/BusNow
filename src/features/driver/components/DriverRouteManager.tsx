@@ -15,6 +15,7 @@ import { useDriverRoutePrefs } from '../hooks/useDriverRoutePrefs';
 import { useAuth } from '../../../context/AuthContext';
 import type { RouteSearchResult, TransportRouteStop } from '../../../services/supabaseTransport';
 import { SkeletonList } from '../../../components/ui/Skeletons';
+import { useWideWeb } from '../../../hooks/useWideWeb';
 
 interface DriverRouteManagerProps {
   visible: boolean;
@@ -80,6 +81,8 @@ export default function DriverRouteManager({ visible, selectedRouteId, onSelect,
   const { theme, t } = useSettings();
   const colors = getTheme(theme === 'dark');
   const { profile } = useAuth();
+  // En la web ancha una hoja pegada al borde inferior de un monitor queda lejos de todo: diálogo centrado.
+  const wideWeb = useWideWeb();
   const { availableRoutes, requestRoutesGeneral, loading } =
     useDriverRoutePrefs(profile?.uid, profile?.busNumber);
 
@@ -87,11 +90,11 @@ export default function DriverRouteManager({ visible, selectedRouteId, onSelect,
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={wideWeb ? 'fade' : 'slide'}
       onRequestClose={onClose}
     >
-      <View style={[styles.overlay, { backgroundColor: colors.scrim }]}>
-        <View style={[styles.sheet, { backgroundColor: colors.background }]}>
+      <View style={[styles.overlay, wideWeb && styles.overlayCentered, { backgroundColor: colors.scrim }]}>
+        <View style={[styles.sheet, wideWeb && styles.dialog, { backgroundColor: colors.background }]}>
           {/* Header */}
           <View style={[styles.header, { backgroundColor: colors.surface, borderBottomColor: colors.border }]}>
             <Text style={[styles.headerTitle, { color: colors.gray900 }]}>
@@ -174,6 +177,15 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: 'flex-end',
+  },
+  overlayCentered: {
+    justifyContent: 'center',
+    padding: 24,
+  },
+  dialog: {
+    maxWidth: 560,
+    borderRadius: 20,
+    overflow: 'hidden',
   },
   sheet: {
     maxHeight: '85%',

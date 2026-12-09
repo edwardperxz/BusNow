@@ -17,6 +17,8 @@ interface DesktopNavBarProps {
   onLogout?: () => void;
   driverMode?: string;
   onExitDriverMode?: () => void;
+  /** Con el servicio del conductor activo no se puede salir del panel: los destinos se desactivan. */
+  locked?: boolean;
 }
 
 /** Por debajo de este ancho los destinos secundarios se quedan solo con su icono. */
@@ -34,6 +36,7 @@ export default function DesktopNavBar({
   onLogout,
   driverMode,
   onExitDriverMode,
+  locked = false,
 }: DesktopNavBarProps) {
   const { theme, t } = useSettings();
   const { profile } = useAuth();
@@ -75,17 +78,20 @@ export default function DesktopNavBar({
     // Destacado en ámbar mientras no se esté ya en la pantalla de acceso.
     const isLogin = item.key === 'login' && !active;
     const label = labelFor(item);
+    const disabled = locked && !active;
     return (
       <Pressable
         key={item.key}
         onPress={() => press(item)}
+        disabled={disabled}
         accessibilityRole="link"
         accessibilityLabel={label}
-        accessibilityState={{ selected: active }}
+        accessibilityState={{ selected: active, disabled }}
         style={(state) => {
-          const hovered = (state as { hovered?: boolean }).hovered;
+          const hovered = (state as { hovered?: boolean }).hovered && !disabled;
           return [
             styles.item,
+            disabled && styles.itemDisabled,
             !showLabel && styles.itemIconOnly,
             isLogin
               ? { backgroundColor: colors.accent }
@@ -115,6 +121,7 @@ export default function DesktopNavBar({
     <View style={[styles.bar, { backgroundColor: colors.header }]} accessibilityRole="header">
       <Pressable
         onPress={() => onItemPress(isInDriverMode ? 'driver' : 'map')}
+        disabled={locked}
         accessibilityRole="link"
         accessibilityLabel="BusNow"
         style={styles.brand}
@@ -165,6 +172,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
   },
+  itemDisabled: { opacity: 0.4 },
   itemIconOnly: {
     width: 40,
     paddingHorizontal: 0,

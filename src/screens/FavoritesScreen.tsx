@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { CommonStyles, getTheme } from '../styles/colors';
 import { useSettings } from '../context/SettingsContext';
+import { useWideWeb } from '../hooks/useWideWeb';
 import AppHeader from '../components/ui/AppHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { SkeletonList } from '../components/ui/Skeletons';
@@ -30,6 +31,7 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
   const colors = getTheme(theme === 'dark');
   const { favorites, loading, error, refetch, removeFavorite, canFavorite } = useFavorites();
   const { horizontalPadding } = useResponsiveLayout();
+  const wideWeb = useWideWeb();
 
   const handleBack = () => (navigation.goBack ? navigation.goBack() : navigation.navigate('home'));
 
@@ -85,7 +87,7 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
   const renderItem = ({ item }: { item: FavoriteRoute }) => (
     <TouchableOpacity
       onPress={() => handleFavoritePress(item)}
-      style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
+      style={[styles.card, wideWeb && styles.cardGrid, { backgroundColor: colors.surface, borderColor: colors.border, borderWidth: 1 }]}
       activeOpacity={0.7}
     >
       <View style={[styles.iconContainer, { backgroundColor: `${colors.primary}12` }]}>
@@ -168,23 +170,29 @@ export default function FavoritesScreen({ navigation }: FavoritesScreenProps) {
     <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]} edges={['bottom']}>
       <AppHeader
         title={t('favorites.title')}
-        onBack={handleBack}
+        onBack={wideWeb ? undefined : handleBack}
+        maxWidth={wideWeb ? contentWidth.list : undefined}
       />
 
       {/* Content */}
       {!canFavorite ? (
         renderLoginRequired()
       ) : loading && favorites.length === 0 ? (
-        <SkeletonList style={[styles.listContent, { paddingHorizontal: horizontalPadding }]} />
+        <SkeletonList style={[styles.listContent, wideWeb && styles.listContentWide, { paddingHorizontal: horizontalPadding }]} />
       ) : error && favorites.length === 0 ? (
         renderError()
       ) : (
         <FlatList
+          // En la web ancha los favoritos van en dos columnas; FlatList exige remontar al cambiar.
+          key={wideWeb ? 'grid' : 'list'}
+          numColumns={wideWeb ? 2 : 1}
+          columnWrapperStyle={wideWeb ? styles.gridRow : undefined}
           data={favorites}
           keyExtractor={(item) => item.id}
           renderItem={renderItem}
           contentContainerStyle={[
             styles.listContent,
+            wideWeb && styles.listContentWide,
             { paddingHorizontal: horizontalPadding },
             favorites.length === 0 && { flexGrow: 1 },
           ]}
@@ -214,6 +222,17 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingTop: 16,
     paddingBottom: 24,
+  },
+  listContentWide: {
+    maxWidth: contentWidth.list,
+  },
+  gridRow: {
+    gap: 12,
+  },
+  cardGrid: {
+    flex: 1,
+    // Solo se usa en la web ancha: con un número impar de favoritos, el último no ocupa toda la fila.
+    maxWidth: 'calc(50% - 6px)' as unknown as number,
   },
   card: {
     flexDirection: 'row',
