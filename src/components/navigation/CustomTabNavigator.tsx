@@ -19,6 +19,8 @@ import PrivacyPolicyScreen from '../../screens/PrivacyPolicyScreen';
 import TermsScreen from '../../screens/TermsScreen';
 import HamburgerMenu from './HamburgerMenu';
 import HamburgerButton from './HamburgerButton';
+import DesktopNavBar from './DesktopNavBar';
+import { useWideWeb } from '../../hooks/useWideWeb';
 import ScreenFade from './ScreenFade';
 import AppSkeleton from '../ui/AppSkeleton';
 import { getTheme } from '../../styles/colors';
@@ -40,6 +42,8 @@ const CustomTabNavigator: React.FC = () => {
   const { profile, loading, isAnonymous, signOut } = useAuth();
   const [activeScreen, setActiveScreen] = useState<AppScreen>('map');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // Web ancha: barra superior fija en lugar del menú lateral del teléfono.
+  const wideWeb = useWideWeb();
   const [authScreen, setAuthScreen] = useState<'login' | 'register'>('login');
   // Pila de historial de navegación: registra las pantallas visitadas para que el
   // botón "volver" regrese siempre al lugar del que vino el usuario, sin destinos
@@ -208,6 +212,8 @@ const CustomTabNavigator: React.FC = () => {
   const toggleMenu = () => {
     setIsMenuOpen(!isMenuOpen);
   };
+  // Con la barra superior no hay menú que abrir: las cabeceras no muestran el botón.
+  const openMenu = wideWeb ? undefined : toggleMenu;
 
   /** Aplanar todos los items válidos para validar claves */
   const validKeys = new Set(flattenNavSections(PASSENGER_NAV_SECTIONS).map((i) => i.key));
@@ -287,14 +293,14 @@ const CustomTabNavigator: React.FC = () => {
     // y el efecto de redirección corrige `activeScreen` — sin tocar estado durante el render.
     if (activeScreen === 'driver') {
       if (profile?.role === 'driver') {
-        return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={toggleMenu} />;
+        return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={openMenu} />;
       }
       return <MapScreen />;
     }
 
     // En modo conductor, bloquear pantallas de pasajero
     if (isInDriverMode && !DRIVER_ALLOWED_SCREENS.includes(activeScreen)) {
-      return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={toggleMenu} />;
+      return <DriverScreen onExitDriverMode={exitDriverMode} onOpenMenu={openMenu} />;
     }
 
     // Pantallas normales (disponibles para todos en modo pasajero)
@@ -307,11 +313,11 @@ const CustomTabNavigator: React.FC = () => {
             initialRouteId={pendingRouteId}
             onInitialRouteConsumed={() => setPendingRouteId(null)}
             onExternalBack={goBack}
-            onOpenMenu={toggleMenu}
+            onOpenMenu={openMenu}
           />
         );
       case 'home':
-        return <HomeScreen navigation={{ navigate: navigateTo, goBack }} onOpenMenu={toggleMenu} />;
+        return <HomeScreen navigation={{ navigate: navigateTo, goBack }} onOpenMenu={openMenu} />;
       case 'settings':
         return <SettingsScreen navigation={{ navigate: navigateTo, goBack }} />;
       case 'favorites':
@@ -349,6 +355,16 @@ const CustomTabNavigator: React.FC = () => {
       backgroundColor: colors.gray100
     }}>
       <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
+      {wideWeb ? (
+        <DesktopNavBar
+          activeItem={activeScreen}
+          onItemPress={handleMenuItemPress}
+          isAnonymous={isAnonymous}
+          driverMode={driverMode}
+          onExitDriverMode={exitDriverMode}
+          onLogout={handleLogout}
+        />
+      ) : null}
       {/* Contenido de la pantalla */}
       <View style={{ flex: 1 }}>
         <ScreenFade screenKey={activeScreen}>
@@ -357,12 +373,12 @@ const CustomTabNavigator: React.FC = () => {
       </View>
 
       {/* Botón hamburguesa */}
-      {!hideFloatingButton && !isMenuOpen && searchState !== 'expanded' && !chromeHidden && (
+      {!wideWeb && !hideFloatingButton && !isMenuOpen && searchState !== 'expanded' && !chromeHidden && (
         <HamburgerButton onPress={toggleMenu} />
       )}
 
       {/* Menú lateral - Solo mostrar si no estamos en configuración ni en pantallas con header propio */}
-      {!hideHamburger && (
+      {!wideWeb && !hideHamburger && (
         <HamburgerMenu
           isOpen={isMenuOpen}
           onToggle={toggleMenu}

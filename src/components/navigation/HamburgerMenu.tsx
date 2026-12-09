@@ -30,6 +30,7 @@ import {
   NavSection,
   NavItem,
 } from '../../navigation/appStructure';
+import { navHintKey, navLabelKey } from '../../navigation/navLabels';
 
 /** Misma fuente que la pantalla de ajustes, para que las dos no se contradigan al publicar. */
 const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
@@ -171,33 +172,6 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
     return profile?.email || `${t('driver.travelCompanion')}`;
   };
 
-  /** Traducciones para labels del menú, indexadas por item.key. */
-  const menuLabelKey: Record<string, string> = {
-    map: 'menu.items.map.label',
-    routes: 'menu.items.routes.label',
-    login: 'menu.items.login.label',
-    favorites: 'menu.items.favorites.label',
-    'search-history': 'menu.items.history.label',
-    profile: 'menu.items.profile.label',
-    settings: 'menu.items.settings.label',
-    driver: isInDriverMode ? 'menu.items.servicePanel.label' : 'menu.items.activateDriver.label',
-    faq: 'menu.items.faq.label',
-    'exit-driver-mode': 'menu.items.exitDriver.label',
-    logout: 'menu.items.logout.label',
-  };
-  const menuHintKey: Record<string, string> = {
-    map: 'menu.items.map.hint',
-    routes: 'menu.items.routes.hint',
-    login: 'menu.items.login.hint',
-    favorites: 'menu.items.favorites.hint',
-    'search-history': 'menu.items.history.hint',
-    profile: 'menu.items.profile.hint',
-    settings: 'menu.items.settings.hint',
-    driver: isInDriverMode ? 'menu.items.servicePanel.hint' : 'menu.items.activateDriver.hint',
-    faq: 'menu.items.faq.hint',
-    'exit-driver-mode': 'menu.items.exitDriver.hint',
-    logout: 'menu.items.logout.hint',
-  };
 
   /** Traduce el título de sección del menú. */
   const sectionTitle = (raw: string): string => {
@@ -300,10 +274,10 @@ const HamburgerMenu: React.FC<HamburgerMenuProps> = ({
                     </View>
                     <View style={styles.flex}>
                       <Text style={[type.bodyStrong, { color: danger ? colors.error : colors.text }]}>
-                        {menuLabelKey[item.key] ? t(menuLabelKey[item.key]) : item.label}
+                        {(() => { const k = navLabelKey(item.key, isInDriverMode); return k ? t(k) : item.label; })()}
                       </Text>
-                      {menuHintKey[item.key] ? (
-                        <Text style={[styles.hint, { color: colors.textMuted }]}>{t(menuHintKey[item.key])}</Text>
+                      {navHintKey(item.key, isInDriverMode) ? (
+                        <Text style={[styles.hint, { color: colors.textMuted }]}>{t(navHintKey(item.key, isInDriverMode)!)}</Text>
                       ) : null}
                     </View>
                   </Pressable>

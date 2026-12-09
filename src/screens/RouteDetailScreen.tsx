@@ -25,6 +25,7 @@ import { useFavorites } from '../features/routes/hooks/useFavorites';
 import ScreenShell from '../components/layout/ScreenShell';
 import { buildRouteMapShape } from '../features/map/utils/routeShape';
 import { useHideNavChrome } from '../context/NavChromeContext';
+import { sidePaneWidth } from '../hooks/useWideWeb';
 import {
   Z_LAYERS,
   LOCK_OVERLAY_OPACITY,
@@ -75,7 +76,9 @@ const RouteDetailScreen: React.FC<RouteDetailScreenProps> = ({
   const accentColor = getRouteColor(routeIndex + 1, colors);
   const { width, height } = useWindowDimensions();
   // Dos columnas en tablet, escritorio y móvil apaisado; en vertical, mapa arriba y paradas debajo.
-  const split = width >= 760 || (width > height && width >= 560);
+  // Incrustado junto a la lista de rutas solo cuenta el espacio que le queda a la derecha.
+  const availableWidth = embedded ? width - sidePaneWidth(width) : width;
+  const split = availableWidth >= 760 || (!embedded && width > height && width >= 560);
   const mapHeight = Math.round(Math.min(Math.max(height * 0.26, 150), 260));
 
   const handleToggleFavorite = async () => {

@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, FlatList, TextInput, Pressable, RefreshControl, StyleSheet, useWindowDimensions, Platform } from 'react-native';
+import { View, Text, FlatList, TextInput, Pressable, RefreshControl, StyleSheet, useWindowDimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { getTheme } from '../styles/colors';
 import { contentWidth, radius, spacing, TOUCH_TARGET, type } from '../styles/tokens';
 import { useResponsiveLayout } from '../hooks/useResponsiveLayout';
+import { sidePaneWidth, useWideWeb } from '../hooks/useWideWeb';
 import AppHeader from '../components/ui/AppHeader';
 import EmptyState from '../components/ui/EmptyState';
 import { useSettings } from '../context/SettingsContext';
@@ -42,7 +43,7 @@ export default function RoutesScreen({
   const { width } = useWindowDimensions();
   const { horizontalPadding } = useResponsiveLayout();
   // Escritorio web: lista y detalle lado a lado, en vez de reemplazar una pantalla por otra.
-  const isWideWeb = Platform.OS === 'web' && width >= 1024;
+  const isWideWeb = useWideWeb();
   const columns = !isWideWeb && width >= 720 ? 2 : 1;
 
   // Abrir automáticamente el detalle cuando llega una ruta objetivo (ej. un favorito).
@@ -187,7 +188,7 @@ export default function RoutesScreen({
 
   return (
     <View style={[styles.wideRow, { backgroundColor: colors.background }]}>
-      <View style={[styles.listPane, { borderColor: colors.border }]}>{listView}</View>
+      <View style={[styles.listPane, { width: sidePaneWidth(width), borderColor: colors.border }]}>{listView}</View>
       <View style={styles.detailPane}>
         {showRouteDetail && selectedRoute ? (
           <RouteDetailScreen
@@ -223,7 +224,7 @@ const styles = StyleSheet.create({
   list: { width: '100%', maxWidth: contentWidth.list, alignSelf: 'center', paddingVertical: spacing.md, gap: 12 },
   columnGap: { gap: 12 },
   wideRow: { flex: 1, flexDirection: 'row' },
-  listPane: { width: 440, borderRightWidth: 1 },
+  listPane: { borderRightWidth: 1 },
   detailPane: { flex: 1, justifyContent: 'center' },
   // Mitad del ancho: así una última fila impar no se estira a todo lo ancho.
   cell: { width: '50%', flexShrink: 1 },
